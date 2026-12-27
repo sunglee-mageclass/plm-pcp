@@ -108,6 +108,8 @@ export function mesclarOcItens(o: {
     for (const c of conflitosDaGrade) conflitos.push({ ...c, path: `item:${fonte.id}:${c.path}` });
     if (fonte.status !== fr.status || fonte.custo_unitario_landed_real !== fr.custo_unitario_landed_real) derivadoMudou = true;
     if (lv.lacre.lacrado !== fr.lacre.lacrado || lv.lacre.porNome !== fr.lacre.porNome) derivadoMudou = true;
+    // Custo fechado ou grade do PRODUTO mudaram no servidor: conta como mudança de itens, senão o diálogo cai no "Merge NO-OP" (não adota nada) e o aviso de custo fechado/peso fica velho.
+    if ((lv.custoFechado === true) !== (fr.custoFechado === true) || !igual(lv.produtoGrade ?? null, fr.produtoGrade ?? null)) derivadoMudou = true;
     // status/landed/REF/foto/lacre/custo fechado/grade do produto: SEMPRE do servidor (os avisos de custo fechado e do peso acompanham o que o servidor tem agora).
     let item: ItemOcImp = {
       ...fonte, grade: mg.valor as unknown as GradeDetalhe, status: fr.status, custo_unitario_landed_real: fr.custo_unitario_landed_real,

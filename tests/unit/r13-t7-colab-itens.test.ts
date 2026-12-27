@@ -256,10 +256,31 @@ describe("mesclagem — custoFechado e produtoGrade vêm SEMPRE do servidor", ()
     expect(a.custoFechado).toBe(true);
     expect(a.produtoGrade).toEqual(produtoNovo);
     expect(a.grade["1"]["36|PP"].pedida).toBe(9);          // a minha célula segue minha
+    expect(r.mudouItens).toBe(true);                       // conta como mudança: o diálogo adota (não cai no "Merge NO-OP")
   });
   it("e o contrário: o custo foi reaberto no servidor, o aviso deixa de valer", () => {
     const fechadoNaMinhaTela: typeof A0 = { ...A0, custoFechado: true, grade: grade(9, 5) };
     const r = merge({ live: [fechadoNaMinhaTela, B0], fresh: [A0, B0], celulas: set(pathCelula("A")) });
     expect(r.items.find((i) => i.id === "A")!.custoFechado).toBe(false);
+    expect(r.mudouItens).toBe(true);
+  });
+  // O caso do revisor (I-1): a OUTRA pessoa só fechou/reabriu o custo (ou mexeu na grade do produto); nenhuma linha nem célula da OC mudou.
+  // Sem contar isso como mudança, o diálogo cai no "Merge NO-OP" e o aviso de custo fechado fica velho até reabrir a OC.
+  it("só o custoFechado mudou no servidor (nada nas linhas nem nas células): mudouItens é true e o item adota", () => {
+    const r = merge({ live: [A0, B0], fresh: [{ ...A0, custoFechado: true }, B0] });
+    expect(r.mudouItens).toBe(true);
+    expect(r.conflitos).toEqual([]);
+    expect(r.items.find((i) => i.id === "A")!.custoFechado).toBe(true);
+    const r2 = merge({ live: [{ ...A0, custoFechado: true }, B0], fresh: [A0, B0] });
+    expect(r2.mudouItens).toBe(true);
+    expect(r2.items.find((i) => i.id === "A")!.custoFechado).toBe(false);
+  });
+  it("só a grade do PRODUTO mudou no servidor: mudouItens é true; igual ao que já tenho: false (Merge NO-OP continua valendo)", () => {
+    const produtoNovo = { qtd_total: 12, grade_proporcao: { "36|PP": 1 }, variantes: [{ ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 12 }] };
+    const r = merge({ live: [A0, B0], fresh: [{ ...A0, produtoGrade: produtoNovo }, B0] });
+    expect(r.mudouItens).toBe(true);
+    expect(r.items.find((i) => i.id === "A")!.produtoGrade).toEqual(produtoNovo);
+    const igualAoMeu = merge({ live: [{ ...A0, produtoGrade: produtoNovo }, B0], fresh: [{ ...A0, produtoGrade: { ...produtoNovo } }, B0] });
+    expect(igualAoMeu.mudouItens).toBe(false);
   });
 });
