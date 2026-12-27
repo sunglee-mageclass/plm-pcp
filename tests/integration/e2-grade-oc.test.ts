@@ -16,8 +16,8 @@ const g = (total: number) => ({ P: total / 2, M: total / 2 });
 const cel = (total: number) => ({ P: { pedida: total / 2, recebida: 0, defeito: 0 }, M: { pedida: total / 2, recebida: 0, defeito: 0 } });
 
 const MD5: Record<string, { antes: string; depois: string }> = {
-  "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": { antes: "b7965b2e1bc88602b6a0599bb7d590eb", depois: "3bbe07852ddc9f22bb597350b95d3f35" },
-  "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "bb1b85d5e55e15bf62468f83ef6396c8", depois: "e56ba87ebdb9b66a93fe0c8908df1a38" },
+  "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": { antes: "b7965b2e1bc88602b6a0599bb7d590eb", depois: "1b665d371106aaeb574364cb8e8d5397" },
+  "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "bb1b85d5e55e15bf62468f83ef6396c8", depois: "83deb9b5974778bde7aa834317fcb12d" },
   // etapa (ii)
   "public._vincular_oc_p_acabado_core(uuid,uuid)": { antes: "68df0a0954571d756a62f3e3c570893b", depois: "da612d20909589fc28b17a9a3db10e58" },
   "public._vincular_oc_importado_core(uuid,uuid)": { antes: "191ea33250d7de6b3b9fc7610c356af6", depois: "64210d182ed3bd7dd911a8cd37ac7337" },
@@ -25,7 +25,7 @@ const MD5: Record<string, { antes: string; depois: string }> = {
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)": "cf597db25b1ef389e88c6a3696430953",
-  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "7da8f549806b026a0b03ca7cea0e6fec",
+  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "6c2bce8505249f3a5a033beb00c913ef",
 };
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
@@ -720,6 +720,73 @@ describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: S
           );
           await comoUsuario(c);
           expect(await roda()).toEqual(depois);
+        });
+      });
+
+      // ───────── rodada de correcao 1 / T4-m1: dados forjados falham FECHADO ─────────
+      const leItem = async (c: Client, item: string) => (await um<{ variantes: unknown; qtd_total: number; grade_detalhe: unknown }>(c, `SELECT variantes, qtd_total, grade_detalhe FROM public.${tabItem(fam)} WHERE id = $1`, [item]));
+
+      it("T4-m1 cor_id ou cor_apelido_id que nao e uuid (\"x\", numero, objeto): o Salvar da OC recusa grade_linhas_invalidas e NADA grava; null e vazio passam", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const a = { ...(await estadoTudo(c, m.p)), item: await leItem(c, m.item) };
+          for (const ruim of ["x", 123, { a: 1 }, "11111111-1111-1111-1111-11111111111", "{11111111-1111-1111-1111-111111111111}"]) {
+            for (const campo of ["cor_id", "cor_apelido_id"] as const) {
+              const it = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo);
+              (it.variantes as Record<string, unknown>[])[0][campo] = ruim;
+              const e = await tenta(c, () => salva(c, fam, m.oc, [it]));
+              expect(e?.message, `${campo}=${J(ruim)}`).toMatch(/grade_linhas_invalidas/);
+              expect({ ...(await estadoTudo(c, m.p)), item: await leItem(c, m.item) }, `${campo}=${J(ruim)}`).toEqual(a);
+            }
+          }
+          // sem cor (null e "") continua valendo: o Salvar passa e o espelho acontece
+          const ok = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo);
+          (ok.variantes as Record<string, unknown>[])[0].cor_apelido_id = "";
+          await salva(c, fam, m.oc, [ok]);
+          expect((await lePrd(c, m.p)).r.qtd_total).toBe(120);
+        });
+      });
+
+      it("T4-m1 quantidade pedida acima do inteiro (total 0 com pedida enorme, que o Salvar deixava gravar): recusa grade_linhas_invalidas no Salvar e, gravada por fora, na funcao (sem 22003); nada grava", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const a = { ...(await estadoTudo(c, m.p)), item: await leItem(c, m.item) };
+          const enorme = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo, {
+            qtd_total: 0,
+            grade_detalhe: { "0": { P: { pedida: 3000000000, recebida: 0, defeito: 0 }, M: { pedida: 3000000000, recebida: 0, defeito: 0 } }, "1": cel(40) },
+          });
+          const e = await tenta(c, () => salva(c, fam, m.oc, [enorme]));
+          expect(e?.message).toMatch(/grade_linhas_invalidas/);
+          expect({ ...(await estadoTudo(c, m.p)), item: await leItem(c, m.item) }).toEqual(a);
+          // gravada por fora do Salvar (legado/forjada): a funcao recusa com o codigo da casa, nao com 22003
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabItem(fam)} SET grade_detalhe = $2::jsonb, qtd_total = 0 WHERE id = $1`, [m.item, J(enorme.grade_detalhe)]);
+          await comoUsuario(c);
+          const e2 = await tenta(c, async () => c.query("SELECT public._grade_comprado_oc_para_produto($1, $2::uuid, 'teste', false)", [fam, m.item]));
+          expect(e2?.message).toMatch(/grade_linhas_invalidas/);
+          expect(e2?.code).toBe("P0001");
+          expect(await estadoTudo(c, m.p)).toEqual({ p: a.p, card: a.card });
+        });
+      });
+
+      it("T4-m1 item LEGADO ja gravado com uuid ruim: reabrir_custo NAO falha (sem 22P02): o custo abre, grade_oc.motivo = grade_linhas_invalidas, produto e card intactos e 1 aviso com o autor", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          const var0 = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 60 }, { ordem: 1, qtd: 40 }], m.grupo).variantes as Record<string, unknown>[];
+          var0[0].cor_id = "x";
+          await c.query(`UPDATE public.${tabItem(fam)} SET variantes = $2::jsonb WHERE id = $1`, [m.item, J(var0)]);
+          await marca(c, m.p.card!, { custoFechado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(r.custo.em).toBeNull();
+          expect(await custoEm(c, m.p.card!)).toBeNull();
+          expect(r.grade_oc).toEqual({ aplicou: false, motivo: "grade_linhas_invalidas" });
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          const ev = await audMotivo(c, m.p.produto, avisoMotivo(m.numero));
+          expect(ev).toHaveLength(1);
+          expect(ev[0].user_id).toBe(USER_TESTE);
         });
       });
 

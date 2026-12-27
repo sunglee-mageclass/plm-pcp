@@ -18,7 +18,7 @@ BEGIN
   END IF;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '7da8f549806b026a0b03ca7cea0e6fec')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN

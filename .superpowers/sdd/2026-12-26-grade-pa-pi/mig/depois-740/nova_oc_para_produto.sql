@@ -38,6 +38,7 @@ DECLARE
   v_mudou boolean := false;
   v_card jsonb;
   v_qv integer;
+  v_soma numeric;
   r record;
 BEGIN
   -- a grade do PEDIDO (item da OC) manda no produto e, por ele, no card: proporcao e quantidade total do produto, as cores (variantes casadas por ordem: cor, apelido, quantidade = soma da pedida da cor; peso so se o item traz peso maior que zero;
@@ -102,6 +103,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE jsonb_typeof(e) <> 'object' OR coalesce(e ->> 'ordem', '') !~ '^[0-9]{1,9}$') THEN
     RAISE EXCEPTION 'grade_linhas_invalidas: cada cor do pedido precisa de ordem inteira' USING ERRCODE = 'P0001';
   END IF;
+  -- T4-m1: cor e apelido do pedido, quando vierem, so valem como identificador (uuid) em texto canonico; falha FECHADA aqui, antes de qualquer conversao (a Integracao, a loja e a gravacao convertem) e antes do custo fechado
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e
+              WHERE nullif(e ->> 'cor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 OR nullif(e ->> 'cor_apelido_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor ou apelido do pedido nao e um identificador valido' USING ERRCODE = 'P0001';
+  END IF;
   IF jsonb_array_length(v_var) = 0 THEN
     -- item sem nenhuma cor (inclusive o legado com pedida e sem cores): nao ha grade a espelhar; apagar as cores do produto por um item em branco seria perder dado
     RETURN jsonb_build_object('aplicou', false, 'pulou', NULL::text);
@@ -115,7 +122,12 @@ BEGIN
     END IF;
   END LOOP;
   -- a quantidade total do item tem de ser a soma da pedida (o Salvar da OC deixa passar total 0 com pedida): recusa antes de qualquer gravacao
-  v_qtd1 := coalesce((SELECT sum((g.value #>> '{}')::numeric) FROM jsonb_array_elements(v_lin) l, jsonb_each(l -> 'grades') g), 0)::integer;
+  -- T4-m1: soma em numeric e teto do inteiro ANTES do ::integer (pedida enorme gravada por chamada direta nao pode virar 22003 fora da lista de recusas); falha fechada
+  v_soma := coalesce((SELECT sum((g.value #>> '{}')::numeric) FROM jsonb_array_elements(v_lin) l, jsonb_each(l -> 'grades') g), 0);
+  IF v_soma < 0 OR v_soma > 2147483647 THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: quantidade pedida fora do limite' USING ERRCODE = 'P0001';
+  END IF;
+  v_qtd1 := v_soma::integer;
   IF v_qtd_it IS DISTINCT FROM v_qtd1 THEN
     RAISE EXCEPTION 'grade_total_invalido: o total do pedido difere da soma da pedida' USING ERRCODE = 'P0001';
   END IF;

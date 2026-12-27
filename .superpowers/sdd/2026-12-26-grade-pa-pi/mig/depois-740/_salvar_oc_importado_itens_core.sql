@@ -78,6 +78,19 @@ BEGIN
   SELECT empresa_id, numero INTO v_empresa, v_e2_num FROM public.ocs_importado WHERE id = v_oc_id;
   -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES de qualquer produto do pedido (o gatilho do item trava o produto a cada item e o espelho trava o card): os produtos dos itens gravados e do payload que sao DESTA loja
   -- (os de fora seguem como antes: a trava de loja do item recusa). Depois da trava le o vinculo de novo: se algum produto trocou de card no meio, outra pessoa mexeu.
+  -- T4-m1 (dados forjados, falha FECHADA antes de gravar item ou grade): cor/apelido que nao e identificador (uuid) em texto canonico e quantidade pedida acima do inteiro; so olha lista/objeto bem formados (nada de 22023 aqui)
+  IF jsonb_typeof(_itens) = 'array' AND EXISTS (
+       SELECT 1 FROM jsonb_array_elements(_itens) x
+        WHERE jsonb_typeof(x) = 'object'
+          AND (EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x -> 'variantes') = 'array' THEN x -> 'variantes' ELSE '[]'::jsonb END) e
+                        WHERE jsonb_typeof(e) = 'object'
+                          AND (nullif(e ->> 'cor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                               OR nullif(e ->> 'cor_apelido_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+               OR (SELECT coalesce(sum(CASE WHEN jsonb_typeof(t.value) = 'object' AND (t.value ->> 'pedida') ~ '^[0-9]+([.][0-9]+)?$' THEN (t.value ->> 'pedida')::numeric ELSE 0 END), 0)
+                     FROM jsonb_each(CASE WHEN jsonb_typeof(x -> 'grade_detalhe') = 'object' THEN x -> 'grade_detalhe' ELSE '{}'::jsonb END) o
+                          CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(o.value) = 'object' THEN o.value ELSE '{}'::jsonb END) t) > 2147483647)) THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor do pedido invalida ou quantidade pedida acima do limite' USING ERRCODE = 'P0001';
+  END IF;
   v_e2_prods := ARRAY(SELECT DISTINCT x.p FROM (SELECT i.produto_importado_id AS p FROM public.ocs_importado_itens i WHERE i.oc_id = v_oc_id
                                                    UNION
                                                    SELECT nullif(e ->> 'produto_importado_id', '')::uuid FROM jsonb_array_elements(coalesce(_itens, '[]'::jsonb)) e) x

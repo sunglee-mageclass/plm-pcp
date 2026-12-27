@@ -18,10 +18,10 @@
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)
 --     ANTES  b7965b2e1bc88602b6a0599bb7d590eb
---     DEPOIS 3bbe07852ddc9f22bb597350b95d3f35
+--     DEPOIS 1b665d371106aaeb574364cb8e8d5397
 --   public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  bb1b85d5e55e15bf62468f83ef6396c8
---     DEPOIS e56ba87ebdb9b66a93fe0c8908df1a38
+--     DEPOIS 83deb9b5974778bde7aa834317fcb12d
 --   public._vincular_oc_p_acabado_core(uuid,uuid)
 --     ANTES  68df0a0954571d756a62f3e3c570893b
 --     DEPOIS da612d20909589fc28b17a9a3db10e58
@@ -32,7 +32,7 @@
 --     ANTES  49246c02994ba431499e1a59e2a7ef5d
 --     DEPOIS 2196c9f51c9a952ac090efb2afdac39b
 --   public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)   NOVA cf597db25b1ef389e88c6a3696430953
---   public._grade_comprado_oc_para_produto(text,uuid,text,boolean)   NOVA 7da8f549806b026a0b03ca7cea0e6fec
+--   public._grade_comprado_oc_para_produto(text,uuid,text,boolean)   NOVA 6c2bce8505249f3a5a033beb00c913ef
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -71,8 +71,8 @@ BEGIN
     RAISE EXCEPTION 'e2g9974_dep: gravacao unica da grade ou registro de auditoria ausente' USING ERRCODE = 'P0001';
   END IF;
   FOR f IN SELECT * FROM (VALUES
-      ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', 'b7965b2e1bc88602b6a0599bb7d590eb', '3bbe07852ddc9f22bb597350b95d3f35'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', 'e56ba87ebdb9b66a93fe0c8908df1a38'),
+      ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', 'b7965b2e1bc88602b6a0599bb7d590eb', '1b665d371106aaeb574364cb8e8d5397'),
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', '83deb9b5974778bde7aa834317fcb12d'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6', '64210d182ed3bd7dd911a8cd37ac7337'),
       ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, antes, depois) LOOP
@@ -83,7 +83,7 @@ BEGIN
   END LOOP;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '7da8f549806b026a0b03ca7cea0e6fec')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
@@ -160,6 +160,7 @@ DECLARE
   v_mudou boolean := false;
   v_card jsonb;
   v_qv integer;
+  v_soma numeric;
   r record;
 BEGIN
   -- a grade do PEDIDO (item da OC) manda no produto e, por ele, no card: proporcao e quantidade total do produto, as cores (variantes casadas por ordem: cor, apelido, quantidade = soma da pedida da cor; peso so se o item traz peso maior que zero;
@@ -224,6 +225,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE jsonb_typeof(e) <> 'object' OR coalesce(e ->> 'ordem', '') !~ '^[0-9]{1,9}$') THEN
     RAISE EXCEPTION 'grade_linhas_invalidas: cada cor do pedido precisa de ordem inteira' USING ERRCODE = 'P0001';
   END IF;
+  -- T4-m1: cor e apelido do pedido, quando vierem, so valem como identificador (uuid) em texto canonico; falha FECHADA aqui, antes de qualquer conversao (a Integracao, a loja e a gravacao convertem) e antes do custo fechado
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e
+              WHERE nullif(e ->> 'cor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 OR nullif(e ->> 'cor_apelido_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor ou apelido do pedido nao e um identificador valido' USING ERRCODE = 'P0001';
+  END IF;
   IF jsonb_array_length(v_var) = 0 THEN
     -- item sem nenhuma cor (inclusive o legado com pedida e sem cores): nao ha grade a espelhar; apagar as cores do produto por um item em branco seria perder dado
     RETURN jsonb_build_object('aplicou', false, 'pulou', NULL::text);
@@ -237,7 +244,12 @@ BEGIN
     END IF;
   END LOOP;
   -- a quantidade total do item tem de ser a soma da pedida (o Salvar da OC deixa passar total 0 com pedida): recusa antes de qualquer gravacao
-  v_qtd1 := coalesce((SELECT sum((g.value #>> '{}')::numeric) FROM jsonb_array_elements(v_lin) l, jsonb_each(l -> 'grades') g), 0)::integer;
+  -- T4-m1: soma em numeric e teto do inteiro ANTES do ::integer (pedida enorme gravada por chamada direta nao pode virar 22003 fora da lista de recusas); falha fechada
+  v_soma := coalesce((SELECT sum((g.value #>> '{}')::numeric) FROM jsonb_array_elements(v_lin) l, jsonb_each(l -> 'grades') g), 0);
+  IF v_soma < 0 OR v_soma > 2147483647 THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: quantidade pedida fora do limite' USING ERRCODE = 'P0001';
+  END IF;
+  v_qtd1 := v_soma::integer;
   IF v_qtd_it IS DISTINCT FROM v_qtd1 THEN
     RAISE EXCEPTION 'grade_total_invalido: o total do pedido difere da soma da pedida' USING ERRCODE = 'P0001';
   END IF;
@@ -442,6 +454,19 @@ BEGIN
   SELECT empresa_id, numero INTO v_empresa, v_e2_num FROM public.ocs_p_acabado WHERE id = v_oc_id;
   -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES de qualquer produto do pedido (o gatilho do item trava o produto a cada item e o espelho trava o card): os produtos dos itens gravados e do payload que sao DESTA loja
   -- (os de fora seguem como antes: a trava de loja do item recusa). Depois da trava le o vinculo de novo: se algum produto trocou de card no meio, outra pessoa mexeu.
+  -- T4-m1 (dados forjados, falha FECHADA antes de gravar item ou grade): cor/apelido que nao e identificador (uuid) em texto canonico e quantidade pedida acima do inteiro; so olha lista/objeto bem formados (nada de 22023 aqui)
+  IF jsonb_typeof(_itens) = 'array' AND EXISTS (
+       SELECT 1 FROM jsonb_array_elements(_itens) x
+        WHERE jsonb_typeof(x) = 'object'
+          AND (EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x -> 'variantes') = 'array' THEN x -> 'variantes' ELSE '[]'::jsonb END) e
+                        WHERE jsonb_typeof(e) = 'object'
+                          AND (nullif(e ->> 'cor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                               OR nullif(e ->> 'cor_apelido_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+               OR (SELECT coalesce(sum(CASE WHEN jsonb_typeof(t.value) = 'object' AND (t.value ->> 'pedida') ~ '^[0-9]+([.][0-9]+)?$' THEN (t.value ->> 'pedida')::numeric ELSE 0 END), 0)
+                     FROM jsonb_each(CASE WHEN jsonb_typeof(x -> 'grade_detalhe') = 'object' THEN x -> 'grade_detalhe' ELSE '{}'::jsonb END) o
+                          CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(o.value) = 'object' THEN o.value ELSE '{}'::jsonb END) t) > 2147483647)) THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor do pedido invalida ou quantidade pedida acima do limite' USING ERRCODE = 'P0001';
+  END IF;
   v_e2_prods := ARRAY(SELECT DISTINCT x.p FROM (SELECT i.produto_acabado_id AS p FROM public.ocs_p_acabado_itens i WHERE i.oc_id = v_oc_id
                                                    UNION
                                                    SELECT nullif(e ->> 'produto_acabado_id', '')::uuid FROM jsonb_array_elements(coalesce(_itens, '[]'::jsonb)) e) x
@@ -712,6 +737,19 @@ BEGIN
   SELECT empresa_id, numero INTO v_empresa, v_e2_num FROM public.ocs_importado WHERE id = v_oc_id;
   -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES de qualquer produto do pedido (o gatilho do item trava o produto a cada item e o espelho trava o card): os produtos dos itens gravados e do payload que sao DESTA loja
   -- (os de fora seguem como antes: a trava de loja do item recusa). Depois da trava le o vinculo de novo: se algum produto trocou de card no meio, outra pessoa mexeu.
+  -- T4-m1 (dados forjados, falha FECHADA antes de gravar item ou grade): cor/apelido que nao e identificador (uuid) em texto canonico e quantidade pedida acima do inteiro; so olha lista/objeto bem formados (nada de 22023 aqui)
+  IF jsonb_typeof(_itens) = 'array' AND EXISTS (
+       SELECT 1 FROM jsonb_array_elements(_itens) x
+        WHERE jsonb_typeof(x) = 'object'
+          AND (EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x -> 'variantes') = 'array' THEN x -> 'variantes' ELSE '[]'::jsonb END) e
+                        WHERE jsonb_typeof(e) = 'object'
+                          AND (nullif(e ->> 'cor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                               OR nullif(e ->> 'cor_apelido_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+               OR (SELECT coalesce(sum(CASE WHEN jsonb_typeof(t.value) = 'object' AND (t.value ->> 'pedida') ~ '^[0-9]+([.][0-9]+)?$' THEN (t.value ->> 'pedida')::numeric ELSE 0 END), 0)
+                     FROM jsonb_each(CASE WHEN jsonb_typeof(x -> 'grade_detalhe') = 'object' THEN x -> 'grade_detalhe' ELSE '{}'::jsonb END) o
+                          CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(o.value) = 'object' THEN o.value ELSE '{}'::jsonb END) t) > 2147483647)) THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor do pedido invalida ou quantidade pedida acima do limite' USING ERRCODE = 'P0001';
+  END IF;
   v_e2_prods := ARRAY(SELECT DISTINCT x.p FROM (SELECT i.produto_importado_id AS p FROM public.ocs_importado_itens i WHERE i.oc_id = v_oc_id
                                                    UNION
                                                    SELECT nullif(e ->> 'produto_importado_id', '')::uuid FROM jsonb_array_elements(coalesce(_itens, '[]'::jsonb)) e) x
@@ -1284,8 +1322,8 @@ DECLARE
   f record;
 BEGIN
   FOR f IN SELECT * FROM (VALUES
-      ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', '3bbe07852ddc9f22bb597350b95d3f35'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'e56ba87ebdb9b66a93fe0c8908df1a38'),
+      ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', '1b665d371106aaeb574364cb8e8d5397'),
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', '83deb9b5974778bde7aa834317fcb12d'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '64210d182ed3bd7dd911a8cd37ac7337'),
       ('public._reabrir_custo_core(uuid)', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, md5) LOOP
@@ -1304,7 +1342,7 @@ BEGIN
   END IF;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '7da8f549806b026a0b03ca7cea0e6fec')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9974_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;

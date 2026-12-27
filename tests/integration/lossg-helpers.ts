@@ -382,8 +382,8 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     sentinela: "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)",
     MD5: {
-      "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": { antes: "b7965b2e1bc88602b6a0599bb7d590eb", depois: "3bbe07852ddc9f22bb597350b95d3f35" },
-      "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "bb1b85d5e55e15bf62468f83ef6396c8", depois: "e56ba87ebdb9b66a93fe0c8908df1a38" },
+      "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": { antes: "b7965b2e1bc88602b6a0599bb7d590eb", depois: "1b665d371106aaeb574364cb8e8d5397" },
+      "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "bb1b85d5e55e15bf62468f83ef6396c8", depois: "83deb9b5974778bde7aa834317fcb12d" },
       // etapa (ii): vincular (PA e PI) e reabrir o custo
       "public._vincular_oc_p_acabado_core(uuid,uuid)": { antes: "68df0a0954571d756a62f3e3c570893b", depois: "da612d20909589fc28b17a9a3db10e58" },
       "public._vincular_oc_importado_core(uuid,uuid)": { antes: "191ea33250d7de6b3b9fc7610c356af6", depois: "64210d182ed3bd7dd911a8cd37ac7337" },
