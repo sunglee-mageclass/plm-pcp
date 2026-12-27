@@ -260,14 +260,34 @@ describe.skipIf(!RODA_SEGB)("seg-b-vinculo-so-rpc (999890) - a chave: authentica
     });
   });
 
+  // "grava produto": (A) UPDATE/INSERT literal, com ou sem `public.` e com identificador entre aspas ("public"."produtos_acabados"); (B) SQL dinamico (EXECUTE, com ou sem format()) numa funcao que cita produtos_* e tem UPDATE/INSERT:
+  // o nome da tabela pode vir por %I, entao o texto so mostra a citacao a produtos_* e o verbo. B e conservador de proposito (uma INVOKER dinamica que so LE e cita UPDATE em texto casaria): se casar, abra e decida.
+  const gravaProduto = (x: string) => `(regexp_replace(${x}, '--[^\\n]*', '', 'g') ~* '(update|insert\\s+into)\\s+(("?public"?)\\s*\\.\\s*)?"?produtos_(acabados|importados)\\y'
+      OR (regexp_replace(${x}, '--[^\\n]*', '', 'g') ~* '\\yexecute\\s' AND regexp_replace(${x}, '--[^\\n]*', '', 'g') ~* 'produtos_(acabados|importados)\\y' AND regexp_replace(${x}, '--[^\\n]*', '', 'g') ~* '\\y(update|insert)\\y'))`;
+
   it("anti-drift: nenhuma funcao INVOKER de public grava produtos_acabados/importados (com a chave ela falharia para authenticated); as DEFINER que gravam modelo_id nao recebem o card do cliente fora da RPC", async () => {
     await withTx(async (c) => {
       const inv = await c.query(
         `SELECT p.proname::text AS n FROM pg_proc p
           WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND NOT p.prosecdef
-            AND regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~* '(update|insert\\s+into)\\s+(public\\.)?produtos_(acabados|importados)\\y' ORDER BY 1`,
+            AND ${gravaProduto("p.prosrc")} ORDER BY 1`,
       );
       expect(inv.rows.map((r) => r.n), "funcao INVOKER que grava produto").toEqual([]);
+    });
+  });
+
+  it("o padrao do anti-drift pega os jeitos de gravar (literal, com aspas, EXECUTE format) e deixa passar leitura e comentario", async () => {
+    await withTx(async (c) => {
+      const casa = async (src: string) => (await um<{ v: boolean }>(c, `SELECT ${gravaProduto("$1::text")} AS v`, [src])).v;
+      expect(await casa("update public.produtos_acabados set x = 1"), "literal").toBe(true);
+      expect(await casa("INSERT INTO produtos_importados (a) values (1)"), "insert sem esquema").toBe(true);
+      expect(await casa('update "public"."produtos_acabados" set x = 1'), "identificador entre aspas").toBe(true);
+      expect(await casa('update "produtos_importados" set x = 1'), "so a tabela entre aspas").toBe(true);
+      expect(await casa("execute format('update public.produtos_acabados set x = %L', 1)"), "execute format literal").toBe(true);
+      expect(await casa("execute format('update %I set x = 1', 'produtos_importados')"), "execute format com o nome por %I").toBe(true);
+      expect(await casa("select count(*) from public.produtos_acabados"), "so leitura").toBe(false);
+      expect(await casa("-- update public.produtos_acabados\nselect 1"), "comentario").toBe(false);
+      expect(await casa("update public.modelos set x = 1"), "outra tabela").toBe(false);
     });
   });
 

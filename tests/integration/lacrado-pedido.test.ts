@@ -679,7 +679,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
   });
 
   // ───────────────────────────────────────────── 15. a porta direta esta fechada (anti-drift de privilegio) ─────────────────────────────────────────────
-  it("15) porta direta: authenticated nao grava as 6 tabelas (42501 permission denied) e em produtos_* so mexe em mix_id e modelo_id; anon nao grava nada - se a porta abrir, revisar D12 e D15", async () => {
+  it("15) porta direta: authenticated nao grava as 6 tabelas (42501 permission denied) e em produtos_* so mexe em mix_id (modelo_id so ate a chave 999890: com ela viva e 42501); anon nao grava nada - se a porta abrir, revisar D12 e D15", async () => {
     await withTx(async (c) => {
       const chaveViva = await segbChaveViva(c); // Deploy E (b), 999890: estado REAL, lido antes de qualquer GRANT do teste (o pino nunca usa comVinculoDireto)
       await aplica(c);

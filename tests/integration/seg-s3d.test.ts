@@ -388,8 +388,9 @@ describe.skipIf(!RODA)("seg S3d — trava medida (pg_locks na txn revertida)", (
 
 // ─────────────────────────────────────────── grants (anti-drift) ───────────────────────────────────────────
 describe.skipIf(!RODA)("seg S3d — grants (has_table_privilege/has_column_privilege)", () => {
-  it("anon sem escrita nas 19; modelos: I/U/D (sem TRUNCATE); produtos: só UPDATE de mix_id/modelo_id; o resto só SELECT", async () => {
+  it("anon sem escrita nas 19; modelos: I/U/D (sem TRUNCATE); produtos: só UPDATE de mix_id (e de modelo_id só sem a chave 999890); o resto só SELECT", async () => {
     await withTx(async (c) => {
+      const chaveViva = await segbChaveViva(c); // estado REAL da cópia, lido ANTES do prepara (que reaplica a chave): se o prepara deixasse de reaplicar, o pino acusaria em vez de passar esperando o estado trocado
       await prepara(c);
       expect(TABELAS.length).toBe(19);
       expect(S3D_PLAN_TECIDO.length).toBe(13);
@@ -406,8 +407,8 @@ describe.skipIf(!RODA)("seg S3d — grants (has_table_privilege/has_column_privi
         const { rows } = await c.query(
           `select a.attname from pg_attribute a where a.attrelid = to_regclass('public.' || $1) and a.attnum > 0 and not a.attisdropped
               and a.attacl is not null and has_column_privilege('authenticated', a.attrelid, a.attname, 'UPDATE') order by 1`, [t]);
-        // pino de PRIVILEGIO (nunca usa comVinculoDireto): com a chave 999890 viva (estado da cópia, restaurado pelo prepara) so o mix_id; sem ela, as 2 colunas da S3d. Sempre confere o mix_id e nada fora da lista.
-        const esperadas = ["produtos_acabados", "produtos_importados"].includes(t) ? ((await segbChaveViva(c)) ? S3D_COLUNAS_PRODUTO.filter((x) => x !== "modelo_id") : [...S3D_COLUNAS_PRODUTO]).sort() : [];
+        // pino de PRIVILEGIO (nunca usa comVinculoDireto): com a chave 999890 viva (estado da cópia, lido antes do prepara e restaurado por ele) so o mix_id; sem ela, as 2 colunas da S3d. Sempre confere o mix_id e nada fora da lista.
+        const esperadas = ["produtos_acabados", "produtos_importados"].includes(t) ? (chaveViva ? S3D_COLUNAS_PRODUTO.filter((x) => x !== "modelo_id") : [...S3D_COLUNAS_PRODUTO]).sort() : [];
         expect({ t, cols: rows.map((r) => r.attname) }).toEqual({ t, cols: esperadas });
       }
       for (const t of ["produtos_acabados", "produtos_importados"]) {

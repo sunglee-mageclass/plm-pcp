@@ -295,7 +295,7 @@ const SEM_ESCRITA = ["modelo_grades", "cad_grades", "produto_acabado_variantes",
 const PRODUTOS = ["produtos_acabados", "produtos_importados"] as const;
 
 describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): privilegio de escrita direta (so as RPCs gravam a grade)", () => {
-  it("authenticated, anon e public NAO tem INSERT/UPDATE/DELETE em modelo_grades, cad_grades, produto_*_variantes, produtos_* e ocs_*_itens (nivel de tabela); nem INSERT/UPDATE em coluna alguma, salvo mix_id e modelo_id de produtos_*", async () => {
+  it("authenticated, anon e public NAO tem INSERT/UPDATE/DELETE em modelo_grades, cad_grades, produto_*_variantes, produtos_* e ocs_*_itens (nivel de tabela); nem INSERT/UPDATE em coluna alguma, salvo mix_id de produtos_* (e modelo_id so ate a chave 999890)", async () => {
     await withTx(async (c) => {
       const chaveViva = await segbChaveViva(c); // Deploy E (b), 999890: estado REAL da copia, lido antes de qualquer GRANT do teste (o pino nunca usa comVinculoDireto)
       for (const papel of ["authenticated", "anon", "public"]) {
