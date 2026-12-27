@@ -5,7 +5,7 @@
  * a funcao de espelho da classe = falha. Tambem fixa: os escritores de `modelos.origem` e o gatilho `trg_aac_e2_origem_oc` que os cobre; as funcoes aposentadas/de sistema; o dado do Plan. Tecido
  * (0 vagas ligadas a card comprado); o privilegio de escrita direta; e o desvio "desligar o produto do card, trocar a origem, religar" feito como `authenticated`, que a 999755
  * (gatilho `trg_aac_e2_vinculo_oc`, correcao F1) RECUSA (`vinculo_com_oc`): recusas, passes (nulo -> card, desligar sem OC, excluir o card), estado real sem OC, Lacrado, controle negativo e ciclo.
- * So leitura no catalogo + transacoes revertidas (BEGIN...ROLLBACK), copia local. O teste NUNCA aplica migration.
+ * So leitura no catalogo + transacoes revertidas (BEGIN...ROLLBACK), copia local. O teste NUNCA aplica migration NOVA; unica excecao (correcao F1): o controle negativo e o ciclo da 999755 aplicam, DENTRO da transacao revertida, o `_down`, o `_down_drop` e a ida dela (a copia nao muda).
  *
  * Classes (as 6 do plano mais as que a Sondagem descreve em prosa):
  *   espelha      grava a grade E chama a funcao de espelho da direcao dela (o texto tem de cita-la)        | espelho   as proprias funcoes de espelho (`_grade_comprado_*_para_*`)
