@@ -1,0 +1,121 @@
+// Setas ao vivo nas telas de trabalho conjunto (Deploy E, parte e) — liga o hook (`useCursoresAoVivo`), a ÂNCORA DE DOM (`@/lib/colab/ancora-dom`) e o desenho (`CursoresAoVivo`) a UM registro aberto (card, plano de tecido, explosão, OC).
+// Quem usa só monta `<CursoresDoRegistro tela registroId scopeRef />` e diz qual é o `scope` (o contêiner que rola da tela). Pode ficar DENTRO do scope (como filho: é assim nos Sheets) ou fora dele.
+//  · Um canal por REGISTRO (`colab-cursor:<tela>:<id>`, `canalDoRegistro`): outro registro, outra conversa. Sem `registroId` (registro novo, ainda sem id) ou no celular (`useEhCelular`) o canal é `null`: nada abre, escuta nem desenha.
+//  · O MEU ponteiro: `pointermove` (passivo) e `pointerleave` no `scope`, só com companhia (`outros > 0`; sozinho nada é medido). O ouvinte só guarda o último `{ alvo: event.target, x, y }` e pede 1 `requestAnimationFrame`; no quadro
+//    calcula a âncora UMA vez, com o DOM de agora (nunca guarda x/y para calcular depois: a rolagem no meio deslocaria a seta) e chama `mover`. O limite de 8 por segundo é do emissor do hook (`criarEmissorCursor`), não daqui.
+//    Âncora `null` (barra sticky, área rolada, fora do scope) = `mover(null)`: a seta some nos outros, nunca fica parada num lugar velho. Dedo (`pointerType` "touch") não conta. Nunca `preventDefault`, `stopPropagation` nem `setPointerCapture`.
+//  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
+//    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
+//    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
+//    Sem transição (`transition-none` na camada das setas): com a janela fixa, o deslize de 150 ms ficaria para trás da rolagem.
+//  · O elemento do scope é conferido a cada render (o ref não avisa quando muda): se mudar, os ouvintes e o `ResizeObserver` são refeitos. Os ouvintes ligam em `useEffect` comum, NÃO em `useLayoutEffect`: montado como
+//    filho do scope, o efeito de layout do filho roda antes de o `ref` do pai existir.
+//  · Não é `memo` (a troca do elemento do scope só é percebida num re-render do pai). Nada aqui grava no banco nem entra na Auditoria; o arquivo não importa o cliente do Supabase (o canal é do hook).
+import { createPortal } from "react-dom";
+import { useCallback, useEffect, useState, type ReactElement, type RefObject } from "react";
+import { CursoresAoVivo } from "@/components/shared/CursoresAoVivo";
+import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
+import { useEhCelular } from "@/hooks/useEhCelular";
+import { ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, type TelaCursor } from "@/lib/colab/ancora-dom";
+import type { Ancora, Ponto } from "@/lib/mural/ancora";
+
+export type CursoresDoRegistroProps = {
+  tela: TelaCursor;
+  /** O id do registro aberto; `null`/`undefined` (registro novo) = sem canal. */
+  registroId: string | null | undefined;
+  /** O contêiner que rola da tela (o `scope` da âncora). Lido na hora de usar: pode apontar outro elemento depois. */
+  scopeRef: RefObject<HTMLElement | null>;
+};
+
+/** De quanto em quanto tempo a seta é conferida de novo, com o cursor parado: pega a seção que abre acima e empurra o campo. */
+const RELOGIO_REPOSICAO_MS = 250;
+/** A transição da seta não vale na camada fixa (ficaria atrás da rolagem). O `>` só casa na CAMADA das setas, que é a mãe direta de cada seta. */
+const SEM_TRANSICAO = "[&>[data-cursor-ao-vivo]]:transition-none";
+
+export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoRegistroProps): ReactElement | null {
+  const celular = useEhCelular();
+  const canal = celular ? null : canalDoRegistro(tela, registroId);
+  const { cursores, mover, outros } = useCursoresAoVivo({ canal });
+  const aberto = canal !== null;
+  const escutaPonteiro = aberto && outros > 0;
+  const temCursores = aberto && cursores.length > 0;
+
+  // O elemento do scope de AGORA: conferido a cada render (efeito sem lista de dependências); o mesmo elemento = nada acontece
+  const [scopeEl, setScopeEl] = useState<HTMLElement | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- de propósito sem lista: o `ref` não avisa quando muda; o mesmo valor não re-renderiza (o React descarta o `setState` igual), então não há laço
+  useEffect(() => { setScopeEl(scopeRef.current); });
+
+  // ── o meu ponteiro ──
+  useEffect(() => {
+    if (!scopeEl || !escutaPonteiro) return;
+    let ultimo: { alvo: EventTarget | null; x: number; y: number } | null = null;
+    let quadro: number | null = null;
+    const calcular = () => {
+      quadro = null;
+      const e = ultimo;
+      ultimo = null;
+      if (!e) return;
+      const scope = scopeRef.current;
+      const alvo = e.alvo instanceof Element ? e.alvo : null;
+      // alvo de fora do scope de agora (o scope trocou entre o evento e o quadro) não vale: não envia
+      const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y) : null;
+      mover(ancora);
+    };
+    const aoMover = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") return;   // o dedo arrasta a tela, não aponta
+      ultimo = { alvo: ev.target, x: ev.clientX, y: ev.clientY };
+      if (quadro === null) quadro = requestAnimationFrame(calcular);
+    };
+    const aoSair = () => {
+      ultimo = null;
+      if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }   // a conta pendente nunca sai depois do "saí"
+      mover(null);
+    };
+    scopeEl.addEventListener("pointermove", aoMover, { passive: true });
+    scopeEl.addEventListener("pointerleave", aoSair);
+    return () => {
+      scopeEl.removeEventListener("pointermove", aoMover);
+      scopeEl.removeEventListener("pointerleave", aoSair);
+      if (quadro !== null) cancelAnimationFrame(quadro);
+    };
+  }, [scopeEl, escutaPonteiro, mover, scopeRef]);
+
+  // ── a seta dos outros: reposição ──
+  const [reposicao, setReposicao] = useState(0);
+  useEffect(() => {
+    if (!temCursores) return;
+    let quadro: number | null = null;
+    const pedir = () => {
+      if (quadro !== null) return;   // já há um redesenho a caminho neste quadro
+      quadro = requestAnimationFrame(() => { quadro = null; setReposicao((n) => n + 1); });
+    };
+    window.addEventListener("scroll", pedir, { capture: true, passive: true });   // `scroll` não borbulha: só a captura pega a rolagem de qualquer área
+    window.addEventListener("resize", pedir, { passive: true });
+    const relogio = setInterval(pedir, RELOGIO_REPOSICAO_MS);
+    const observador = scopeEl && typeof ResizeObserver === "function" ? new ResizeObserver(pedir) : null;
+    if (scopeEl) observador?.observe(scopeEl);
+    return () => {
+      window.removeEventListener("scroll", pedir, { capture: true });
+      window.removeEventListener("resize", pedir);
+      clearInterval(relogio);
+      observador?.disconnect();
+      if (quadro !== null) cancelAnimationFrame(quadro);
+    };
+  }, [temCursores, scopeEl]);
+
+  // A identidade muda a cada reposição e quando o scope troca de elemento (1º render: o `ref` do pai ainda não existia): é o que faz o `memo` do `CursoresAoVivo` refazer a conta com o DOM de agora
+  const resolver = useCallback((a: Ancora): Ponto | null => {
+    void reposicao;
+    void scopeEl;
+    const scope = scopeRef.current;
+    return scope ? pontoDaAncora(scope, a) : null;
+  }, [reposicao, scopeEl, scopeRef]);
+
+  if (!temCursores || typeof document === "undefined") return null;
+  return createPortal(
+    <div data-cursores-do-registro className={`pointer-events-none fixed inset-0 z-[60] ${SEM_TRANSICAO}`}>
+      <CursoresAoVivo cursores={cursores} resolver={resolver} className={SEM_TRANSICAO} />
+    </div>,
+    document.body,
+  );
+}

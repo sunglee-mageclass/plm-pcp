@@ -1,0 +1,509 @@
+// @vitest-environment happy-dom
+// Setas ao vivo nas telas de trabalho conjunto (Deploy E, parte e, Tarefa 2) — `CursoresDoRegistro`: liga o hook (`useCursoresAoVivo`), a âncora de DOM (`@/lib/colab/ancora-dom`) e o desenho (`CursoresAoVivo`)
+// a UM registro. O componente é desenhado de verdade (react-dom/client + happy-dom, molde de `mural-cursores.test.ts`). Só o HOOK da presença é trocado por um espião com estado controlável (o de verdade abre canal no
+// Supabase; a lógica dele está em `use-cursores-ao-vivo.test.ts`) e `useEhCelular` por um interruptor. O espião NÃO imita o hook ao pé da letra de propósito: devolve o estado mesmo com `canal: null`, para provar que é o
+// COMPONENTE que não escuta nem desenha sem canal.
+// O happy-dom não tem layout: o teste troca `getBoundingClientRect` e as medidas de rolagem por valores fixos (como `colab-ancora-dom.test.ts`; sem as medidas o `ancoraDoPonteiro` devolve `null`). O scope tem caixa
+// {0, 0, 800, 600}, `clientWidth` 800, `scrollHeight` 2000; o campo `grade:P` tem caixa {100, 200, 200, 40}.
+// `requestAnimationFrame` é uma FILA do teste (`rodarQuadro()` a descarrega dentro de `act`): vira também o espião que conta quantos quadros foram pedidos. Timers falsos só com `toFake` explícito (sem `requestAnimationFrame`).
+// ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import fs from "node:fs";
+import path from "node:path";
+import type { TelaCursor } from "@/lib/colab/ancora-dom";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const m = vi.hoisted(() => ({
+  /** O que o hook (falso) devolve: troca-se o OBJETO a cada mudança (o `useSyncExternalStore` compara por identidade). */
+  estado: { cursores: [] as unknown[], outros: 0 },
+  ouvintes: new Set<() => void>(),
+  /** O `canal` que cada chamada do hook recebeu. */
+  canais: [] as Array<string | null>,
+  mover: vi.fn(),
+  celular: false,
+}));
+
+vi.mock("@/hooks/useEhCelular", () => ({ useEhCelular: () => m.celular }));
+vi.mock("@/hooks/useCursoresAoVivo", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useCursoresAoVivo: (o: { canal: string | null }) => {
+      m.canais.push(o.canal);
+      const s = useSyncExternalStore((f) => { m.ouvintes.add(f); return () => { m.ouvintes.delete(f); }; }, () => m.estado);
+      return { cursores: s.cursores, outros: s.outros, mover: m.mover };
+    },
+  };
+});
+
+const { CursoresDoRegistro } = await import("@/components/shared/CursoresDoRegistro");
+
+// ── layout falso ──
+type Caixa = { left: number; top: number; width: number; height: number };
+const CAIXA_SCOPE: Caixa = { left: 0, top: 0, width: 800, height: 600 };
+const CAIXA_CAMPO: Caixa = { left: 100, top: 200, width: 200, height: 40 };
+
+function pôrCaixa(el: Element, c: Caixa, aoLer?: () => void) {
+  (el as HTMLElement).getBoundingClientRect = () => {
+    aoLer?.();
+    return { left: c.left, top: c.top, width: c.width, height: c.height, right: c.left + c.width, bottom: c.top + c.height, x: c.left, y: c.top, toJSON: () => ({}) } as DOMRect;
+  };
+}
+function prepararScope(el: HTMLElement) {
+  pôrCaixa(el, CAIXA_SCOPE);
+  for (const [k, v] of Object.entries({ clientWidth: 800, scrollWidth: 820, scrollHeight: 2000, scrollLeft: 0, scrollTop: 0 })) Object.defineProperty(el, k, { value: v, configurable: true });
+}
+/** Quantas vezes o `pontoDaAncora` / `ancoraDoPonteiro` leu a caixa de um campo: 1 leitura por seta resolvida. */
+let leiturasDoCampo = 0;
+function criarCampo(pai: HTMLElement, path: string, caixa: Caixa = CAIXA_CAMPO, tag = "input"): HTMLElement {
+  const el = document.createElement(tag);
+  el.setAttribute("data-colab-path", path);
+  pai.appendChild(el);
+  pôrCaixa(el, caixa, () => { leiturasDoCampo++; });
+  return el;
+}
+
+// ── requestAnimationFrame: a fila do teste ──
+const fila = new Map<number, FrameRequestCallback>();
+let ultimoId = 0;
+const pedirQuadro = vi.fn((cb: FrameRequestCallback) => { fila.set(++ultimoId, cb); return ultimoId; });
+const cancelarQuadro = vi.fn((id: number) => { fila.delete(id); });
+function rodarQuadro() {
+  const lote = [...fila.values()];
+  fila.clear();
+  act(() => { for (const cb of lote) cb(0); });
+}
+function relogioFalso() { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); }
+
+// ── fixtures ──
+const ID_A = "6f1c2a3e-8b41-4d0a-9c55-0e7a2b1d3f90";
+const ID_B = "0b9d7c11-52aa-4f7e-8d3c-aa11bb22cc33";
+const ANCORA_CAMPO = { chave: "c:grade:P", dx: 0.5, dy: 0.5 };   // o meio do campo: (200, 220)
+const cursor = (ancora: { chave: string; dx: number; dy: number } = ANCORA_CAMPO, userId = "u2") => ({ chave: `${userId}::aba1`, userId, nome: "Ana", ancora, visto: 1 });
+
+let raiz: HTMLElement;
+let root: Root;
+let desmontado = false;
+let scope: HTMLElement;
+let campo: HTMLElement;
+const scopeRef: { current: HTMLElement | null } = { current: null };
+const elementFromPointOriginal = document.elementFromPoint;
+
+function renderizar(props: { tela?: TelaCursor; registroId?: string | null } = {}) {
+  act(() => { root.render(createElement(CursoresDoRegistro, { tela: "oc-pa", registroId: ID_A, scopeRef, ...props })); });
+}
+function definirEstado(e: { cursores?: unknown[]; outros?: number }) {
+  act(() => {
+    m.estado = { cursores: e.cursores ?? m.estado.cursores, outros: e.outros ?? m.estado.outros };
+    m.ouvintes.forEach((f) => f());
+  });
+}
+function mexer(alvo: Element, x: number, y: number, extra: PointerEventInit = {}) {
+  act(() => { alvo.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: x, clientY: y, ...extra })); });
+}
+const seta = () => document.querySelector<HTMLElement>("[data-cursor-ao-vivo]");
+const transform = () => seta()?.style.transform;
+const ultimoCanal = () => m.canais[m.canais.length - 1];
+/** Mexe a caixa do campo SEM disparar scroll, resize nem cursor novo (uma seção que abriu acima). */
+const moverCampo = (c: Caixa) => pôrCaixa(campo, c, () => { leiturasDoCampo++; });
+
+beforeEach(() => {
+  m.estado = { cursores: [], outros: 0 };
+  m.canais.length = 0;
+  m.mover.mockClear();
+  m.celular = false;
+  fila.clear();
+  pedirQuadro.mockClear();
+  cancelarQuadro.mockClear();
+  vi.stubGlobal("requestAnimationFrame", pedirQuadro);
+  vi.stubGlobal("cancelAnimationFrame", cancelarQuadro);
+  leiturasDoCampo = 0;
+  scope = document.createElement("div");
+  document.body.appendChild(scope);
+  prepararScope(scope);
+  scopeRef.current = scope;
+  campo = criarCampo(scope, "grade:P");
+  raiz = document.createElement("div");
+  document.body.appendChild(raiz);
+  root = createRoot(raiz);
+  desmontado = false;
+});
+
+afterEach(() => {
+  if (!desmontado) act(() => { root.unmount(); });
+  document.elementFromPoint = elementFromPointOriginal;
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("CursoresDoRegistro: o canal", () => {
+  it("abre o canal do registro: `colab-cursor:oc-pa:<id>`", () => {
+    renderizar();
+    expect(ultimoCanal()).toBe(`colab-cursor:oc-pa:${ID_A}`);
+    renderizar({ tela: "plan-tecido" });
+    expect(ultimoCanal()).toBe(`colab-cursor:plan-tecido:${ID_A}`);
+  });
+
+  it("registro novo (sem id) não abre canal e não põe nada no body", () => {
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    for (const registroId of [null, undefined, "", "a:b"]) {
+      renderizar({ registroId });
+      expect(ultimoCanal()).toBeNull();
+      expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+      expect(seta()).toBeNull();
+      mexer(campo, 150, 210);
+      expect(pedirQuadro).not.toHaveBeenCalled();
+    }
+    expect(raiz.innerHTML).toBe("");
+  });
+
+  it("celular não abre canal, não escuta o ponteiro nem desenha (mesmo se o hook devolvesse companhia e setas)", () => {
+    m.celular = true;
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    expect(ultimoCanal()).toBeNull();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    expect(m.mover).not.toHaveBeenCalled();
+    expect(seta()).toBeNull();
+    expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+    // controle: o mesmo cenário fora do celular escuta e desenha
+    m.celular = false;
+    renderizar();
+    expect(ultimoCanal()).toBe(`colab-cursor:oc-pa:${ID_A}`);
+    expect(seta()).not.toBeNull();
+  });
+
+  it("trocar de registro troca o canal, e o quadro pendente do anterior nunca sai (Review Focus 4)", () => {
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    expect(ultimoCanal()).toBe(`colab-cursor:oc-pa:${ID_A}`);
+    mexer(campo, 150, 210);
+    expect(fila.size).toBe(1);
+    renderizar({ registroId: ID_B });
+    expect(ultimoCanal()).toBe(`colab-cursor:oc-pa:${ID_B}`);
+    definirEstado({ cursores: [], outros: 0 });   // o hook de verdade zera as setas e a companhia ao trocar de canal
+    expect(seta()).toBeNull();
+    expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+    expect(fila.size).toBe(0);   // o quadro pendente foi cancelado
+    rodarQuadro();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("o arquivo não importa o cliente do Supabase", () => {
+    const fonte = fs.readFileSync(path.join(process.cwd(), "src/components/shared/CursoresDoRegistro.tsx"), "utf8");
+    expect(fonte).not.toMatch(/integrations\/supabase/);
+    expect(fonte).not.toMatch(/from ["']@supabase/);
+  });
+});
+
+describe("CursoresDoRegistro: o meu ponteiro", () => {
+  it("sozinho (sem outra aba) não escuta o mouse: nada é pedido nem enviado", () => {
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("com companhia, 5 pointermove no mesmo quadro viram 1 conta, com a âncora do ÚLTIMO ponto (e o limite de 125 ms é do hook, não daqui)", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    for (const x of [110, 120, 130, 140, 150]) mexer(campo, x, 210);
+    expect(m.mover).not.toHaveBeenCalled();   // a conta é do quadro, não do evento
+    expect(pedirQuadro).toHaveBeenCalledTimes(1);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // x = 150 → (150 − 100) / 200
+    vi.advanceTimersByTime(1000);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);   // nenhuma conta atrasada depois
+    mexer(campo, 200, 220);   // outro quadro, outro ponto: calcula de novo
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(2);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
+  });
+
+  it("a âncora usa o `event.target`: ponteiro num filho do campo = âncora do CAMPO; fora de campo = a do contêiner (decisão 1)", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    const filho = document.createElement("span");
+    campo.appendChild(filho);
+    mexer(filho, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    const solto = document.createElement("div");
+    scope.appendChild(solto);
+    mexer(solto, 500, 400);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "tela:800:2000", dx: 500, dy: 400 });
+  });
+
+  it("âncora que não dá para enviar (barra sticky, ancestral rolado) → `mover(null)`: a seta some nos outros (decisão 3)", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    const barra = document.createElement("div");
+    barra.style.position = "sticky";
+    scope.appendChild(barra);
+    const botao = document.createElement("button");
+    barra.appendChild(botao);
+    mexer(botao, 50, 20);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    // controle: fora da barra a mesma conta envia a âncora
+    const comum = document.createElement("div");
+    scope.appendChild(comum);
+    mexer(comum, 50, 20);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "tela:800:2000", dx: 50, dy: 20 });
+  });
+
+  it("dedo não envia: `pointermove` de toque não pede quadro nem chama `mover`; mouse e caneta contam", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210, { pointerType: "touch" });
+    rodarQuadro();
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    expect(m.mover).not.toHaveBeenCalled();
+    mexer(campo, 150, 210, { pointerType: "pen" });
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+  });
+
+  it("sair do contêiner avisa (`mover(null)`) e a conta pendente não sai depois", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    expect(fila.size).toBe(1);
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    expect(fila.size).toBe(0);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);   // só o "saí"
+  });
+
+  it("o ouvinte é passivo e nunca cancela, para nem captura o evento", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    const evento = new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", clientX: 150, clientY: 210 });
+    const parar = vi.spyOn(evento, "stopPropagation");
+    const impedir = vi.spyOn(evento, "preventDefault");
+    let chegouAoPai = false;
+    document.body.addEventListener("pointermove", () => { chegouAoPai = true; });
+    act(() => { campo.dispatchEvent(evento); });
+    expect(parar).not.toHaveBeenCalled();
+    expect(impedir).not.toHaveBeenCalled();
+    expect(evento.defaultPrevented).toBe(false);
+    expect(chegouAoPai).toBe(true);
+  });
+
+  it("scope que troca de elemento continua funcionando: os ouvintes são refeitos no novo (e saem do velho)", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    const outro = document.createElement("div");
+    document.body.appendChild(outro);
+    prepararScope(outro);
+    const campo2 = criarCampo(outro, "grade:P");
+    scopeRef.current = outro;
+    renderizar();
+    m.mover.mockClear();
+    mexer(campo2, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    m.mover.mockClear();
+    pedirQuadro.mockClear();
+    mexer(campo, 150, 210);   // o scope velho já não é ouvido
+    rodarQuadro();
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("montado como FILHO do scope (é assim nos Sheets): o ref do pai já existe quando o efeito roda; ouve o ponteiro e desenha a seta", () => {
+    const ref: { current: HTMLElement | null } = { current: null };
+    const aoMontar = (el: HTMLDivElement | null) => { ref.current = el; if (el) { prepararScope(el); criarCampo(el, "grade:P"); } };
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    act(() => { root.render(createElement("div", { ref: aoMontar }, createElement(CursoresDoRegistro, { tela: "explosao", registroId: ID_A, scopeRef: ref }))); });
+    expect(ultimoCanal()).toBe(`colab-cursor:explosao:${ID_A}`);
+    const filho = ref.current!.querySelector("input")!;
+    mexer(filho, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+  });
+});
+
+describe("CursoresDoRegistro: a seta dos outros", () => {
+  it("desenha a seta de quem está no campo, num portal fixo no body que não pega o mouse", () => {
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    const s = seta();
+    expect(s).not.toBeNull();
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");   // o meio do campo: 100 + 0,5 × 200, 200 + 0,5 × 40
+    const portal = s!.closest<HTMLElement>("[data-cursores-do-registro]")!;
+    expect(portal.parentElement).toBe(document.body);
+    expect(raiz.contains(s)).toBe(false);   // fora da árvore da tela: o recorte e o scroll do Sheet não a cortam
+    for (const classe of ["pointer-events-none", "fixed", "inset-0", "z-[60]", "[&>[data-cursor-ao-vivo]]:transition-none"]) expect(portal.classList.contains(classe), classe).toBe(true);
+    // a mesma classe no pai DIRETO da seta (o `>` só casa ali: a camada das setas é filha do portal, a seta é neta)
+    expect(s!.parentElement!.classList.contains("[&>[data-cursor-ao-vivo]]:transition-none")).toBe(true);
+    expect(s!.parentElement!.hasAttribute("data-cursores-ao-vivo")).toBe(true);
+  });
+
+  it("âncora de contêiner: desenha no ponto em px da tela de mesmo tamanho; tela de outro tamanho não desenha", () => {
+    definirEstado({ cursores: [cursor({ chave: "tela:800:2000", dx: 300, dy: 400 })], outros: 1 });
+    renderizar();
+    expect(transform()).toBe("translate(300px, 400px) scale(1)");
+    definirEstado({ cursores: [cursor({ chave: "tela:800:1500", dx: 300, dy: 400 })] });
+    expect(seta()).toBeNull();
+  });
+
+  it("sem setas não há portal; quando a última sai o portal sai junto", () => {
+    renderizar();
+    expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    expect(document.querySelector("[data-cursores-do-registro]")).not.toBeNull();
+    definirEstado({ cursores: [] });
+    expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+  });
+
+  it("rolar reposiciona: muda a caixa do campo e dispara `scroll` na janela (ou em qualquer área, que não borbulha) → o transform muda sem seta nova (Review Focus 5)", () => {
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    moverCampo({ left: 100, top: 300, width: 200, height: 40 });
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    rodarQuadro();
+    expect(transform()).toBe("translate(200px, 320px) scale(1)");
+    // rolagem de uma área interna: `scroll` não borbulha, só a captura na janela a pega
+    moverCampo({ left: 100, top: 250, width: 200, height: 40 });
+    act(() => { scope.dispatchEvent(new Event("scroll", { bubbles: false })); });
+    rodarQuadro();
+    expect(transform()).toBe("translate(200px, 270px) scale(1)");
+  });
+
+  it("mudar o tamanho da janela reposiciona", () => {
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    moverCampo({ left: 150, top: 200, width: 200, height: 40 });
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    rodarQuadro();
+    expect(transform()).toBe("translate(250px, 220px) scale(1)");
+  });
+
+  it("seção abre acima com o cursor parado: a caixa do campo muda SEM scroll, resize nem seta nova → em até 250 ms + 1 quadro o transform muda (Review Focus 7)", () => {
+    relogioFalso();
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    moverCampo({ left: 100, top: 500, width: 200, height: 40 });
+    vi.advanceTimersByTime(249);
+    expect(fila.size).toBe(0);
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    vi.advanceTimersByTime(1);   // 250 ms: o relógio pede 1 quadro
+    expect(fila.size).toBe(1);
+    rodarQuadro();
+    expect(transform()).toBe("translate(200px, 520px) scale(1)");
+  });
+
+  it("vários motivos no mesmo quadro viram 1 redesenho: 5 scroll + resize + o relógio de 250 ms → 1 só `requestAnimationFrame` e 1 só leitura do campo", () => {
+    relogioFalso();
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    pedirQuadro.mockClear();
+    leiturasDoCampo = 0;
+    for (let i = 0; i < 5; i++) act(() => { window.dispatchEvent(new Event("scroll")); });
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(pedirQuadro).toHaveBeenCalledTimes(1);
+    expect(fila.size).toBe(1);
+    expect(leiturasDoCampo).toBe(0);   // nada foi medido antes do quadro
+    rodarQuadro();
+    expect(leiturasDoCampo).toBe(1);   // 1 seta, 1 recálculo
+    expect(fila.size).toBe(0);
+    // e o quadro seguinte pode pedir de novo
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    expect(pedirQuadro).toHaveBeenCalledTimes(2);
+  });
+
+  it("modal por cima esconde a seta: o elemento do topo fica FORA do scope (Review Focus 3)", () => {
+    const modal = document.createElement("div");
+    document.body.appendChild(modal);
+    document.elementFromPoint = (() => campo) as typeof document.elementFromPoint;   // controle: o campo está por cima
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    expect(seta()).not.toBeNull();
+    document.elementFromPoint = (() => modal) as typeof document.elementFromPoint;   // o modal abriu por cima
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    rodarQuadro();
+    expect(seta()).toBeNull();
+    document.elementFromPoint = (() => campo) as typeof document.elementFromPoint;   // fechou: a seta volta
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    rodarQuadro();
+    expect(seta()).not.toBeNull();
+  });
+
+  it("campo que não está na tela de quem recebe: a seta não é desenhada (nunca cai em outro campo)", () => {
+    definirEstado({ cursores: [cursor({ chave: "c:grade:G", dx: 0.5, dy: 0.5 })], outros: 1 });
+    renderizar();
+    expect(seta()).toBeNull();
+    criarCampo(scope, "grade:G", { left: 400, top: 300, width: 100, height: 20 });
+    act(() => { window.dispatchEvent(new Event("scroll")); });   // o campo apareceu (seção aberta): a próxima reposição o acha
+    rodarQuadro();
+    expect(transform()).toBe("translate(450px, 310px) scale(1)");
+  });
+});
+
+describe("CursoresDoRegistro: o que fica ligado", () => {
+  it("sem setas não liga ouvinte de scroll nem relógio; quando a última some o relógio e o ouvinte saem", () => {
+    relogioFalso();
+    const adicionar = vi.spyOn(window, "addEventListener");
+    const remover = vi.spyOn(window, "removeEventListener");
+    definirEstado({ outros: 1 });
+    renderizar();
+    expect(adicionar.mock.calls.filter(([tipo]) => tipo === "scroll" || tipo === "resize")).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    definirEstado({ cursores: [cursor()] });
+    expect(adicionar.mock.calls.some(([tipo, , opcoes]) => tipo === "scroll" && (opcoes as AddEventListenerOptions).capture === true)).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);   // o relógio de 250 ms
+    definirEstado({ cursores: [] });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(remover.mock.calls.some(([tipo, , opcoes]) => tipo === "scroll" && (opcoes as EventListenerOptions).capture === true)).toBe(true);
+    pedirQuadro.mockClear();
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    expect(pedirQuadro).not.toHaveBeenCalled();
+  });
+
+  it("desmontar remove os ouvintes, o relógio, o quadro pendente e o portal", () => {
+    relogioFalso();
+    definirEstado({ cursores: [cursor()], outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);   // quadro do ponteiro pendente
+    act(() => { window.dispatchEvent(new Event("scroll")); });   // quadro de reposição pendente
+    expect(fila.size).toBe(2);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => { root.unmount(); });
+    desmontado = true;
+    expect(document.querySelector("[data-cursores-do-registro]")).toBeNull();
+    expect(seta()).toBeNull();
+    expect(fila.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    pedirQuadro.mockClear();
+    m.mover.mockClear();
+    mexer(campo, 150, 210);
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse" })); });
+    expect(pedirQuadro).not.toHaveBeenCalled();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+});
