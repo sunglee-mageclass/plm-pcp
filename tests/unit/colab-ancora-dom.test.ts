@@ -766,9 +766,9 @@ describe("pontoDaAncora: campo cortado por área com rolagem (M3)", () => {
     expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toBeNull();
   });
 
-  it("controle: área sem rolagem própria (o conteúdo cabe) não corta, e quem não é área também não", () => {
-    const { scope } = cena(AREA_CABE);
-    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toEqual({ x: 530, y: 140 });
+  it("controle: quem não recorta (overflow visível) não corta, mesmo com o conteúdo maior que a caixa; sem valor calculado também é visível", () => {
+    const { scope: scope0 } = cena(AREA_CABE, {});   // sem `overflow` nenhum (o happy-dom devolve ""): vale visível
+    expect(pontoDaAncora(scope0, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toEqual({ x: 530, y: 140 });
     const { scope: scope2, area } = cena(AREA_ESTOURA, { overflowX: "visible" });
     expect(pontoDaAncora(scope2, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toEqual({ x: 530, y: 140 });
     area.style.overflowX = "auto";
@@ -804,6 +804,56 @@ describe("pontoDaAncora: campo cortado por área com rolagem (M3)", () => {
     scope.style.overflowX = "auto";
     criarCampo(scope, "grade:P", CAIXA_CAMPO);
     expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.5, dy: 0.5 })).toEqual({ x: 200, y: 220 });
+  });
+});
+
+describe("pontoDaAncora: todo ancestral que recorta corta o campo (decisão 4 do coordenador, Tarefa 2)", () => {
+  const caixaArea: Caixa = { left: 100, top: 100, width: 300, height: 100 };
+  const caixaCampo: Caixa = { left: 350, top: 120, width: 200, height: 40 };   // passa do lado direito da área (que termina em x = 400)
+  const fora: Ancora = { chave: "c:grade:P", dx: 0.9, dy: 0.5 };      // x = 530: fora da caixa da área
+  const dentro: Ancora = { chave: "c:grade:P", dx: 0.1, dy: 0.5 };    // x = 370: dentro
+
+  function cena(estilo: Partial<CSSStyleDeclaration>, medidas: Medidas = AREA_CABE) {
+    const scope = criarScope();
+    const { area } = criarArea(scope, medidas, estilo);
+    pôrCaixa(area, caixaArea);
+    criarCampo(area, "grade:P", caixaCampo);
+    return { scope, area };
+  }
+
+  it("overflow hidden, clip, auto ou scroll em x ou em y, SEM rolagem (o conteúdo cabe) → o pedaço fora da caixa não desenha; o de dentro desenha", () => {
+    for (const estilo of [
+      { overflowX: "hidden" }, { overflowY: "hidden" }, { overflowX: "clip" }, { overflowY: "clip" },
+      { overflowX: "auto" }, { overflowY: "auto" }, { overflowX: "scroll" }, { overflowX: "overlay" },
+    ] as Partial<CSSStyleDeclaration>[]) {
+      const { scope } = cena(estilo);
+      expect(pontoDaAncora(scope, fora), JSON.stringify(estilo)).toBeNull();
+      expect(pontoDaAncora(scope, dentro), JSON.stringify(estilo)).toEqual({ x: 370, y: 140 });
+    }
+  });
+
+  it("controle: overflow visível (ou sem valor) e o campo no mesmo lugar desenha", () => {
+    for (const estilo of [{ overflowX: "visible" }, { overflowY: "visible" }, { overflowX: "visible", overflowY: "visible" }, {}] as Partial<CSSStyleDeclaration>[]) {
+      const { scope } = cena(estilo);
+      expect(pontoDaAncora(scope, fora), JSON.stringify(estilo)).toEqual({ x: 530, y: 140 });
+    }
+  });
+
+  it("o recorte vale em qualquer nível entre o campo e o scope; o scope em si não conta", () => {
+    const scope = criarScope();
+    scope.style.overflowX = "hidden";
+    scope.style.overflowY = "hidden";
+    const { area } = criarArea(scope, AREA_CABE, { overflowX: "visible" });
+    pôrCaixa(area, { left: 0, top: 0, width: 700, height: 300 });
+    const meio = document.createElement("div");
+    meio.style.overflowY = "hidden";
+    area.appendChild(meio);
+    pôrCaixa(meio, caixaArea);
+    criarCampo(meio, "grade:P", caixaCampo);
+    expect(pontoDaAncora(scope, fora)).toBeNull();   // o `meio` (hidden, caixa até x = 400) recorta
+    expect(pontoDaAncora(scope, dentro)).toEqual({ x: 370, y: 140 });
+    meio.style.overflowY = "visible";
+    expect(pontoDaAncora(scope, fora)).toEqual({ x: 530, y: 140 });   // sem o recorte do meio sobra só o scope (hidden), que não corta
   });
 });
 

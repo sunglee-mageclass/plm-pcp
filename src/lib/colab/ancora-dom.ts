@@ -21,7 +21,7 @@
 //  7. Âncora de CONTÊINER só vale onde o ponto em px dentro do `scope` é o MESMO nos dois lados: só a rolagem do `scope` entra na conta, então barra `sticky`/`fixed` filha do `scope` e área com rolagem interna (fileira
 //     `overflow-x-auto`) fariam a seta cair noutro lugar. ENVIO: se algum ancestral do alvo, do alvo até o `scope` (exclusive), está rolado (`scrollLeft`/`scrollTop` ≠ 0) ou é `sticky`/`fixed`, não envia (`null`).
 //     RECEBIMENTO: o mesmo, a partir do elemento que está por cima do ponto, e também `null` se algum desses ancestrais tem rolagem própria (`overflow` auto/scroll com conteúdo maior que a caixa).
-//  8. Âncora de CAMPO dentro de área com rolagem própria: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral com rolagem própria entre o campo e o `scope`; fora de alguma = `null`.
+//  8. Âncora de CAMPO dentro de área que recorta: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral que RECORTA (`overflow-x`/`overflow-y` diferente de `visible`, com ou sem rolagem agora) entre o campo e o `scope`; fora de alguma = `null`.
 //  9. Quem ENVIA: fração fora de 0 a 1 (filho que vaza da caixa do campo), `path` com caractere de controle e `path` de `PREFIXOS_PATH_SEM_ANCORA` caem no contêiner (com as regras do item 7).
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
@@ -108,10 +108,16 @@ function ancestralInstavelNoRecebimento(scope: HTMLElement, topo: Element): bool
   return false;
 }
 
-/** Recebimento da âncora de CAMPO: o ponto tem de cair na caixa de cada ancestral com rolagem própria entre o campo (exclusive) e o `scope` (exclusive); fora de alguma, o campo está cortado por ela. */
+/** O elemento RECORTA o que passa da caixa dele: `overflow-x` ou `overflow-y` diferente de `visible` (`hidden`, `clip`, `auto`, `scroll`: tenha ou não rolagem agora), ou está rolado. `""` (sem valor calculado) vale `visible`. */
+function recortaOConteudo(el: Element, e: CSSStyleDeclaration): boolean {
+  const recorta = (v: string): boolean => v !== "" && v !== "visible";
+  return rolado(el) || recorta(e.overflowX) || recorta(e.overflowY);
+}
+
+/** Recebimento da âncora de CAMPO: o ponto tem de cair na caixa de cada ancestral que RECORTA (`recortaOConteudo`) entre o campo (exclusive) e o `scope` (exclusive); fora de alguma, o campo está cortado por ela. */
 function cortadoPorAreaComRolagem(scope: HTMLElement, campo: Element, p: Ponto): boolean {
   for (let el: Element | null = campo.parentElement; el && el !== scope; el = el.parentElement) {
-    if (!temRolagemPropria(el, estiloDe(el))) continue;
+    if (!recortaOConteudo(el, estiloDe(el))) continue;
     const r = el.getBoundingClientRect();
     if (!comArea(r) || p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) return true;
   }
