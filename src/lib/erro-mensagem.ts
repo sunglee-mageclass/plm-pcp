@@ -1612,6 +1612,16 @@ export function mensagemErroAoContinuar(e: unknown, fallback?: string): string {
   return mensagemErro(e, fallback);
 }
 
+// Deploy E (b), Tarefa 12 (20261231999807): excluir PRODUTO (Acabado/Importado) com grade real (recebido ou CQ confirmado), mesmo sem OC: `P0001 produto_com_grade_real` (ASCII), HINT = nome do produto
+// (vazio para quem é de outra loja). Com o nome, ele vai na frente (molde do Lacrado); sem, a frase sozinha. Item recebido com OC segue pela recusa de sempre ("Desvincule a OC …"). ANTES do ramo "P0001 = já em PT".
+export const TEXTO_PRODUTO_COM_GRADE_REAL = "Este produto já tem grade real (recebido ou com CQ confirmado) e não pode ser excluído.";
+export function mensagemProdutoComGradeReal(e: unknown): string | null {
+  if (getCode(e) !== "P0001" || !/^produto_com_grade_real\b/.test(getMessage(e).trim())) return null;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  const nome = typeof dica === "string" ? dica.trim() : "";
+  return nome ? `${nome}: ${TEXTO_PRODUTO_COM_GRADE_REAL}` : TEXTO_PRODUTO_COM_GRADE_REAL;
+}
+
 export function mensagemErro(e: unknown, fallback?: string): string {
   // Validação do próprio front (RecusaEsperadaError): o texto já é o final em PT — devolve direto,
   // mesmo sem acento (PARECE_PT não pode engoli-lo). Não afrouxa PARECE_PT para o resto.
@@ -1702,6 +1712,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Excluir card com produto em pedido de compra (Deploy E b, 20261231999803): `42501 card_com_oc` com o nº da OC no DETAIL → a frase do dono (ANTES do 42501 genérico "sem permissão").
   const cardComOc = mensagemCardComOc(e);
   if (cardComOc) return cardComOc;
+
+  // Excluir produto com grade real (Deploy E b, 20261231999807): `P0001 produto_com_grade_real`, HINT = nome do produto → frase do dono (ANTES do ramo "P0001 = já em PT", que mostraria o ASCII cru).
+  const produtoGradeReal = mensagemProdutoComGradeReal(e);
+  if (produtoGradeReal) return produtoGradeReal;
 
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);

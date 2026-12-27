@@ -416,3 +416,27 @@ describe("o Plan. Tecido — PlanTecidoSheet: UMA leitura para a tela inteira (I
     expect(fonte.slice(i, i + 3500)).toContain("cardsComOc={cardsComOc}");
   });
 });
+
+// Deploy E (b) segurança, Tarefa 12 (20261231999807) — PRODUTO (Acabado/Importado) com grade real (recebido ou CQ confirmado) não se exclui, mesmo sem OC. O banco recusa
+// (`P0001 produto_com_grade_real`, HINT = nome do produto, vazio para outra loja); as telas do Excluir mostram `mensagemErro` (frase do dono, com o nome na frente quando vier).
+describe("mensagemErro — `P0001 produto_com_grade_real` lê o nome do produto no HINT", () => {
+  const FRASE_REAL = "Este produto já tem grade real (recebido ou com CQ confirmado) e não pode ser excluído.";
+  it("com o HINT: o nome do produto na frente da frase", () => {
+    expect(mensagemErro({ code: "P0001", message: "produto_com_grade_real", hint: "Vestido Lia" }, "x")).toBe(`Vestido Lia: ${FRASE_REAL}`);
+  });
+  it("sem HINT (outra loja, nome vazio ou só espaço): a frase sozinha, nunca o ASCII cru", () => {
+    for (const hint of ["", "   ", undefined]) {
+      const t = mensagemErro({ code: "P0001", message: "produto_com_grade_real", hint }, "x");
+      expect(t).toBe(FRASE_REAL);
+      expect(t).not.toMatch(/produto_com_grade_real/);
+    }
+  });
+  it("o PostgREST pode devolver o erro dentro de `error`", () => {
+    expect(mensagemErro({ error: { code: "P0001", message: "produto_com_grade_real", hint: "Bolsa Ana" } }, "x")).toBe(`Bolsa Ana: ${FRASE_REAL}`);
+  });
+  it("só esta recusa: a de OC de sempre, outro P0001 e o código errado seguem como eram", () => {
+    expect(mensagemErro({ code: "P0001", message: "Desvincule a OC 7 antes de excluir." }, "x")).toBe("Desvincule a OC 7 antes de excluir.");
+    expect(mensagemErro({ code: "P0001", message: "produto_com_grade_real_outra_coisa", hint: "Z" }, "x")).not.toContain(FRASE_REAL);
+    expect(mensagemErro({ code: "42501", message: "produto_com_grade_real", hint: "Z" }, "x")).not.toContain(FRASE_REAL);
+  });
+});
