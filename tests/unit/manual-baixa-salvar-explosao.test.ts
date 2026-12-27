@@ -173,36 +173,46 @@ describe("Manual × baixa ao salvar a Explosão: Salvar depois de enviado", () =
     expect(meio.match(/useMutation\(/g)).toHaveLength(1); // o setEditing(false) é do onSuccess do Salvar, não de outra mutação
     // ...e a confirmação (mutate(true)) existe num lugar só: o botão da janela, que só aparece com `salvarPodeConfirmar`
     // (mudou algo, nada vazio, situação lida): NÃO exige bloco de tecido, por isso um Salvar só de aviamento também refaz o tecido.
-    // O botão tem DOIS ramos no MESMO onClick (grade do card igual: manda na hora; grade diferente, Deploy E parte d: relê o card e só então manda): são 2 chamadas, as duas dentro do
-    // botão e nenhuma fora dele (a confirmação não ganha caminho paralelo).
+    // O botão chama UM manipulador (`handleConfirmarSalvar`) com DOIS ramos (card interno: confirma na hora; card comprado, Deploy E parte d: SEMPRE relê o card e só então manda): são 2 chamadas, as duas dentro
+    // do manipulador e nenhuma fora dele (a confirmação não ganha caminho paralelo).
     expect(DETAIL.match(/\{salvarPodeConfirmar && \(/g)).toHaveLength(1);
     const abreBotao = DETAIL.indexOf("{salvarPodeConfirmar && (");
     const fechaBotao = DETAIL.indexOf("</AlertDialogAction>", abreBotao);
     expect(fechaBotao).toBeGreaterThan(abreBotao);
     const botao = DETAIL.slice(abreBotao, fechaBotao);
     expect(botao.match(/<AlertDialogAction/g)).toHaveLength(1);
+    expect(botao).toMatch(/onClick=\{handleConfirmarSalvar\}/);
+    const iniH = DETAIL.indexOf("const handleConfirmarSalvar = ");
+    const fimH = DETAIL.indexOf("// Capa pela hierarquia do dono", iniH);
+    expect(iniH).toBeGreaterThan(-1);
+    expect(fimH).toBeGreaterThan(iniH);
+    const manip = DETAIL.slice(iniH, fimH);
     const CONFIRMA = /salvarMut\.mutate(?:Async)?\(\s*true\b/g; // qualquer forma de confirmar (mutate/mutateAsync com `true`)
     expect(DETAIL.match(CONFIRMA)).toHaveLength(2);
-    expect(botao.match(CONFIRMA)).toHaveLength(2); // as 2 estão DENTRO do botão: nenhuma fora de `salvarPodeConfirmar`
-    // ramo 1 (grade igual): fecha a janela, confirma e sai
-    expect(botao).toMatch(/if \(!explosaoGradeDifere\) \{\s*setConfirmEnviarOpen\(false\);\s*salvarMut\.mutate\(true\);\s*return;\s*\}/);
-    // ramo 2 (grade diferente): depois da releitura, janela fechada (Cancelar/Esc) = nada é mandado; card que mudou ou leitura que falhou = nada é mandado; só então confirma
-    const iRele = botao.indexOf("await relerGradeCard()");
-    const iFechada = botao.indexOf("confirmacaoSeqRef.current !== minhaConfirmacao");
-    const iMudou = botao.indexOf("chaveDaGrade(r.data!.card) !== mostrada");
-    const iUltima = botao.lastIndexOf("salvarMut.mutate(true)");
+    expect(manip.match(CONFIRMA)).toHaveLength(2); // as 2 estão DENTRO do manipulador do botão: nenhuma fora de `salvarPodeConfirmar`
+    // ramo 1 (card interno, sem grade de produto a conferir): fecha a janela, confirma e sai
+    expect(manip).toMatch(/if \(!origemComprada\) \{\s*setConfirmEnviarOpen\(false\);\s*salvarMut\.mutate\(true\);\s*return;\s*\}/);
+    // ramo 2 (comprado): SEMPRE relê (a leitura não fica atrás de "a tela viu diferença"); depois da releitura, janela fechada (Cancelar/Esc) = nada é mandado; card que mudou ou leitura que falhou = nada é mandado; só então confirma
+    const iRele = manip.indexOf("await relerGradeCard()");
+    const iFechada = manip.indexOf("confirmacaoSeqRef.current !== minhaConfirmacao");
+    const iMudou = manip.indexOf("chaveDaGrade(lida.card) !== mostrada");
+    const iUltima = manip.lastIndexOf("salvarMut.mutate(true)");
     expect(iRele).toBeGreaterThan(-1);
+    expect(manip.slice(0, iRele)).not.toMatch(/if \(!?explosaoGradeDifere\)/);
     expect(iFechada).toBeGreaterThan(iRele);
     expect(iMudou).toBeGreaterThan(iFechada);
     expect(iUltima).toBeGreaterThan(iMudou);
-    // o número da janela do clique é guardado ANTES da espera, e a guarda sai sem mandar quando ele mudou (fechou OU abriu outra janela); solta o Salvar (senão ficaria travado) e só solta o envio se ainda é desta confirmação
-    expect(botao.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeGreaterThan(-1);
-    expect(botao.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeLessThan(iRele);
-    expect(botao.slice(iFechada, iMudou)).toMatch(/salvandoRef\.current = false;\s*if \(donoDasTravasRef\.current === minhaConfirmacao\) enviandoRef\.current = false;\s*return;/);
+    // o número da janela do clique é guardado ANTES da espera, e a guarda sai sem mandar quando ele mudou (fechou OU abriu outra janela); um `finally` solta o Salvar (senão ficaria travado) quando nada foi mandado e só solta o envio se ainda é desta confirmação
+    expect(manip.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeGreaterThan(-1);
+    expect(manip.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeLessThan(iRele);
+    expect(manip.slice(iFechada, iFechada + 120)).toMatch(/confirmacaoSeqRef\.current !== minhaConfirmacao \|\| !vivoRef\.current\) return;/);
+    expect(manip).toMatch(/finally \{[^}]*if \(!mandou\) \{\s*salvandoRef\.current = false;\s*if \(donoDasTravasRef\.current === minhaConfirmacao\) enviandoRef\.current = false;/);
+    expect(manip.slice(iMudou, iUltima)).toMatch(/return;/);
+    expect(manip.slice(iUltima - 40, iUltima)).toMatch(/setConfirmEnviarOpen\(false\);\s*$/); // `mandou = true` e a janela fecham logo antes de mandar
+    expect(manip.slice(iMudou, iUltima)).toMatch(/mandou = true;/);
     expect(DETAIL).toMatch(/if \(aberta !== janelaAbertaRef\.current\) confirmacaoSeqRef\.current \+= 1;/); // o número sobe a cada abrir e a cada fechar
     // o Reenviar não abre outra janela com um Salvar no ar (esperando a releitura ou gravando)
     expect(DETAIL).toMatch(/const handleEnviar = \(\) => \{\s*(?:\/\/[^\n]*\n\s*)*if \(checandoEnvioRef\.current \|\| envioNoArRef\.current \|\| salvandoRef\.current\) return;/);
-    expect(botao.slice(iMudou, iUltima)).toMatch(/return;/);
     expect(DETAIL).toMatch(FORMULA_SALVAR_PODE_CONFIRMAR);
     // a grade diferente só abre o botão com a situação lida (ela entra na fórmula pelo `||`, DENTRO dos parênteses: as 3 conferências continuam valendo)
     expect(DETAIL).toMatch(/const gradeCardPronta = !!gradeCard && situacaoLida && !!situacaoProduto/);

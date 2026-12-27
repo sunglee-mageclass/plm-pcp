@@ -229,6 +229,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
   const [confirmEnviarOpen, setConfirmEnviarOpenState] = useState(false);
+  // O Confirmar do Salvar releu a grade do card e a leitura FALHOU: a janela repete "Não foi possível conferir a grade do card." (nada foi mandado). Depois de uma leitura que falha o TanStack mantém o dado
+  // antigo, então `gradeCardNaoConferiu` (que só vale sem dado) não cobre este caso. Zera ao abrir e ao fechar a janela, e quando uma releitura volta.
+  const [releituraGradeFalhou, setReleituraGradeFalhou] = useState(false);
   // Espelho SÍNCRONO de `confirmEnviarOpen`: a pré-checagem do envio (abaixo) termina depois de um `await` e lê aqui se OUTRA janela (a do Salvar) abriu enquanto ela rodava — o estado do React que ela
   // enxerga é o do render do clique.
   const janelaAbertaRef = useRef(false);
@@ -239,6 +242,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const setConfirmEnviarOpen = (aberta: boolean) => {
     if (aberta !== janelaAbertaRef.current) confirmacaoSeqRef.current += 1;
     janelaAbertaRef.current = aberta;
+    setReleituraGradeFalhou(false);
     setConfirmEnviarOpenState(aberta);
   };
   // Campos obrigatórios (Deploy E, Task 9, item D): `useObrigConfig` diz se a loja exige algo no envio; `avisoEnvioPcp` é o aviso junto do botão (a prévia ou a recusa do banco), sem janela e sem toast.
@@ -1289,7 +1293,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       qc.invalidateQueries({ queryKey: ["cad-row", modeloId] });
     },
     onSettled: () => { salvandoRef.current = false; },
-    onError: (e: any, confirmar: boolean) => {
+    onError: async (e: any, confirmar: boolean) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
       // Caiu a conexão DEPOIS de confirmar: o pedido pode ter chegado e gravado (só a resposta se perdeu). Nada de "tente novamente" às cegas — recarregar e conferir; repetir cairia num P0409 que confunde.
       if (confirmar === true && ehFalhaDeConexao(e)) { toast.error(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA, { duration: 12000 }); return; }
@@ -1302,6 +1306,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         void qc.invalidateQueries({ queryKey: ["explosao-cad-tecidos", cadRow?.id] });
         void qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
         void qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
+        // I1: a pergunta do próximo Salvar ("a grade do card difere?") também sai dessas duas leituras. Sem relê-las, a mudança do card feita por outra pessoa não chegava (a Explosão enviada não tem
+        // assinatura ao vivo para ela) e o Salvar recusava de novo, sem a janela abrir. AGUARDA: o `onSettled` (que solta a trava do Salvar) só roda depois, com a pergunta já atualizada.
+        await Promise.all([
+          qc.refetchQueries({ queryKey: ["explosao-grade-card", modeloId] }),
+          qc.refetchQueries({ queryKey: ["explosao-cad-grades", cadRow?.id] }),
+        ]).catch(() => { /* a leitura que falhar fica como "não conferiu" (faixa da página); o banco segue decidindo */ });
       }
     },
   });
@@ -1473,6 +1483,58 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     atualizarSituacaoDoProduto();
     setTentouEnviar(true); // as linhas ainda vazias ficam âmbar: a janela pede para conferi-las
     setConfirmEnviarOpen(true);
+  };
+
+  // Confirmar da janela "Isto muda a baixa de estoque" (modo "salvar"): o ÚNICO caminho que manda `_enviar:true` pelo Salvar.
+  // E2 (M1 + T12-e da revisão final): o banco leva ao Salvar a grade do card de AGORA, não a que a janela mostrou. Por isso, num produto COMPRADO, o Confirmar SEMPRE relê o card antes de mandar — também quando a tela
+  // achava que não havia diferença (leitor esquecido: outra pessoa pode ter mudado o card sem a tela saber) e quando a leitura nem tinha conferido. Só manda se o que a releitura mostra é o que a janela mostrou
+  // (sem diferença e continua sem; ou a MESMA diferença); senão a janela fica aberta com a diferença nova e pede a confirmação de novo. Leitura que falha NÃO é "a grade mudou": a janela diz que não conferiu.
+  // Card interno não tem grade de produto a conferir: confirma direto (e não lê tabela de produto à toa).
+  const handleConfirmarSalvar = (ev: { preventDefault: () => void }) => {
+    if (enviandoRef.current || salvandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando) ou outro Salvar em curso: um Salvar só
+    enviandoRef.current = true;
+    salvandoRef.current = true;
+    const minhaConfirmacao = confirmacaoSeqRef.current;
+    donoDasTravasRef.current = minhaConfirmacao;
+    if (!origemComprada) {
+      setConfirmEnviarOpen(false);
+      salvarMut.mutate(true);
+      return;
+    }
+    ev.preventDefault(); // a janela só fecha quando a releitura deixa mandar
+    const mostrada = explosaoGradeDifere ? chaveDaGrade(gradeCard!.card) : null; // `null` = a janela não mostrou diferença de grade (igual, ou ainda sem conferir)
+    const planejada = planejadaDaExplosao;
+    const cqPre = situacaoProduto?.cqPre === true;
+    void (async () => {
+      let mandou = false;
+      try {
+        const r = await relerGradeCard();
+        // Uma confirmação só: nesta espera a janela segue aberta, e Cancelar (ou Esc) é "não confirmei". Não basta "tem janela aberta": ela pode ser OUTRA (Cancelar, depois Reenviar para PCP),
+        // que não foi confirmada para este Salvar. O número da janela mudou (fechou ou abriu) = nada é mandado. A trava só é solta se ainda é desta confirmação (um envio mais novo não é solto).
+        if (confirmacaoSeqRef.current !== minhaConfirmacao || !vivoRef.current) return;
+        if (r.isError || !r.data) {
+          setReleituraGradeFalhou(true);
+          toast.warning(TEXTO_EXPLOSAO_NAO_CONFERIU_CARD);
+          return;
+        }
+        setReleituraGradeFalhou(false);
+        const lida = r.data;
+        const difereAgora = lida.temProduto && !lida.recebido && !cqPre && gradeDifereDoCard(planejada, lida.card);
+        if (difereAgora !== (mostrada !== null) || (difereAgora && chaveDaGrade(lida.card) !== mostrada)) {
+          toast.warning("A grade do card mudou enquanto esta janela estava aberta. Confira a diferença e confirme de novo.");
+          return;
+        }
+        mandou = true;
+        setConfirmEnviarOpen(false);
+        salvarMut.mutate(true);
+      } finally {
+        // Nada foi mandado (desistiu, não conferiu, o card mudou ou a leitura estourou): solta as travas, senão o Salvar e o Reenviar ficariam mortos. Mandou = o `onSettled` do Salvar solta `salvandoRef`.
+        if (!mandou) {
+          salvandoRef.current = false;
+          if (donoDasTravasRef.current === minhaConfirmacao) enviandoRef.current = false;
+        }
+      }
+    })();
   };
 
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). O select do modelo é `*`: as 4 colunas já vêm.
@@ -1866,6 +1928,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 <p className="text-xs text-muted-foreground">Conferindo se este produto já passou do corte…</p>
               )}
               <BlocosDaBaixa blocos={baixaBlocos} />
+              {(gradeCardNaoConferiu || releituraGradeFalhou) && (
+                <div role="alert" data-testid="baixa-grade-nao-conferiu" className="text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-[var(--tone-warning-fg)] font-medium">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  {TEXTO_EXPLOSAO_NAO_CONFERIU_CARD} Ao confirmar, o sistema tenta conferir de novo; se não conseguir, nada é salvo.
+                </div>
+              )}
               {explosaoGradeDifere && (
                 <div data-testid="baixa-grade-bloco" className="space-y-1 text-sm">
                   <p className="font-semibold">Grade planejada da Explosão</p>
@@ -1903,43 +1971,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
                 {salvarPodeConfirmar && (
                   <AlertDialogAction
-                    onClick={(ev) => {
-                      if (enviandoRef.current || salvandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando) ou outro Salvar em curso: um Salvar só
-                      enviandoRef.current = true;
-                      salvandoRef.current = true;
-                      const minhaConfirmacao = confirmacaoSeqRef.current;
-                      donoDasTravasRef.current = minhaConfirmacao;
-                      if (!explosaoGradeDifere) {
-                        setConfirmEnviarOpen(false);
-                        salvarMut.mutate(true);
-                        return;
-                      }
-                      // E2 (Task 2, P2/M3): o banco leva ao Salvar a grade do card de AGORA, não a que esta janela mostrou. Relê o card e só manda se a diferença for a MESMA que a pessoa viu;
-                      // senão a janela fica aberta com a diferença nova e pede a confirmação de novo (nada foi mandado).
-                      ev.preventDefault();
-                      const mostrada = chaveDaGrade(gradeCard!.card);
-                      void (async () => {
-                        const r = await relerGradeCard();
-                        // Uma confirmação só: nesta espera a janela segue aberta, e Cancelar (ou Esc) é "não confirmei". Não basta "tem janela aberta": ela pode ser OUTRA (Cancelar, depois Reenviar para PCP),
-                        // que não foi confirmada para este Salvar. O número da janela mudou (fechou ou abriu) = nada é mandado. `salvandoRef` só este Salvar a segurava (o `handleSalvar` e o `handleEnviar`
-                        // saem cedo com ela ligada); `enviandoRef` só se ainda é desta confirmação (um envio mais novo não é solto).
-                        if (confirmacaoSeqRef.current !== minhaConfirmacao || !vivoRef.current) {
-                          salvandoRef.current = false;
-                          if (donoDasTravasRef.current === minhaConfirmacao) enviandoRef.current = false;
-                          return;
-                        }
-                        // Leitura que falhou NÃO é "a grade mudou": o texto diz que não conferiu (nada foi mandado; a janela segue aberta para tentar de novo).
-                        const naoConferiu = r.isError || !r.data;
-                        if (naoConferiu || chaveDaGrade(r.data!.card) !== mostrada) {
-                          enviandoRef.current = false;
-                          salvandoRef.current = false;
-                          toast.warning(naoConferiu ? TEXTO_EXPLOSAO_NAO_CONFERIU_CARD : "A grade do card mudou enquanto esta janela estava aberta. Confira a diferença e confirme de novo.");
-                          return;
-                        }
-                        setConfirmEnviarOpen(false);
-                        salvarMut.mutate(true);
-                      })();
-                    }}
+                    onClick={handleConfirmarSalvar}
                   >
                     <Save className="h-4 w-4 mr-1.5" />
                     Salvar e mudar a baixa

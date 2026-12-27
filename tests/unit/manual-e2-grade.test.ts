@@ -63,6 +63,8 @@ function lacradoNaOcTravaERecusa(t: string) {
   expect(t).not.toMatch(/trocar só a cor/i);
   expect(t).not.toMatch(/só é recusado quando muda/);
   expect(t).not.toMatch(/a grade da OC não chega ao produto nem ao card: “/);
+  // T13 M-2: a volta do "pulo" por reescrita (sem os dois-pontos e as aspas) também falha — só junto da palavra "lacrad…" (o custo FECHADO diz isso de verdade, noutra frase)
+  expect(t).not.toMatch(/lacrad[^.]{0,80}não chega ao produto nem ao card/i);
   expect(t).not.toMatch(/Card lacrado: “O card está lacrado/);
 }
 
@@ -211,6 +213,9 @@ describe("Manual × E2 — OC de Produto Acabado e de Produto Importado", () => 
       lacradoNaOcTravaERecusa(t);
       avisoCardLacradoSoNoReabrirCusto(t);
       expect(t).toMatch(/ao reabrir o lacrado, a grade da OC passa ao produto e ao card/i);
+      // T13 M-1: o aviso “Pedido travado…” só vive no item NÃO recebido; o recebido não o mostra (a frase não pode sugerir o contrário)
+      expect(t).toMatch(/No item já recebido esse aviso não aparece: ficam travadas só a grade pedida e a quantidade total/);
+      expect(t).not.toMatch(/o item já recebido mantém travadas só a pedida e o total\), com o aviso/);
     });
     it(`${nome}: a explicação da grade pedida já diz que a proporção é conferida`, () => {
       expect(txt(tela)).toMatch(/a proporção é conferida/);
@@ -227,6 +232,9 @@ describe("Manual × E2 — Explosão e Exportar dados", () => {
     expect(t).toMatch(/confirmação/);
     expect(t).toMatch(/Cancelar/);
     expect(t).toMatch(/relê a grade do card/);
+    // revisão final (d): a releitura é SEMPRE (também sem diferença na janela) e a janela repete o aviso de que não conferiu
+    expect(t).toMatch(/sempre relê a grade do card antes de mandar/);
+    expect(t).toContain("Não foi possível conferir a grade do card.");
     expect(t).not.toMatch(JARGAO);
   });
   it("Exportar dados: a grade recusada por OC ou por recebimento volta ao valor salvo; fora da proporção também é recusada", () => {

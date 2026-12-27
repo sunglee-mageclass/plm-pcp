@@ -287,6 +287,90 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
   });
 
+  // Revisão final (d) · I1 — o laço do `explosao_muda_baixa`: a tela achava a grade igual (cache velho), outra pessoa mudou o card, o banco recusou o Salvar. A recusa tem de reler a grade do card
+  // (e a planejada do CAD) para o PRÓXIMO Salvar abrir a janela; antes, só o foco da aba ou o F5 destravavam e o Salvar recusava de novo, sem janela.
+  it("I1: o card muda com a tela aberta e o Salvar é recusado — a tela relê o card e o PRÓXIMO Salvar abre a janela com a diferença nova (sem laço)", async () => {
+    comprado("revenda", 100);                                  // a tela carrega com a grade igual: nada a confirmar
+    await abrir();
+    expect(aviso()).toBeNull();
+    FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 0, grades: { P: 80 } }];   // outra pessoa muda o card; nada avisa esta aba
+    (globalThis as any).__gradeDifere = true;                                                    // o banco já vê a diferença
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "1º Salvar mandado (a tela achava que era igual)", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: false });
+    expect(dialogo()).toBeNull();                              // a tela não sabia da diferença: sem janela
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "recusa explosao_muda_baixa traduzida", 3000);
+    await aguardar(() => !!aviso(), "a faixa da grade diferente aparece depois da recusa (a releitura do card)", 3000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar de novo habilitado", 3000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "o 2º Salvar abre a janela (antes: recusava de novo, sem janela)", 3000);
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(rpcs("salvar_explosao")).toHaveLength(1);           // o 2º Salvar ainda só abriu a janela
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 2, "Confirmar manda", 3000);
+    expect(rpcs("salvar_explosao")[1].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+  });
+
+  // Revisão final (d) · M1 + T12-e — o Confirmar do Salvar SEMPRE relê o card (também quando a janela não mostrou diferença) e a janela repete "Não foi possível conferir a grade do card.".
+  const abrirJanelaComMetragemMudada = async () => {
+    await abrir();
+    await digitar(campoMetragem()!, "5");                      // mexe na baixa de tecido: abre a janela mesmo sem diferença de grade
+    await abrirJanelaDeSalvar("janela Isto muda a baixa de estoque");
+  };
+  const leiturasDoCard = () => FAKE.chamadas.filter((c) => c.tabela === "modelo_grades").length;
+  it("M1 (a): a janela não mostrou diferença de grade e a releitura do Confirmar ACHA uma — não manda, a janela mostra a diferença nova e só o próximo Confirmar manda", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    expect(textoDialogo()).not.toContain("Grade planejada da Explosão");
+    FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 0, grades: { P: 80 } }];   // o card mudou sem a tela saber (sem Realtime)
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que o card mudou", 3000);
+    expect(String(toastMock.warning.mock.calls[0][0])).toContain("A grade do card mudou enquanto esta janela estava aberta.");
+    expect(gravacoes()).toHaveLength(0);                       // nada foi mandado
+    expect(dialogo()).not.toBeNull();
+    await aguardar(() => textoDialogo().includes("Cor 1: P 100 → P 80"), "a janela mostra a diferença nova", 3000);
+    await clicar(confirmarSalvar()!);                          // agora a pessoa viu a diferença
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+  });
+  it("T12-e (b): a releitura do Confirmar FALHA — a JANELA diz \"Não foi possível conferir a grade do card.\", não manda e só um novo Confirmar (leitura voltou) manda", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    expect(textoDialogo()).not.toContain("Não foi possível conferir a grade do card.");
+    (FAKE as any).falhar("modelo_grades", 1);
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => textoDialogo().includes("Não foi possível conferir a grade do card."), "a janela repete o texto", 3000);
+    expect(gravacoes()).toHaveLength(0);
+    expect(dialogo()).not.toBeNull();
+    expect(toastMock.warning.mock.calls.map((c) => String(c[0]))).toContain("Não foi possível conferir a grade do card.");
+    await clicar(confirmarSalvar()!);                          // leitura voltou, grade igual: manda
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+  });
+  it("T12-e (b2): a tela NUNCA conseguiu conferir o card (leitura inicial falhou) — a janela já diz que não conferiu; o Confirmar tenta de novo e, conferido e igual, manda uma vez", async () => {
+    comprado("revenda", 100);
+    (FAKE as any).falhar("modelo_grades", 1);                  // a 1ª leitura do card (a da tela) falha
+    await abrirJanelaComMetragemMudada();
+    expect(textoDialogo()).toContain("Não foi possível conferir a grade do card.");
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+  });
+  it("(c) caminho feliz: sem diferença antes e depois, o Confirmar relê o card e manda `_enviar: true` UMA vez (o 2º clique não manda de novo)", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    const antes = leiturasDoCard();
+    const botao = confirmarSalvar()!;
+    await clicar(botao);
+    await clicar(botao);                                       // clique duplo na mesma confirmação
+    await aguardar(() => rpcs("salvar_explosao").length >= 1, "salvar_explosao chamado", 3000);
+    await esperar(200);
+    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+    expect(leiturasDoCard(), "o Confirmar releu a grade do card antes de mandar").toBeGreaterThan(antes);
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
   // Uma confirmação só (regra do Deploy B, `manual-baixa-salvar-explosao.test.ts`): com a grade diferente o Confirmar RELÊ o card antes de mandar, e nessa espera a janela segue aberta. Quem
   // clica em Cancelar (ou Esc) nesse intervalo cancelou: a releitura, ao voltar, NÃO manda nada, e o Salvar continua livre (as travas do clique duplo se soltam).
   it("Confirmar e, DURANTE a releitura do card, Cancelar: nada é mandado quando a releitura volta e o Salvar fica livre para outra tentativa", async () => {
