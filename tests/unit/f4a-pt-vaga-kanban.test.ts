@@ -29,6 +29,7 @@ vi.mock("@/integrations/supabase/client", () => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/hooks/useIntegracaoEstado", () => ({ useIntegracaoEstado: () => null, useIntegracaoEstados: () => ({}) }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
+vi.mock("@/hooks/useCardsComOc", () => ({ useCardsComOc: () => ({ porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }) })); // o pedido de compra do card (Deploy E b) não é o assunto deste teste: sem OC e em dia
 
 const ler = (p: string) => readFileSync(p, "utf8");
 const q = (c: HTMLElement, id: string) => c.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;

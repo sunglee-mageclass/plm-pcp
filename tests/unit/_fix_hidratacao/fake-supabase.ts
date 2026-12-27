@@ -160,6 +160,8 @@ export function criarFakeSupabase() {
         const run = () => salvarConfigLoja(args as Record<string, any>);
         return g ? g.promessa.then(run) : Promise.resolve().then(run);
       }
+      // Deploy E (b): `cards_com_oc(uuid[])` RETURNS TABLE → lista (vazia = nenhum card com produto em pedido de compra). `null` seria "resposta inesperada" para o hook (nunca "sem OC").
+      if (nome === "cards_com_oc") return Promise.resolve({ data: [], error: null });
       if (nome === "kanban_previa_recalculo" && previaKanban) {
         return Promise.resolve({ data: clone(previaKanban), error: null });
       }

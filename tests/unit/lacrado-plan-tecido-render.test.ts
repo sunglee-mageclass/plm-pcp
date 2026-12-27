@@ -29,6 +29,7 @@ vi.mock("@/integrations/supabase/client", () => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/hooks/useIntegracaoEstado", () => ({ useIntegracaoEstado: () => null, useIntegracaoEstados: () => ({}) }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
+vi.mock("@/hooks/useCardsComOc", () => ({ useCardsComOc: () => ({ porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }) })); // o pedido de compra do card (Deploy E b) não é o assunto deste teste: sem OC e em dia
 
 const cor = (n: number, pc: number): PtVariante => ({
   variante_tecido_id: `vt${n}`, cor_id: `c${n}`, cor_apelido_id: null, ordem: n, multiplicador: 1,

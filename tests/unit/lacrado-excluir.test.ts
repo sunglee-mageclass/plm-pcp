@@ -22,24 +22,24 @@ describe("TEXTO_EXCLUIR_LACRADO", () => {
 
 describe("dividirParaExcluir — cada card uma vez; a Integração vem primeiro", () => {
   it("separa o que exclui, o que a Integração trava e o que está fechado", () => {
-    const d = dividirParaExcluir(["a", "b", "c", "d"], { integracao: fechados("b"), fechado: fechados("c") });
-    expect(d).toEqual({ excluir: ["a", "d"], travadosIntegracao: ["b"], fechados: ["c"] });
+    const d = dividirParaExcluir(["a", "b", "c", "d"], { integracao: fechados("b"), fechado: fechados("c"), comOc: fechados() });
+    expect(d).toEqual({ excluir: ["a", "d"], travadosIntegracao: ["b"], fechados: ["c"], comOc: [] });
   });
   it("card fechado E travado pela Integração conta SÓ como Integração (nunca nas duas razões)", () => {
-    const d = dividirParaExcluir(["a", "b"], { integracao: fechados("b"), fechado: fechados("a", "b") });
-    expect(d).toEqual({ excluir: [], travadosIntegracao: ["b"], fechados: ["a"] });
+    const d = dividirParaExcluir(["a", "b"], { integracao: fechados("b"), fechado: fechados("a", "b"), comOc: fechados() });
+    expect(d).toEqual({ excluir: [], travadosIntegracao: ["b"], fechados: ["a"], comOc: [] });
   });
   it("id repetido na seleção conta uma vez", () => {
-    const d = dividirParaExcluir(["a", "a", "b", "b"], { integracao: fechados(), fechado: fechados("b") });
-    expect(d).toEqual({ excluir: ["a"], travadosIntegracao: [], fechados: ["b"] });
+    const d = dividirParaExcluir(["a", "a", "b", "b"], { integracao: fechados(), fechado: fechados("b"), comOc: fechados() });
+    expect(d).toEqual({ excluir: ["a"], travadosIntegracao: [], fechados: ["b"], comOc: [] });
   });
   it("aceita Set (a seleção da lista) e mantém a ordem", () => {
-    const d = dividirParaExcluir(new Set(["z", "y", "x"]), { integracao: fechados(), fechado: fechados("y") });
+    const d = dividirParaExcluir(new Set(["z", "y", "x"]), { integracao: fechados(), fechado: fechados("y"), comOc: fechados() });
     expect(d.excluir).toEqual(["z", "x"]);
   });
   it("nada travado: tudo exclui; seleção vazia: nada", () => {
-    expect(dividirParaExcluir(["a", "b"], { integracao: fechados(), fechado: fechados() }).excluir).toEqual(["a", "b"]);
-    expect(dividirParaExcluir([], { integracao: fechados(), fechado: fechados() })).toEqual({ excluir: [], travadosIntegracao: [], fechados: [] });
+    expect(dividirParaExcluir(["a", "b"], { integracao: fechados(), fechado: fechados(), comOc: fechados() }).excluir).toEqual(["a", "b"]);
+    expect(dividirParaExcluir([], { integracao: fechados(), fechado: fechados(), comOc: fechados() })).toEqual({ excluir: [], travadosIntegracao: [], fechados: [], comOc: [] });
   });
 });
 
@@ -59,22 +59,22 @@ describe("motivoExcluirTravado — o motivo de UM card (Integração primeiro)",
 
 describe("textoNaoExcluidos — o aviso do fim do lote", () => {
   it("só Integração: o texto de sempre, letra por letra", () => {
-    expect(textoNaoExcluidos({ travadosIntegracao: ["a", "b"], fechados: [] })).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
+    expect(textoNaoExcluidos({ travadosIntegracao: ["a", "b"], fechados: [], comOc: [] })).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
   });
   it("só fechados: diz o caminho (reabrir o lacrado)", () => {
-    expect(textoNaoExcluidos({ travadosIntegracao: [], fechados: ["a"] })).toBe("1 produto(s) fechado(s) (lacrado) não foram excluídos: reabra o lacrado para excluir.");
+    expect(textoNaoExcluidos({ travadosIntegracao: [], fechados: ["a"], comOc: [] })).toBe("1 produto(s) fechado(s) (lacrado) não foram excluídos: reabra o lacrado para excluir.");
   });
   it("os dois motivos: cada um com a sua conta, numa frase só", () => {
-    expect(textoNaoExcluidos({ travadosIntegracao: ["a"], fechados: ["b", "c"] })).toBe(
+    expect(textoNaoExcluidos({ travadosIntegracao: ["a"], fechados: ["b", "c"], comOc: [] })).toBe(
       "1 produto(s) integrável/integrado não foram excluídos (travados pela Integração). 2 produto(s) fechado(s) (lacrado) não foram excluídos: reabra o lacrado para excluir.",
     );
   });
-  it("nenhum: sem aviso", () => expect(textoNaoExcluidos({ travadosIntegracao: [], fechados: [] })).toBeNull());
+  it("nenhum: sem aviso", () => expect(textoNaoExcluidos({ travadosIntegracao: [], fechados: [], comOc: [] })).toBeNull());
 });
 
 describe("textoConfirmarExclusaoEmLote — o diálogo não promete excluir o que fica", () => {
   it("tudo exclui: como sempre", () => {
-    const t = textoConfirmarExclusaoEmLote({ excluir: ["a", "b"], travadosIntegracao: [], fechados: [] });
+    const t = textoConfirmarExclusaoEmLote({ excluir: ["a", "b"], travadosIntegracao: [], fechados: [], comOc: [] });
     expect(t.podeExcluir).toBe(true);
     expect(t.titulo).toBe("Excluir 2 card(s)?");
     expect(t.descricao).toContain("Esta ação não pode ser desfeita.");
@@ -82,7 +82,7 @@ describe("textoConfirmarExclusaoEmLote — o diálogo não promete excluir o que
     expect(t.cancelar).toBe("Cancelar");
   });
   it("parte fica: o título conta só o que exclui e a descrição diz o que fica e por quê", () => {
-    const t = textoConfirmarExclusaoEmLote({ excluir: ["a"], travadosIntegracao: ["b"], fechados: ["c", "d"] });
+    const t = textoConfirmarExclusaoEmLote({ excluir: ["a"], travadosIntegracao: ["b"], fechados: ["c", "d"], comOc: [] });
     expect(t.podeExcluir).toBe(true);
     expect(t.titulo).toBe("Excluir 1 card(s)?");
     expect(t.descricao).toContain("2 fechado(s)");
@@ -90,7 +90,7 @@ describe("textoConfirmarExclusaoEmLote — o diálogo não promete excluir o que
     expect(t.descricao).toMatch(/Não serão excluídos/);
   });
   it("NADA exclui: sem botão Excluir (podeExcluir false), título honesto e o motivo", () => {
-    const t = textoConfirmarExclusaoEmLote({ excluir: [], travadosIntegracao: [], fechados: ["a", "b"] });
+    const t = textoConfirmarExclusaoEmLote({ excluir: [], travadosIntegracao: [], fechados: ["a", "b"], comOc: [] });
     expect(t.podeExcluir).toBe(false);
     expect(t.titulo).not.toMatch(/Excluir \d/);
     expect(t.descricao).toContain("2 fechado(s)");
@@ -102,26 +102,26 @@ describe("textoConfirmarExclusaoEmLote — o diálogo não promete excluir o que
 describe("excluirCardsEmLote — separa ANTES do DELETE", () => {
   it("manda ao banco só os que podem ser excluídos e devolve as contas", async () => {
     const deletar = vi.fn(async () => ({ error: null as unknown }));
-    const r = await excluirCardsEmLote({ ids: ["a", "b", "c", "d"], integracao: fechados("b"), fechado: fechados("c"), deletar });
+    const r = await excluirCardsEmLote({ ids: ["a", "b", "c", "d"], integracao: fechados("b"), fechado: fechados("c"), comOc: fechados(), deletar });
     expect(deletar).toHaveBeenCalledTimes(1);
     expect(deletar).toHaveBeenCalledWith(["a", "d"]);
-    expect(r).toEqual({ excluidos: 2, travados: ["b"], fechados: ["c"] });
+    expect(r).toEqual({ excluidos: 2, travados: ["b"], fechados: ["c"], comOc: [] });
   });
   it("nenhum pode ser excluído: NÃO chama o banco (nem para tentar)", async () => {
     const deletar = vi.fn(async () => ({ error: null as unknown }));
-    const r = await excluirCardsEmLote({ ids: ["a", "b"], integracao: fechados("a"), fechado: fechados("b"), deletar });
+    const r = await excluirCardsEmLote({ ids: ["a", "b"], integracao: fechados("a"), fechado: fechados("b"), comOc: fechados(), deletar });
     expect(deletar).not.toHaveBeenCalled();
-    expect(r).toEqual({ excluidos: 0, travados: ["a"], fechados: ["b"] });
+    expect(r).toEqual({ excluidos: 0, travados: ["a"], fechados: ["b"], comOc: [] });
   });
   it("seleção vazia: nada a fazer", async () => {
     const deletar = vi.fn(async () => ({ error: null as unknown }));
-    expect(await excluirCardsEmLote({ ids: [], integracao: fechados(), fechado: fechados(), deletar })).toEqual({ excluidos: 0, travados: [], fechados: [] });
+    expect(await excluirCardsEmLote({ ids: [], integracao: fechados(), fechado: fechados(), comOc: fechados(), deletar })).toEqual({ excluidos: 0, travados: [], fechados: [], comOc: [] });
     expect(deletar).not.toHaveBeenCalled();
   });
   it("CORRIDA: o lacre chegou entre a leitura e o DELETE — o banco recusa o lote INTEIRO e o MESMO erro sobe (a tela mostra mensagemErro dele)", async () => {
     const recusa = { code: "42501", message: "lacrado_card_excluir", details: "Bia", hint: "Vestido Lia" };
     const deletar = vi.fn(async () => ({ error: recusa as unknown }));
-    await expect(excluirCardsEmLote({ ids: ["a", "b"], integracao: fechados(), fechado: fechados(), deletar })).rejects.toBe(recusa);
+    await expect(excluirCardsEmLote({ ids: ["a", "b"], integracao: fechados(), fechado: fechados(), comOc: fechados(), deletar })).rejects.toBe(recusa);
     // a tela traduz com o `mensagemErro` do projeto (não com texto fixo nem reconhecendo o código)
     expect(typeof mensagemErro(recusa, "Erro ao excluir os cards")).toBe("string");
   });
@@ -166,7 +166,8 @@ describe("a lista do Planejamento (âncoras de fonte)", () => {
     expect(bloco).not.toContain("Excluir {selected.size} card(s)?");
   });
   it("o Excluir de cada card segue o MESMO motivo (Integração primeiro, depois o lacre) e os 2 botões continuam desabilitados por excluirTravado", () => {
-    expect(fonte).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true \}\)\}/);
+    // Deploy E (b): o pedido de compra entra por ÚLTIMO (`comOc`), depois do lacre — o texto do 1º trecho não muda, só ganha o `comOc` (cobertura nova em `excluir-card-com-oc.test.ts`)
+    expect(fonte).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true, comOc: cardsComOc\.porId\.get\(m\.id\) \?\? null \}\)\}/);
     const ocorrencias = fonte.match(/onClick=\{onExcluir\} disabled=\{!!excluirTravado\} title=\{excluirTravado \?\? undefined\}/g) ?? [];
     expect(ocorrencias.length).toBe(2);
   });
@@ -184,8 +185,9 @@ describe("o Sheet do Produto Importado (âncora de fonte)", () => {
 describe("o Sheet do Planejamento (âncoras de fonte)", () => {
   const fonte = ler("src/components/planejamento/PlanejamentoDetail.tsx");
   it("o botão Excluir fica desabilitado com a Integração OU com o produto fechado; o 'i' dá o motivo (Integração primeiro)", () => {
-    expect(fonte).toContain('<Button variant="destructive" disabled={!!estadoIntegracao || lacre.lacrado} onClick={() => setConfirmDel(true)} aria-label="Excluir"');
-    expect(fonte).toContain("motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacre.lacrado })");
+    // Deploy E (b): o pedido de compra do card (`ocDoCard`) entra como terceiro motivo, depois da Integração e do lacre
+    expect(fonte).toContain('<Button variant="destructive" disabled={!!estadoIntegracao || lacre.lacrado || ocDoCard !== null} onClick={() => setConfirmDel(true)} aria-label="Excluir"');
+    expect(fonte).toContain("motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacre.lacrado, comOc: ocDoCard })");
   });
   it("a falha do Excluir relê o card e a lista (o lacre pode ter chegado no meio)", () => {
     const i = fonte.indexOf("const del = useMutation({");

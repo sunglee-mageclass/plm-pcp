@@ -55,7 +55,8 @@ import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
 import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
 import { lacreDaLinha, textoLacre } from "@/lib/lacrado";
-import { aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, textoConfirmarExclusaoEmLote, textoNaoExcluidos } from "@/lib/lacrado-excluir";
+import { aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, portaoConferenciaOc, textoConfirmarExclusaoEmLote, textoNaoExcluidos } from "@/lib/lacrado-excluir";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
@@ -76,6 +77,7 @@ import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { etapaDoModelo, etapaFiltroId, etapaKanbanFiltroOpts, type EtapaSelo } from "@/lib/kanban-auto-ui";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
+import { useCardsComOc } from "@/hooks/useCardsComOc";
 import { TEXTO_PRECO_TRAVADO, colunasTravadas, invalidarEstadoSeTravado, textoExcluirTravado } from "@/lib/integracao/trava";
 import { InfoHover } from "@/components/shared/InfoHover";
 import { BulkEditDialog } from "@/components/planejamento/BulkEditDialog";
@@ -250,18 +252,22 @@ function PlanejamentoPage() {
     qc.invalidateQueries({ predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("plan-tecido") });
   const [confirmBulkDel, setConfirmBulkDel] = useState(false);
   const bulkDel = useMutation({
-    mutationFn: () =>
-      // m2 (final-review) — o `.delete().in("id", ids)` incluindo os travados fazia o banco recusar o lote INTEIRO (a recusa vale por STATEMENT). Os travados pela Integração e os
-      // produtos FECHADOS (lacrado; o banco recusa `lacrado_card_excluir`) saem da lista ANTES do delete — os demais excluem normalmente; o toast final soma quantos ficaram de fora.
-      excluirCardsEmLote({
+    mutationFn: () => {
+      // Pedidos de compra ainda não conferidos (carregando ou erro de leitura): NÃO exclui às cegas (o diálogo já não oferece; esta é a segunda guarda).
+      if (!portaoOc.liberado) throw new RecusaEsperadaError(portaoOc.aviso ?? "Aguarde a conferência dos pedidos de compra.");
+      // m2 (final-review) — o `.delete().in("id", ids)` incluindo os travados fazia o banco recusar o lote INTEIRO (a recusa vale por STATEMENT). Os travados pela Integração, os produtos FECHADOS
+      // (lacrado; o banco recusa `lacrado_card_excluir`) e os cards com produto em PEDIDO DE COMPRA (`card_com_oc`) saem da lista ANTES do delete — os demais excluem normalmente; o toast final soma quantos ficaram de fora.
+      return excluirCardsEmLote({
         ids: selected,
         integracao: (id) => !!estadosIntegracao[id],
         fechado: (id) => lacradoPorId.get(id) === true,
+        comOc: (id) => cardsComOc.porId.has(id),
         deletar: (ids) => supabase.from("modelos").delete().in("id", ids),
-      }),
-    onSuccess: ({ excluidos, travados, fechados }) => {
+      });
+    },
+    onSuccess: ({ excluidos, travados, fechados, comOc }) => {
       if (excluidos > 0) toast.success(`${excluidos} card(s) excluído(s)`);
-      const aviso = textoNaoExcluidos({ travadosIntegracao: travados, fechados });
+      const aviso = textoNaoExcluidos({ travadosIntegracao: travados, fechados, comOc });
       if (aviso) toast.warning(aviso);
       clearSel(); setConfirmBulkDel(false);
       qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
@@ -572,7 +578,11 @@ function PlanejamentoPage() {
   const estadosIntegracao = useIntegracaoEstados();
   // Produto fechado (lacrado) por card: o Excluir em lote os separa antes do DELETE e o diálogo diz o que fica.
   const lacradoPorId = useMemo(() => new Map(modelos.map((m) => [m.id, m.lacrado === true])), [modelos]);
-  const divisaoExclusao = dividirParaExcluir(selected, { integracao: (id) => !!estadosIntegracao[id], fechado: (id) => lacradoPorId.get(id) === true });
+  // Deploy E (b): cards com produto em PEDIDO DE COMPRA (o banco recusa excluir: `card_com_oc`). UMA leitura da lista toda (`modeloIdsAll`, já ordenada) serve ao Excluir de cada card e ao lote.
+  // `portaoOc`: carregando ou com erro de leitura, o Excluir fica travado — a leitura que falha nunca vira "sem OC".
+  const cardsComOc = useCardsComOc(modeloIdsAll);
+  const portaoOc = portaoConferenciaOc(cardsComOc);
+  const divisaoExclusao = dividirParaExcluir(selected, { integracao: (id) => !!estadosIntegracao[id], fechado: (id) => lacradoPorId.get(id) === true, comOc: (id) => cardsComOc.porId.has(id) });
   const confirmarExclusao = textoConfirmarExclusaoEmLote(divisaoExclusao);
   // Estado da MO por serviço (badge do card) — derivado do resumo (`modelo_mo_resumo.estado`):
   // sem_servico | pendente | reprovada | aprovada. Substitui o antigo badge do flag
@@ -891,7 +901,7 @@ function PlanejamentoPage() {
         // m2 (final-review) — a lista tinha `precoTravado` (T22) mas não travava o Excluir; mirror do
         // que PA/PI/Plan.Tecido já fazem: `disabled` + tooltip com `textoExcluirTravado`.
         // Lacrado: o produto fechado também não exclui (o banco recusa) — o motivo da Integração vem primeiro.
-        excluirTravado={motivoExcluirTravado({ integracao: estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null, fechado: m.lacrado === true })}
+        excluirTravado={motivoExcluirTravado({ integracao: estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null, fechado: m.lacrado === true, comOc: cardsComOc.porId.get(m.id) ?? null })}
         onPrecoVenda={(preco) => {
           if (m.origem === "importado") {
             // n2 (Integração, D14): importado grava pelo gravador PRÓPRIO — espelho do ramo revenda logo abaixo
@@ -1146,9 +1156,10 @@ function PlanejamentoPage() {
               <Button size="sm" variant="outline" className="gap-1" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados}>
                 <Rocket className="h-4 w-4" /> Lançar selecionados
               </Button>
-              <Button size="sm" variant="destructive" disabled={bulkDel.isPending} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
+              <Button size="sm" variant="destructive" disabled={bulkDel.isPending || !portaoOc.liberado} title={portaoOc.aviso ?? undefined} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
                 <Trash2 className="h-4 w-4 sm:mr-1" /><span className="max-sm:sr-only">Excluir</span>
               </Button>
+              {portaoOc.tentarDeNovo && <Button size="sm" variant="outline" title={portaoOc.aviso ?? undefined} onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
             </>
           ) : (
             <Button size="sm" variant="outline" onClick={selectAllFiltered} aria-label="Selecionar todos">
@@ -1164,9 +1175,10 @@ function PlanejamentoPage() {
           <Button variant="outline" className="min-h-11" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados} aria-label="Lançar selecionados">
             <Rocket className="h-4 w-4" />
           </Button>
-          <Button variant="destructive" className="min-h-11" disabled={bulkDel.isPending} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
+          <Button variant="destructive" className="min-h-11" disabled={bulkDel.isPending || !portaoOc.liberado} title={portaoOc.aviso ?? undefined} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
             <Trash2 className="h-4 w-4" />
           </Button>
+          {portaoOc.tentarDeNovo && <Button variant="outline" className="min-h-11" title={portaoOc.aviso ?? undefined} onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
         </MobileActionBar>
       )}
       <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -1492,13 +1504,20 @@ function PlanejamentoPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmarExclusao.titulo}</AlertDialogTitle>
             <AlertDialogDescription>{confirmarExclusao.descricao}</AlertDialogDescription>
+            {/* Pedidos de compra ainda não conferidos (carregando ou erro de leitura): o Excluir de UM card também passa por aqui e não é oferecido às cegas. */}
+            {portaoOc.aviso && (
+              <p role="status" data-testid="aviso-excluir-card-oc" className="text-sm text-amber-800 dark:text-amber-200">
+                {portaoOc.aviso}
+                {portaoOc.tentarDeNovo && <> <Button type="button" variant="outline" size="sm" className="ml-1" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button></>}
+              </p>
+            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{confirmarExclusao.cancelar}</AlertDialogCancel>
             {/* Nada que possa ser excluído (todos fechados/travados): não oferece "Excluir". */}
             {confirmarExclusao.podeExcluir && (
               <AlertDialogAction variant="destructive"
-                onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending}>
+                onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending || !portaoOc.liberado}>
                 {bulkDel.isPending ? "Excluindo…" : "Excluir"}
               </AlertDialogAction>
             )}

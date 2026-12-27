@@ -98,7 +98,8 @@ import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
 import { LacradoBotao } from "@/components/planejamento/planejamento-detail/LacradoBotao";
-import { motivoExcluirTravado } from "@/lib/lacrado-excluir";
+import { aoRecusarCardComOc, ehRecusaCardComOc, motivoExcluirTravado, portaoConferenciaOc } from "@/lib/lacrado-excluir";
+import { useCardsComOc } from "@/hooks/useCardsComOc";
 import { useLacrado } from "@/components/planejamento/planejamento-detail/useLacrado";
 import {
   algumaCorTemGrade, estadoBotaoLacrado, gradeCompradaTemPeca, lacreDaLinha, proporcoesIguais, textoDesfeitoPeloLacre, textoGateOrdemLacrado, textoGradeLacrada, TEXTO_FECHAR_LACRADO,
@@ -827,6 +828,11 @@ function PlanejamentoDetailConteudo({
   // default (staleTime 30s) e não pagam um RPC cheio por montagem.
   const estadoIntegracao = useIntegracaoEstado(isEdit ? modeloId : null, { sempreAoAbrir: isEdit });
   const travaIntegracao = colunasTravadas(estadoIntegracao);
+  // Deploy E (b): card cujo produto (Acabado/Importado) está em pedido de compra NÃO se exclui (o banco recusa `card_com_oc`). `ocDoCard` = nº da OC (`""` = há OC sem número; `null` = sem OC)
+  // e só vale com a leitura em dia: carregando ou com erro, o diálogo de excluir fica travado (`portaoOc`) — a leitura que falha nunca vira "sem OC".
+  const cardsComOc = useCardsComOc(isEdit && modeloId ? [modeloId] : []);
+  const ocDoCard = modeloId ? (cardsComOc.porId.get(modeloId) ?? null) : null;
+  const portaoOc = portaoConferenciaOc(cardsComOc);
   // Task 3 (Salvar por card da revenda): os 4 campos de preço/markup viraram RASCUNHO (sem onBlur→grava); o que difere da base conta como
   // "não salvo" (selo + guarda). Derivado do MESMO ref/helper que o Salvar usa (`payloadRevendaParaSalvar`): sujo = algum grupo (markup/fixo) a gravar.
   // `revendaSaveRef.current` é null fora de revenda/sem produto espelho/sem permissão de preço do comprado → não sujo.
@@ -1717,9 +1723,10 @@ function PlanejamentoDetailConteudo({
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Modelo excluído"); qc.invalidateQueries({ queryKey: ["otb-orcamento"] }); onSaved(); onClose(); },
-    // Recusou (ex.: o lacre chegou no meio e o banco barrou): relê o card e a lista — o Excluir passa a vir desabilitado com o motivo.
+    // Recusou (ex.: o lacre ou o pedido de compra chegou no meio e o banco barrou): relê o card, a lista e os pedidos de compra — o Excluir passa a vir desabilitado com o motivo.
     onError: (e: any) => {
       toast.error(mensagemErro(e));
+      if (ehRecusaCardComOc(e)) aoRecusarCardComOc(qc);
       void qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
       void qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
     },
@@ -2875,14 +2882,14 @@ function PlanejamentoDetailConteudo({
           <fieldset disabled={perm.sheetSomenteLeitura} className={cn("contents", barraPonteiroFora)} data-testid="sheet-rodape-acoes">
           {/* Excluir: logo ao lado do Voltar (só no modo edição). P-53 A: ação de ciclo do Planejamento. */}
           {isEdit && perm.podeAcoesPlanejamento && (
-            <Button variant="destructive" disabled={!!estadoIntegracao || lacre.lacrado} onClick={() => setConfirmDel(true)} aria-label="Excluir" className="shrink-0 max-sm:aspect-square max-sm:px-0">
+            <Button variant="destructive" disabled={!!estadoIntegracao || lacre.lacrado || ocDoCard !== null} onClick={() => setConfirmDel(true)} aria-label="Excluir" className="shrink-0 max-sm:aspect-square max-sm:px-0">
               <Trash2 className="h-4 w-4 sm:mr-1" />
               <span className="max-sm:sr-only">Excluir</span>
             </Button>
           )}
-          {/* Por que não exclui: a Integração vem PRIMEIRO; produto fechado (lacrado) é o outro motivo (o banco também recusa). */}
-          {isEdit && perm.podeAcoesPlanejamento && (estadoIntegracao || lacre.lacrado) && (
-            <InfoHover ariaLabel="Por que não exclui">{motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacre.lacrado })}</InfoHover>
+          {/* Por que não exclui: a Integração vem PRIMEIRO; produto fechado (lacrado) e produto em pedido de compra são os outros motivos (o banco também recusa). */}
+          {isEdit && perm.podeAcoesPlanejamento && (estadoIntegracao || lacre.lacrado || ocDoCard !== null) && (
+            <InfoHover ariaLabel="Por que não exclui">{motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacre.lacrado, comOc: ocDoCard })}</InfoHover>
           )}
           {/* "Para enviar, falta…" (Dev :3136-3147): cada item abre a seção onde se resolve. Trunca (1 linha). */}
           {mostraFaltas && (
@@ -3023,10 +3030,17 @@ function PlanejamentoDetailConteudo({
             <AlertDialogHeader>
               <AlertDialogTitle>Excluir modelo?</AlertDialogTitle>
               <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
+              {/* Pedidos de compra ainda não conferidos (carregando ou erro de leitura): não oferece o Excluir às cegas. */}
+              {portaoOc.aviso && (
+                <p role="status" data-testid="aviso-excluir-card-oc" className="text-sm text-amber-800 dark:text-amber-200">
+                  {portaoOc.aviso}
+                  {portaoOc.tentarDeNovo && <> <Button type="button" variant="outline" size="sm" className="ml-1" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button></>}
+                </p>
+              )}
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={() => del.mutate()}>Excluir</AlertDialogAction>
+              <AlertDialogAction variant="destructive" disabled={del.isPending || !portaoOc.liberado} onClick={(e) => { if (!portaoOc.liberado) { e.preventDefault(); return; } del.mutate(); }}>Excluir</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

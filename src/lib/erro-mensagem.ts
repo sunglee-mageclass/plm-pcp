@@ -23,6 +23,7 @@ import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 import { faltasDaMensagem, faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
+import { mensagemCardComOc } from "@/lib/lacrado-excluir";
 import { TEXTO_GRADE_REAL_EXISTE, TEXTO_SEM_PROPORCAO, TEXTO_VERIFIQUE_PROPORCAO, textoAvisoGradePelaOc } from "@/lib/grade-comprado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
@@ -1682,6 +1683,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // casaria o texto genérico dele) e do ramo "P0001 = já em PT".
   const lacrado = mensagemLacrado(e);
   if (lacrado) return lacrado;
+
+  // Excluir card com produto em pedido de compra (Deploy E b, 20261231999803): `42501 card_com_oc` com o nº da OC no DETAIL → a frase do dono (ANTES do 42501 genérico "sem permissão").
+  const cardComOc = mensagemCardComOc(e);
+  if (cardComOc) return cardComOc;
 
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);

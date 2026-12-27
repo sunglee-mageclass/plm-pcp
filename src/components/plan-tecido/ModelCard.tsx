@@ -15,6 +15,8 @@ import { ehTecido1 } from "@/lib/plan-tecido/atendimento";
 import { motivoTravado, rotuloTravado } from "@/lib/plan-tecido/salvar-cards";
 import { textoGradeLacrada, type Lacre } from "@/lib/lacrado";
 import { DICA_EXCLUIR_CARD_LACRADO, ehRecusaExcluirCardLacrado } from "@/lib/lacrado-telas";
+import { aoRecusarCardComOc, ehRecusaCardComOc, portaoConferenciaOc, textoCardComOc } from "@/lib/lacrado-excluir";
+import { useCardsComOc } from "@/hooks/useCardsComOc";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { CorDist } from "./DistribuicaoTabelas";
@@ -481,6 +483,11 @@ export function ModelCard({
   // Integração (F4): produto integrável/integrado — selo no card; "Limpar slot" (apaga nome/REF/preço) e o preço travados.
   const estadoIntegracao = useIntegracaoEstado(slot.modelo_id);
   const travaIntegracao = colunasTravadas(estadoIntegracao);
+  // Deploy E (b): card cujo produto (Acabado/Importado) está em pedido de compra NÃO vira vaga (o banco recusa `card_com_oc`). `ocDoCard` = nº da OC (`""` = há OC sem número; `null` = sem OC), só vale com a
+  // leitura em dia: carregando ou com erro, o diálogo de apagar fica travado (`portaoOc`) — a leitura que falha nunca vira "sem OC". Uma consulta por card (chave por id, uma só RPC pequena).
+  const cardsComOc = useCardsComOc(slot.modelo_id ? [slot.modelo_id] : []);
+  const ocDoCard = slot.modelo_id ? (cardsComOc.porId.get(slot.modelo_id) ?? null) : null;
+  const portaoOc = portaoConferenciaOc(cardsComOc);
 
   // "Limpar slot" num card JÁ MATERIALIZADO = esvaziar e VIRAR VAGA de novo: apaga o modelo pela
   // MESMA via do Planejamento (DELETE cru em `modelos`), o que traz de graça as guardas do banco
@@ -521,6 +528,14 @@ export function ModelCard({
         if (colecaoId) void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
         return;
       }
+      // Pedido de compra (Deploy E b): o produto entrou numa OC DEPOIS de o diálogo abrir — o banco recusa (`card_com_oc`, nº da OC no DETAIL). Mostra a frase, relê os pedidos de compra e a lista de cards:
+      // "Limpar slot" passa a vir desabilitado com o motivo. O slot e o que a pessoa digitou ficam como estão.
+      if (ehRecusaCardComOc(e)) {
+        toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));   // `erro-mensagem.ts` traduz `card_com_oc` (com o nº da OC)
+        aoRecusarCardComOc(qc);
+        if (colecaoId) void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
+        return;
+      }
       toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));
     },
   });
@@ -532,6 +547,7 @@ export function ModelCard({
     estadoIntegracao ? "Produto integravel/integrado — nao pode virar vaga."
     : lancado ? "Produto lancado — nao pode virar vaga."
     : gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO
+    : ocDoCard !== null ? textoCardComOc(ocDoCard)
     : temOcVinculada ? "Ha OC de tecido vinculada — desvincule a OC antes."
     : null;
   // "Tamanho em" (frente Tamanho em, Tarefa 4 — P-118/P-119 A): só no card INTERNO e na vaga sem card (o comprado não
@@ -1154,6 +1170,13 @@ export function ModelCard({
                 ? "Isto APAGA o modelo deste card em definitivo — BOM, grade, SKU, custos e vínculos de OC são perdidos. A vaga vazia volta para a lista, na mesma posição. Não dá para desfazer."
                 : "Zera os dados deste slot (tecidos, categoria, família, custos, nome…). A vaga continua na lista, vazia, na mesma posição. A limpeza é aplicada ao salvar o plano."}
             </AlertDialogDescription>
+            {slot.modelo_id && portaoOc.aviso && (
+              // Pedidos de compra ainda não conferidos (carregando ou erro de leitura): não oferece o apagar às cegas.
+              <p role="status" data-testid="aviso-excluir-card-oc" className="text-xs text-amber-800 dark:text-amber-200">
+                {portaoOc.aviso}
+                {portaoOc.tentarDeNovo && <> <Button type="button" variant="outline" size="sm" className="ml-1" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button></>}
+              </p>
+            )}
             {slot.modelo_id && gradeLacrada && (
               // O lacre chegou com o diálogo já aberto: o botão de apagar fica desabilitado e a frase explica (o banco recusaria de qualquer jeito).
               <p data-testid="aviso-excluir-card-lacrado" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-500/40">
@@ -1165,7 +1188,7 @@ export function ModelCard({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={virarVaga.isPending}>Cancelar</AlertDialogCancel>
             {slot.modelo_id ? (
-              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending || gradeLacrada} title={gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO : undefined} onClick={(e) => { e.preventDefault(); if (gradeLacrada) return; virarVaga.mutate(); }}>
+              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending || gradeLacrada || !portaoOc.liberado} title={gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO : (portaoOc.aviso ?? undefined)} onClick={(e) => { e.preventDefault(); if (gradeLacrada || !portaoOc.liberado) return; virarVaga.mutate(); }}>
                 {virarVaga.isPending ? "Apagando…" : "Apagar e voltar para vaga"}
               </AlertDialogAction>
             ) : (

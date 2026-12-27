@@ -95,7 +95,7 @@ describe("F4 — Sheet do Planejamento espelha a trava", () => {
     expect(s).toMatch(/podeEditarSkus=\{podeEditarPlanejamento && !travaIntegracao\.has\("sku"\)\}/);
     expect(s).toMatch(/<fieldset disabled=\{travaIntegracao\.has\("fotos_modelo"\)\} className="contents">/);
     expect(s).toMatch(/<SeloIntegracao estado=\{estadoIntegracao\} \/>/);
-    expect(s).toMatch(/variant="destructive" disabled=\{!!estadoIntegracao \|\| lacre\.lacrado\}/); // a Integração segue travando; o produto fechado (lacrado) é o outro motivo (junta, item 5)
+    expect(s).toMatch(/variant="destructive" disabled=\{!!estadoIntegracao \|\| lacre\.lacrado \|\| ocDoCard !== null\}/); // a Integração segue travando; o produto fechado (lacrado) e o produto em pedido de compra (Deploy E b) são os outros motivos
     expect(s).toMatch(/travaIntegracao=\{travaIntegracao\}/);
   });
   it("D34/R8: preço trava SÓ o campo marcado — interno/importado por coluna; revenda: varejo + markup varejo; atacado livre", () => {
@@ -2143,15 +2143,15 @@ describe("Final-review m2 — Excluir travado no card da lista + bulk delete pul
     expect(ocorrencias.length).toBe(2);
   });
   it("a prop excluirTravado é calculada com textoExcluirTravado(estadosIntegracao[m.id].estado) — a Integração vem PRIMEIRO; o lacre (junta, item 5) só entra depois dela", () => {
-    expect(s).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true \}\)\}/);
+    expect(s).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true, comOc: cardsComOc\.porId\.get\(m\.id\) \?\? null \}\)\}/); // o pedido de compra (Deploy E b) entra por último
   });
   it("bulkDel separa os travados ANTES do .delete() (agora em `excluirCardsEmLote`, Integração primeiro) e o toast nomeia quantos foram pulados (texto PT exato)", () => {
     expect(s).toContain("integracao: (id) => !!estadosIntegracao[id],");
     expect(s).toContain("excluirCardsEmLote({");
-    expect(s).toContain("textoNaoExcluidos({ travadosIntegracao: travados, fechados })");
+    expect(s).toContain("textoNaoExcluidos({ travadosIntegracao: travados, fechados, comOc })");
   });
   it("prova PURA do texto exato do toast (o mesmo que o código de produção usa)", () => {
-    expect(textoNaoExcluidos({ travadosIntegracao: ["a", "b"], fechados: [] })).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
+    expect(textoNaoExcluidos({ travadosIntegracao: ["a", "b"], fechados: [], comOc: [] })).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
   });
 });
 
