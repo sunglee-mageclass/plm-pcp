@@ -44,3 +44,36 @@ A nota diz "peso da cor continua editável onde o desenho diz". O brief diz o co
 - Reescritos: `lacrado-comprado-render.test.ts`, `lacrado-comprado-menu-render.test.ts` (+1 teste de fonte).
 - Rodados juntos (23 arquivos que montam os cards + `ui-padroes-antidrift`, `lacrado-excluir`, `grade-comprado`): 802 verdes, **2 falhas em `foto-hierarquia-produto-oc.test.ts`**, que NÃO são minhas: o teste lê `src/components/oc-p-importado/queries.ts`, que a Task 12 está mudando (diff não commitado dela: `SELECT_OC` agora com `custo_fechado_em` e o produto) — a regex antiga do teste não casa mais. Conferido: os 2 casos que falham ("OC de PA" e "OC de PI", linhas 165–174) leem só `oc-p-acabado/queries.ts` e `oc-p-importado/queries.ts`; os casos que leem `ProdutoCard.tsx`/`ProdutoImportadoCard.tsx` (linhas 146–153) passam. Quem fecha a Task 12 ajusta o teste.
 - `npm run build` ok; `npx tsc --noEmit | grep TS2304` vazio. (Um erro TS2774 em `planejamento-detail/RevendaSetores.tsx(470)` é da Task 9, não é TS2304 nem meu.)
+
+## Correção rodada 1 (fix-1, executor de tela, Sonnet) — I-1, I-2, I-3 + menores
+
+Base `4307ef4a`. Nenhuma migration; banco só leitura (cópia local). Nada em segundo plano de propósito (o `tsc` longo foi movido pelo harness).
+
+### O que foi feito
+- **I-1** `ProdutoCard.tsx` / `ProdutoImportadoCard.tsx`: `gradeOc` e `ocDifere` saem ANTES do hook (`custoFechado` só passa adiante, nunca muda o estado — conferido: ninguém lê `dono.custoFechado` nos cards) e `useCustoFechadoModelo(modeloId, open && ocDifere)`. Cai a consulta em todo card fechado da lista e em todo card cuja OC bate com o produto (o caso normal).
+- **I-2** os 2 `onSuccess` do Salvar em lote (`ProdutoAcabadoSheet.tsx`, `ProdutoImportadoSheet.tsx`) invalidam `["modelo-grades-revenda"]` (chave do leitor: `useGradeComprado.ts:161`, `["modelo-grades-revenda", modeloId]`; o prefixo cobre). Observação da revisão que NÃO tratei (é da Task 9/13): `invalidateQueries` em consulta inativa só a marca velha; para o Planejamento reabrir com a grade nova dentro do cache o leitor teria de reler ao montar.
+- **I-3 (a)** `shared/OcVinculadaProduto.tsx` ganha `dirty?`; "Vincular a uma OC existente" fica desabilitado com `dirty` e dica **"Salve as alterações antes de vincular a OC."** (produto ainda não salvo mantém a dica antiga). Os 2 cards passam `dirty`.
+- **I-3 (b)** `aplicarOcNoMerge` (novo, em `lib/grade-comprado-produto.ts`) no molde de `aplicarLacreNoMerge`: se a OC (ou o recebimento) CHEGA por outra pessoa (base livre, fresh com OC) com a grade em edição, a grade do rascunho volta ao valor salvo (`manterGradeDoProduto`), somem os conflitos de `qtd_total`/`grade_proporcao` (e de `variantes` se ficou igual ao servidor; se não, o `meu` vira o valor já revertido), o resto da edição e a distribuição por loja continuam, 1 aviso. Ligado nos **4 pontos** (merge periódico e `reconciliarProdutoP0409`, nos 2 Sheets), logo depois do gancho do lacre.
+- **M3** toast do funil: `motivoGrade` (Lacrado > real > OC) nos 2 cards, 1 toast só por mudança.
+- **M4** asserção vácua trocada por `/>\s*Aplicar ao modelo\s*<\//` — confirmada com `perl -0ne` que CASA no `ProdutoCard.tsx` de `b26c0e9f` (o botão tinha quebra de linha antes do `</button>`) e NÃO casa no atual.
+- **M6** `useCustoFechadoModelo`: `data == null` (sem linha) lança erro → "Não foi possível carregar… só leitura", nunca "aberto".
+- **M8** `OcVinculadaProduto.tsx`: CONFIRMADO. `aposMudar` engolia a falha da releitura e devolvia `null`, e `onVinculada(null)` deixava o card `livre` logo depois de um vínculo que deu certo. Agora `aposMudar` devolve `{ok, oc}`: vinculou + releitura falhou (ou voltou sem OC) → NÃO mexe no card, avisa e a invalidação traz a OC pela lista; desvincular passa direto `onVinculada(null)` (sem OC é a resposta certa, não precisa reler).
+- **Importado Σ cores ≠ Qtd total** (`produto-importado/shared.ts` `validarDraft`): o servidor recusa sem exceção (`_salvar_produto_importado_core`, "A soma das variantes (X) difere da quantidade total (Y)"); o cliente agora recusa antes, depois das checagens de etapas (para não mudar o texto dos testes/regras de cotação). Frase: "A soma das variantes (X) precisa bater com a Qtd total (Y) — ajuste a quantidade das cores ou a Qtd total." (a do Acabado sem "Redistribuir por peso", que o Importado não tem); lacrado → `textoSomaNaoBateLacrado`, o mesmo do Acabado. `validarDraft(draft, { ignorarSoma })`: o assistente de "Fazer pedido" (`produtoPedidoImportado`) passa `ignorarSoma` porque já tem o motivo próprio `soma_nao_bate` (evita motivo duplicado).
+
+### Textos novos (dizer ao dono/coordenador)
+- "Salve as alterações antes de vincular a OC." (do brief)
+- `textoGradeDesfeitaPelaOc`: "<Nome> entrou na OC nº X: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua." (real: "<Nome> já foi recebido: …")
+- "OC vinculada, mas não foi possível carregar os dados dela. Recarregue a lista antes de mexer na grade."
+- Frase do Importado acima.
+
+### Testes
+- `tests/unit/grade-comprado-produto-render.test.ts` (28): I-1 PA e PI (aberto+difere ≥1; fechado, OC igual e sem OC = 0; sem linha → "não foi possível carregar"), Vincular desabilitado com `dirty` (PA e PI, com a dica; sem `dirty` habilitado), toast Lacrado > OC (evento direto no campo desabilitado; 1 toast).
+- `tests/unit/grade-comprado-produto.test.ts`: `aplicarOcNoMerge` (6 casos, puro), `validarDraft` Σ (3 casos), asserção de fonte dos 2 Sheets (2× `aplicarOcNoMerge(` e a invalidação).
+- `tests/unit/lacrado-comprado-menu-render.test.ts`: asserção M4.
+- Rodei, cada um com caminho literal: os 3 acima + `lacrado-comprado-render`, `l8-comprados`, `ui-padroes-antidrift`, `lacrado-comprado-lote`, `obrigatorios-produto-pi-render`, `produto-pa-pi-lista-produtos`, `produto-card-preco-cruzamentos`, `produto-card-linha-status`, `integracao-trava-tela` → verdes (o `l8-comprados` quebrou uma vez pela ordem das checagens do `validarDraft`; corrigido).
+- `npm run build` ok; `npx tsc --noEmit | grep TS2304` vazio.
+
+### NÃO testado / fora
+- **Não há teste de render do Sheet** (nenhum teste do repo monta `ProdutoAcabadoSheet`/`ProdutoImportadoSheet`): o descarte ao chegar a OC é testado como função pura + asserção de fonte de que os 4 pontos de merge a chamam; a ligação real no navegador (2 abas) NÃO foi exercida. A invalidação do I-2 também só tem asserção de fonte.
+- Reler a OC depois de "Vincular" que falhou: a tela fica como estava (`livre`) até a lista relida chegar; não há estado "desconhecido" no card.
+- M1, M2, M5 (parte), M7 e "preço de venda editável com OC" ficam como aceitos/Task 13 (ledger).
