@@ -14,6 +14,12 @@ import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
 import { type Opt } from "@/components/planejamento/modelo-shared";
 import { linhasGradeComprado } from "@/components/planejamento/planejamento-detail/comprado";
+import { refazerLinhaPeloTotal } from "@/lib/grade-comprado";
+import { EMBED_OC_ITEM_PA, EMBED_OC_ITEM_PI, ocInfoDeItens, type OcItemEmbedRow } from "@/lib/oc-produto-vinculo";
+import { varianteLabel } from "@/lib/variante";
+import {
+  donoEfetivo, ocDifereDoCard, type LeituraCq,
+} from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 
 export type ProdutoComprado = {
   id: string;
@@ -21,6 +27,8 @@ export type ProdutoComprado = {
   grupo_id: string | null;
   grade_proporcao: Record<string, number> | null;
   variantes: { ordem: number; cor: { nome: string | null } | null; apelido: { nome: string | null } | null }[] | null;
+  /** E2 — o item DESTE produto na OC (embed `oc_item`): quem manda na grade. Vazio = sem OC. */
+  oc_item?: OcItemEmbedRow[] | OcItemEmbedRow | null;
 };
 
 /**
@@ -32,15 +40,15 @@ export type ProdutoComprado = {
 const PRODUTO_POR_ORIGEM: Record<"revenda" | "importado", { tabela: string; select: string }> = {
   revenda: {
     tabela: "produtos_acabados",
-    select: "id, colecao_id, grupo_id, grade_proporcao, variantes:produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+    select: "id, colecao_id, grupo_id, grade_proporcao, variantes:produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome)), " + EMBED_OC_ITEM_PA,
   },
   importado: {
     tabela: "produtos_importados",
-    select: "id, colecao_id, grupo_id, grade_proporcao, variantes:produto_importado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+    select: "id, colecao_id, grupo_id, grade_proporcao, variantes:produto_importado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome)), " + EMBED_OC_ITEM_PI,
   },
 };
 
-export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, tenantIdAtivo, revRef, aoEditar }: {
+export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, tenantIdAtivo, revRef, aoEditar, custoFechado = false, cq }: {
   modeloId: string | null;
   isEdit: boolean;
   /** Origem SALVA do card (a do servidor — a troca no Select só vale depois do Salvar). */
@@ -53,6 +61,10 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
   revRef: RefObject<number | null>;
   /** Chamado a cada célula editada (importado: marca a ficha — a grade grava pelo BOM, plano F3.4 §3). */
   aoEditar?: () => void;
+  /** E2 — o custo do card está fechado (só passa adiante, no `dono`: o aviso "a mudança na OC não chegou ao card"). */
+  custoFechado?: boolean;
+  /** E2 — a leitura do Controle de Qualidade do card (`plan-cq`): CQ confirmado sem item recebido também é grade `real` no servidor. Ausente = "nada a conferir". */
+  cq?: LeituraCq;
 }) {
   const cfgProduto = origem === "revenda" || origem === "importado" ? PRODUTO_POR_ORIGEM[origem] : null;
   const on = isEdit && !!modeloId && !!cfgProduto && moduloOn;
@@ -117,6 +129,27 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
     return tenantTamanhos.filter((t) => Object.prototype.hasOwnProperty.call(prop, t));
   }, [acessorio, produto, tenantTamanhos]);
 
+  // E2 — a proporção do produto (a MESMA do banco) e o aviso "sem proporção": Acessórios (UN) não precisa de proporção; senão é preciso ao menos um peso POSITIVO.
+  const proporcao = useMemo(() => produto?.grade_proporcao ?? {}, [produto]);
+  const semProporcao = !!produto && !acessorio && Object.keys(refazerLinhaPeloTotal(false, proporcao, 1)).length === 0;
+  // E2 — quem manda na grade: o item da OC (embed) + o CQ do card. Erro/carregando = só leitura (nunca `livre`).
+  const oc = useMemo(
+    () => ocInfoDeItens(produto?.oc_item ?? null, origem === "importado" ? "importado" : "acabado"),
+    [produto, origem],
+  );
+  const cqCarregando = cq?.carregando === true, cqErro = cq?.erro === true, cqConfirmado = cq?.confirmado === true;
+  const dono = useMemo(
+    () => donoEfetivo({
+      aplicavel: on, carregandoProduto: produtoLoading, erroProduto: produtoError, oc, custoFechado,
+      cq: { carregando: cqCarregando, erro: cqErro, confirmado: cqConfirmado },
+    }),
+    [on, produtoLoading, produtoError, oc, custoFechado, cqCarregando, cqErro, cqConfirmado],
+  );
+  const nomeDaCor = (ordem: number) => {
+    const v = variantesRevenda.find((x) => x.ordem === ordem);
+    return v ? varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome }) : `Cor ${ordem}`;
+  };
+
   // Grade cor×tamanho — lê `modelo_grades` (variante_numero=ordem) e semeia 1× por abertura do card (texto movido: o
   // detalhe nasce/some por inteiro a cada abrir/fechar, então um refetch em BG nunca perde edição).
   // Fix minors (M2) — `isError` exposto (`gradeModeloError`): se esta query FALHAR (não é "0 linhas", que é um
@@ -136,6 +169,13 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
       return (data ?? []) as { variante_numero: number; grades: Record<string, number> | null; grade_total: number }[];
     },
   });
+  // E2 — a OC pedida é diferente da grade que o card TEM no servidor (aviso do custo fechado: a mudança na OC só chega quando o custo reabrir).
+  const ocDifere = useMemo(() => {
+    if (!oc || !gradeModeloRows) return false;
+    const card: Record<number, Record<string, number>> = {};
+    for (const r of gradeModeloRows) card[r.variante_numero] = { ...(r.grades ?? {}) };
+    return ocDifereDoCard(oc, card);
+  }, [oc, gradeModeloRows]);
   useEffect(() => {
     if (!gradeModeloRows || gradeRevendaSeededRef.current) return;
     const seeded: Record<number, Record<string, number>> = {};
@@ -167,6 +207,14 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
     aoEditarRef.current?.();
     setGradeRevenda((prev) => ({ ...prev, [ordem]: { ...(prev[ordem] ?? {}), [tam]: Math.max(0, Math.trunc(v) || 0) } }));
   };
+  // E2 — a linha INTEIRA de uma cor de uma vez (campo "Total" e "Usar sugestão"): marca a ficha como `setCelulaGradeRevenda` (o importado grava a grade pelo BOM).
+  const setLinhaGradeRevenda = (ordem: number, linha: Record<string, number>) => {
+    aoEditarRef.current?.();
+    setGradeRevenda((prev) => ({ ...prev, [ordem]: { ...linha } }));
+  };
+  /** O total digitado de UMA cor refaz a linha dela pela proporção do produto (maior resto; Acessórios = {UN}). Total vazio/zero = linha vazia. */
+  const setTotalLinhaRevenda = (ordem: number, total: number) =>
+    setLinhaGradeRevenda(ordem, refazerLinhaPeloTotal(acessorio, proporcao, total));
   const totalLinhaRevenda = (ordem: number) =>
     Object.values(gradeRevenda[ordem] ?? {}).reduce((s, v) => s + (Number(v) || 0), 0);
   const totalColunaRevenda = (tam: string) =>
@@ -214,6 +262,8 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
     variantesRevenda, tamanhosRevenda,
     setCelulaGradeRevenda, totalLinhaRevenda, totalColunaRevenda, totalGeralRevenda,
     buildLinhasGradeRevenda, recarregarDoServidor,
+    // E2 — quem manda na grade (OC / recebida / livre / erro de leitura) + as ferramentas da cor (Total, sugestão, nome na recusa de proporção).
+    dono, oc, ocDifere, acessorio, proporcao, semProporcao, setLinhaGradeRevenda, setTotalLinhaRevenda, nomeDaCor,
   };
 }
 

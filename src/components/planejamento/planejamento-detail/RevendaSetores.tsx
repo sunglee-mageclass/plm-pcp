@@ -26,6 +26,12 @@ import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
 import { type RevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
 import { type GradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
 import { tamanhosVisiveis } from "@/lib/tamanho-exibicao";
+import {
+  linhaNaProporcao, TEXTO_GRADE_REAL_EXISTE, TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_SEM_PROPORCAO, textoAvisoGradePelaOc,
+} from "@/lib/grade-comprado";
+import {
+  DONO_LIVRE, gradeRealDoOc, TEXTO_NAO_CARREGOU_GRADE, textoLinha,
+} from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { ReactNode } from "react";
 import { mostraVerNoProdutoAcabado, type ContextoDetalhe } from "./contexto";
@@ -363,6 +369,15 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
     setCelulaGradeRevenda, totalLinhaRevenda, totalColunaRevenda, totalGeralRevenda,
   } = gc;
   const tela = origem === "importado" ? "Produto Importado" : "Produto Acabado";
+  // E2 — QUEM MANDA NA GRADE: com OC encomendada, item recebido (ou CQ confirmado) ou leitura que falhou/ainda carregando, a grade é SÓ LEITURA (o motivo da OC vale
+  // mais que o do custo fechado: "reabra o custo" não adianta quando a OC é que manda). `gc.dono` ausente (chamador antigo) = livre.
+  const dono = gc.dono ?? DONO_LIVRE;
+  const motivoDono = dono.estado === "oc" ? textoAvisoGradePelaOc(dono.ocNumero)
+    : dono.estado === "real" ? TEXTO_GRADE_REAL_EXISTE
+      : dono.estado === "erro" ? TEXTO_NAO_CARREGOU_GRADE
+        : dono.estado === "carregando" ? "Carregando…" : null;
+  const motivoEfetivo = motivoDono ?? motivoSomenteLeitura;
+  const travada = !!motivoEfetivo || !!avisoGradeLacrada;
   // Fix M-3 — mesma receita do `ModeloGradeSection` (M-1): `comValor` ACUMULATIVO (nunca encolhe durante a
   // sessão) evita que uma célula esmaecida desmonte no meio da digitação (Backspace até 0). Sem `tamanhoTipo`,
   // `colunasRevenda` cai de volta em `tamanhosRevenda` cheio (byte a byte o de antes desta fix).
@@ -406,16 +421,16 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                 <p className="text-sm text-muted-foreground">
                   O produto vinculado ainda não tem variantes de cor — cadastre-as no {tela}.
                 </p>
-              ) : tamanhosRevenda.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Defina a proporção de tamanhos deste produto no {tela} antes de preencher a grade.
-                </p>
+              ) : tamanhosRevenda.length === 0 || (gc.semProporcao === true && !travada) ? (
+                <p className="text-sm text-muted-foreground">{TEXTO_SEM_PROPORCAO}</p>
               ) : (
                 <>
-                  {motivoSomenteLeitura && <p className="text-xs text-muted-foreground">{motivoSomenteLeitura}</p>}
-                  {/* Quem só lê a grade (`motivoSomenteLeitura`) já vê o motivo dela; "reabra o lacrado" só serve a quem editaria. A trava (fieldset) vale para todos. */}
-                  {avisoGradeLacrada && !motivoSomenteLeitura && <p data-testid="aviso-grade-lacrada" className="text-xs text-muted-foreground">{avisoGradeLacrada}</p>}
-                  <fieldset disabled={!!motivoSomenteLeitura || !!avisoGradeLacrada} className="contents">
+                  {motivoEfetivo && <p data-testid="aviso-dono-grade" className={`text-xs ${dono.estado === "erro" ? "text-destructive" : "text-muted-foreground"}`}>{motivoEfetivo}</p>}
+                  {/* E2 — custo fechado: a mudança feita na OC não chegou ao card (nem ao produto) e só chega quando o custo for reaberto. */}
+                  {dono.custoFechado && gc.ocDifere === true && <p data-testid="aviso-oc-difere-custo-fechado" className="text-xs text-[var(--tone-warning-fg)]">{TEXTO_OC_DIFERE_CUSTO_FECHADO}</p>}
+                  {/* Quem só lê a grade (`motivoEfetivo`) já vê o motivo dela; "reabra o lacrado" só serve a quem editaria. A trava (fieldset) vale para todos. */}
+                  {avisoGradeLacrada && !motivoEfetivo && <p data-testid="aviso-grade-lacrada" className="text-xs text-muted-foreground">{avisoGradeLacrada}</p>}
+                  <fieldset disabled={travada} className="contents">
                     <div className="overflow-x-auto rounded-md border">
                       <table className="w-full text-sm">
                         <thead className="bg-muted/50 text-left">
@@ -430,8 +445,13 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                           </tr>
                         </thead>
                         <tbody>
-                          {variantesRevenda.map((v) => (
-                            <tr key={v.ordem} className="border-t">
+                          {variantesRevenda.flatMap((v) => {
+                            // E2 — a linha desta cor segue a proporção do produto? (mesma regra do banco; só avisa quando dá para editar)
+                            const conf = !travada && gc.proporcao && gc.semProporcao !== true ? linhaNaProporcao(gc.acessorio === true, gc.proporcao, gradeRevenda[v.ordem] ?? {}) : null;
+                            const fora = !!conf && !conf.ok;
+                            const sugestao = fora ? conf!.esperado : null;
+                            const linhas = [(
+                            <tr key={v.ordem} className={`border-t ${fora ? "bg-[var(--tone-warning-bg)]/40" : ""}`}>
                               <td className="px-3 py-2">{varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome })}</td>
                               {colunasRevenda.map(({ chave: t, esmaecido }) => (
                                 <td key={t} className={`px-3 py-1.5 text-right ${esmaecido ? "opacity-50" : ""}`}>
@@ -442,13 +462,47 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                                     className="h-8 w-20 text-right ml-auto"
                                     value={gradeRevenda[v.ordem]?.[t] ?? 0}
                                     data-colab-path={`grade-revenda:${v.ordem}:${t}`}
-                                    onChange={(e) => { if (motivoSomenteLeitura || avisoGradeLacrada) return; setCelulaGradeRevenda(v.ordem, t, Number(e.target.value) || 0); }}
+                                    onChange={(e) => { if (travada) return; setCelulaGradeRevenda(v.ordem, t, Number(e.target.value) || 0); }}
                                   />
                                 </td>
                               ))}
-                              <td className="px-3 py-2 text-right font-medium tabular-nums">{totalLinhaRevenda(v.ordem)}</td>
+                              {/* E2 — o TOTAL da cor é um campo: digitar refaz a linha inteira pela proporção do produto (maior resto). Só leitura, mostra o número. */}
+                              {!travada && typeof gc.setTotalLinhaRevenda === "function" && gc.semProporcao !== true ? (
+                                <td className="px-3 py-1.5 text-right">
+                                  <NumberInput
+                                    integer
+                                    blankZero
+                                    placeholder="0"
+                                    aria-label={`Total da cor ${varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome })}`}
+                                    className="h-8 w-20 text-right ml-auto font-medium"
+                                    value={totalLinhaRevenda(v.ordem)}
+                                    data-colab-path={`grade-revenda-total:${v.ordem}`}
+                                    onChange={(e) => { if (travada) return; gc.setTotalLinhaRevenda!(v.ordem, Number(e.target.value) || 0); }}
+                                  />
+                                </td>
+                              ) : (
+                                <td className="px-3 py-2 text-right font-medium tabular-nums">{totalLinhaRevenda(v.ordem)}</td>
+                              )}
                             </tr>
-                          ))}
+                            )];
+                            if (fora) {
+                              const soma = Object.values(sugestao ?? {}).reduce((a, b) => a + b, 0);
+                              linhas.push(
+                                <tr key={`${v.ordem}-proporcao`} data-testid="aviso-proporcao">
+                                  <td colSpan={colunasRevenda.length + 2} className="px-3 pb-2 text-xs text-[var(--tone-warning-fg)]">
+                                    A linha desta cor não segue a proporção do produto.
+                                    {sugestao && soma > 0 ? ` Para ${soma} peças a linha certa é: ${textoLinha(sugestao, colunasRevenda.map((c) => ({ chave: c.chave, rotulo: c.rotulo })))}.` : ""}
+                                    {sugestao && soma > 0 && typeof gc.setLinhaGradeRevenda === "function" && (
+                                      <Button type="button" variant="outline" size="sm" className="ml-2 h-6 px-2 text-xs" onClick={() => gc.setLinhaGradeRevenda!(v.ordem, sugestao)}>
+                                        Usar sugestão
+                                      </Button>
+                                    )}
+                                  </td>
+                                </tr>,
+                              );
+                            }
+                            return linhas;
+                          })}
                         </tbody>
                         <tfoot>
                           <tr className="border-t bg-muted/30 font-medium">
@@ -462,8 +516,47 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                       </table>
                     </div>
                   </fieldset>
+                  {dono.estado === "real" && <GradePlanejadaRealBloco gc={gc} colunas={colunasRevenda.map((c) => ({ chave: c.chave, rotulo: c.rotulo }))} />}
                 </>
               )}
             </Secao>
+  );
+}
+
+/** E2 — grade já RECEBIDA (ou CQ confirmado): a planejada não muda mais; mostra "Planejada / Real" por cor × tamanho. A real vem do item da OC (recebida − defeito); sem lançamento, "—". */
+function GradePlanejadaRealBloco({ gc, colunas }: { gc: GradeComprado; colunas: { chave: string; rotulo: string }[] }) {
+  const real = gradeRealDoOc(gc.oc ?? null);
+  const temReal = Object.keys(real).length > 0;
+  const somaPlan = (ordem: number) => colunas.reduce((s, c) => s + (Number(gc.gradeRevenda[ordem]?.[c.chave]) || 0), 0);
+  const somaReal = (ordem: number) => colunas.reduce((s, c) => s + (Number(real[ordem]?.[c.chave]) || 0), 0);
+  return (
+    <div className="space-y-1" data-testid="bloco-planejada-real">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Planejada × Real</p>
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-left">
+            <tr>
+              <th className="px-3 py-2">Variante</th>
+              {colunas.map((c) => <th key={c.chave} className="px-3 py-2 text-right">{c.rotulo}</th>)}
+              <th className="px-3 py-2 text-right font-semibold">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gc.variantesRevenda.map((v) => (
+              <tr key={v.ordem} className="border-t">
+                <td className="px-3 py-2">{varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome })}</td>
+                {colunas.map((c) => (
+                  <td key={c.chave} className="px-3 py-2 text-right tabular-nums">
+                    {Number(gc.gradeRevenda[v.ordem]?.[c.chave]) || 0} / {temReal ? (Number(real[v.ordem]?.[c.chave]) || 0) : "—"}
+                  </td>
+                ))}
+                <td className="px-3 py-2 text-right font-medium tabular-nums">{somaPlan(v.ordem)} / {temReal ? somaReal(v.ordem) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">Cada número mostra planejada / real.{temReal ? "" : " A grade real ainda não foi lançada."}</p>
+    </div>
   );
 }

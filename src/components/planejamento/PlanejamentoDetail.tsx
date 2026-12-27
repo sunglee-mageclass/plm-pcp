@@ -127,6 +127,7 @@ import { ncmParaDuplicar } from "@/lib/ncm";
 import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
 import { useGradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
+import { conferirProporcaoParaSalvar, TEXTO_NAO_CARREGOU_GRADE, TEXTO_ORIGEM_COM_OC } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import { FotoPorCorSecao } from "@/components/planejamento/planejamento-detail/FotoPorCorSecao";
 import { ShootingPorCorSecao } from "@/components/planejamento/planejamento-detail/ShootingPorCorSecao";
 import { PrecoRevendaBloco, ProdutoAcabadoSecao, GradeRevendaSecao, ProdutoImportadoSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
@@ -841,12 +842,42 @@ function PlanejamentoDetailConteudo({
   // Nome `origemComprado` (não `origemSalva`) — rebase-cadeia F3.1 FINAL: evita colidir com o `origemSalva` do bloco
   // "Mover para…" do kanban (F3.1 final, mais abaixo neste componente — mesmo nome, escopo/semântica diferentes).
   const origemComprado = String((modeloData as any)?.origem ?? "interno");
+  // CAD + status do CQ do modelo — habilita a Data de Lançamento / botão Lançar. E2: declarado AQUI (antes do `useGradeComprado`) porque o servidor também diz grade `real`
+  // com o CQ confirmado e nenhum item recebido — `_grade_comprado_dono` não tem EXECUTE para a tela, então a tela lê o mesmo CQ por esta consulta.
+  const { data: cqInfo, isLoading: cqInfoCarregando, isError: cqInfoErro } = useQuery({
+    queryKey: ["plan-cq", modeloId],
+    enabled: !!modeloId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("cad")
+        .select("id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa))")
+        .eq("modelo_id", modeloId!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  // O MESMO critério do servidor para `real` (`controle_qualidade.status = 'confirmado'`) — não o `cqLiberado` (que ainda exige o Pós, quando há serviço pós-costura).
+  const cqBrutoGrade = (cqInfo as any)?.controle_qualidade;
+  const cqPreConfirmadoGrade = ((Array.isArray(cqBrutoGrade) ? cqBrutoGrade[0] : cqBrutoGrade)?.status ?? "pendente") === "confirmado";
   const gradeComprado = useGradeComprado({
     modeloId, isEdit, origem: origemComprado, moduloOn: origemComprado === "importado" ? piOn : paOn,
     grupos, tenantIdAtivo, revRef,
     // Importado: a célula editada marca a ficha (a grade grava pelo BOM — conferência R5/R5a protege o Salvar).
     aoEditar: origemComprado === "importado" ? () => ficha.marcarGradeExternaEditada() : undefined,
+    // E2 — quem manda na grade: custo fechado (só passa adiante) e a leitura do CQ (carregando/erro = só leitura, nunca `livre`).
+    custoFechado, cq: { carregando: !!modeloId && cqInfoCarregando, erro: cqInfoErro, confirmado: cqPreConfirmadoGrade },
   });
+  // E2 — ANTES de salvar: cor com a linha fora da proporção do produto não vai ao servidor (ele recusaria `grade_fora_proporcao`). Lido NO INSTANTE do Salvar (ref atualizada a cada
+  // render). Só quando a grade foi editada e é a pessoa que manda nela; só as cores cuja linha mudou (as outras seguem como estão, como no servidor).
+  const conferirGradeRef = useRef<() => string | null>(() => null);
+  conferirGradeRef.current = () => {
+    if (!gradeComprado.gradeRevendaDirty || gradeComprado.dono.estado !== "livre") return null;
+    let base: Record<number, Record<string, number>> = {};
+    try { base = JSON.parse(gradeComprado.gradeRevendaBaseRef.current || "{}"); } catch { base = {}; }
+    return conferirProporcaoParaSalvar({
+      acessorio: gradeComprado.acessorio, proporcao: gradeComprado.proporcao, base, atual: gradeComprado.gradeRevenda, nomeDaCor: gradeComprado.nomeDaCor,
+    });
+  };
   const {
     gradeRevenda, setGradeRevenda, gradeRevendaBaseRef, gradeRevendaRevRef, gradeRevendaDirty, buildLinhasGradeRevenda,
   } = gradeComprado;
@@ -891,7 +922,7 @@ function PlanejamentoDetailConteudo({
       return espelhosDoCard({ acabados, importados: pi });
     },
   });
-  const origemOpcoesLista = opcoesOrigem({
+  const origemOpcoesBase = opcoesOrigem({
     isEdit, salva: origemComprado, atual: draft.origem, piOn,
     temTecidos: temTecidosServidor || (ficha.carregado && ficha.estado.blocks.some((b) => !!b.artigo_id)),
     // Carregando ou com erro ⇒ null ⇒ nenhuma troca no escuro (falha fechada).
@@ -900,6 +931,14 @@ function PlanejamentoDetailConteudo({
     // do BOM calculada com a OUTRA projeção ("Tecidos & BOM" falso). Sem edição, a referência re-baseia sozinha.
     edicaoPendente: ficha.tocado || gradeComprado.gradeRevendaDirty,
   });
+  // E2 (T3-n1) — com OC encomendada OU grade recebida (item recebido, ou CQ confirmado) a Origem não troca mais; a leitura que falhou ou ainda carrega também segura a troca (nunca `livre`).
+  // O motivo é o do servidor (`origem_com_oc`). Só as opções DIFERENTES da salva e da atual: o valor atual nunca trava.
+  const origemOpcoesLista = isEdit && ["revenda", "importado"].includes(origemComprado) && gradeComprado.dono.estado !== "livre"
+    ? origemOpcoesBase.map((o) => (o.value === origemComprado || o.value === draft.origem ? o : {
+      ...o, disabled: true,
+      motivo: gradeComprado.dono.estado === "erro" ? TEXTO_NAO_CARREGOU_GRADE : gradeComprado.dono.estado === "carregando" ? "Conferindo o produto vinculado…" : TEXTO_ORIGEM_COM_OC,
+    }))
+    : origemOpcoesBase;
   // urg R2 T12 (P-306 B) — Dialog "Novo Modelo": seção "Insumos" pré-preenchida com os insumos padrão da loja. É um RASCUNHO (nada grava
   // antes do Salvar): `insumosNovos` guarda as linhas editáveis; a semente é a base do "não salvo", que só acende
   // quando a pessoa mexe. Só origem interna; o Salvar espera a lista carregar (P-57) e erro de rede trava com "Tentar de novo".
@@ -965,19 +1004,7 @@ function PlanejamentoDetailConteudo({
   // "Lançado" = gate p/ Lançamentos (botão, após CAD + CQ confirmado).
   const [lancado, setLancado] = useState(false);
 
-  // CAD + status do CQ do modelo — habilita a Data de Lançamento / botão Lançar.
-  const { data: cqInfo, isLoading: cqInfoCarregando } = useQuery({
-    queryKey: ["plan-cq", modeloId],
-    enabled: !!modeloId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("cad")
-        .select("id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa))")
-        .eq("modelo_id", modeloId!).maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-  });
+  // CAD + status do CQ do modelo (`cqInfo`, query `plan-cq`) — declarado MAIS ACIMA, junto do `useGradeComprado` (E2: o CQ confirmado também faz a grade do comprado ser `real`).
   // Lançar exige Pré confirmado E (se há serviço pós-costura) Pós confirmado — mesmo
   // gate do Direcionamento (predicado único em @/lib/cq-status).
   const cqConfirmado = cqLiberado(cqInfo as any);
@@ -1335,6 +1362,7 @@ function PlanejamentoDetailConteudo({
     moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,
   ]);
   const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
+    conferirGradeRef,
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
     draft, setDraft, draftLiveRef,

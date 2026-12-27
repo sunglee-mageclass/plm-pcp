@@ -18,6 +18,7 @@ import { numOr0, draftFromModeloRow, type CatOpt, type Draft } from "@/component
 import { alinharIdsEquipe, idsEquipeAposSalvar } from "@/lib/equipe/merge-equipe";
 import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { ehOrigemComprada } from "@/lib/origem";
+import { erroValidacao } from "@/components/produto-acabado/shared";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
 import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
@@ -244,6 +245,9 @@ export type UsePlanejamentoSaveArgs = {
   /** Campos obrigatórios em 2 níveis (Deploy E, Task 9) — o card SALVO e a config da loja, lidos NO INSTANTE do Salvar (ref atualizada a cada render; o `mutationFn` não fecha sobre render velho).
    *  Ausente/null ou com a config/condições ainda não prontas = a prévia não confere e o banco decide. */
   obrigRef?: RefObject<ContextoObrig | null>;
+  /** E2 (grade PA/PI ↔ card) — confere ANTES de qualquer gravação se alguma cor da grade do comprado ficou fora da proporção do produto. Devolve a frase do aviso ("Verifique a proporção. …") ou null.
+   *  Lido NO INSTANTE do Salvar (ref atualizada a cada render). Ausente = não confere e o banco decide (`grade_fora_proporcao`). */
+  conferirGradeRef?: RefObject<() => string | null>;
 };
 
 /** O que `montarPrecoComprado` precisa do ponto síncrono do `mutationFn` (tudo congelado ali, antes de qualquer `await`). */
@@ -288,7 +292,7 @@ export function usePlanejamentoSave({
   setEnviada, setLancado,
   moLinhasRef, moBaseRef, setMoLinhasBase,
   gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda, gradeCompradoPeloBom,
-  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, lossSementeRef, pecaTeste, somentePecaTeste, revendaSaveRef, obrigRef,
+  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, lossSementeRef, pecaTeste, somentePecaTeste, revendaSaveRef, obrigRef, conferirGradeRef,
 }: UsePlanejamentoSaveArgs) {
   // Permissão de preço (Task 5): atacado do IMPORTADO (grava como preço FIXO pela RPC) = chave de atacado E editar o Planejamento (espelho do `podeEditarPreco`).
   // Equipe por linha (Task 6): sem a ref (chamador antigo/teste) cai num conjunto próprio — o merge por linha simplesmente não vê toques.
@@ -476,6 +480,9 @@ export function usePlanejamentoSave({
       // `draftParaSalvar` em helpers.ts para o porquê e o teste da semântica). A F3.2 usa este MESMO `d`
       // (rascunho vivo) pra capturar o BOM/MO — não reimplementa o fix do retry (ruling do controlador).
       const d = draftParaSalvar(draftLiveRef.current, draft);
+      // E2 — grade do COMPRADO com cor fora da proporção do produto: o aviso sai AQUI, antes de qualquer gravação (nenhuma chamada ao servidor). Vale para a revenda e para o importado (que grava a grade pelo BOM).
+      const gradeForaProporcao = isEdit && ehOrigemComprada(d.origem) ? (conferirGradeRef?.current?.() ?? null) : null;
+      if (gradeForaProporcao) throw erroValidacao(gradeForaProporcao);
       // NCM só com 8 números (dono, 11/12/2026): preenchido e MUDADO precisa fechar 8 — recusa ANTES de qualquer gravação (o gatilho do banco
       // também recusa, mas só depois de outras etapas do núcleo já terem entrado na fila). Só confere quando o NCM MUDOU em relação ao do
       // servidor (`baseRef`; null no card novo = INSERT, que o banco confere sempre): salvar OUTRO campo de um card com NCM antigo curto
