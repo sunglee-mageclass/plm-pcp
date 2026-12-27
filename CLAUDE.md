@@ -212,7 +212,7 @@ A numeração é fixa (o código e os testes citam "invariante N"). O texto comp
 | 10 | Direcionamento por loja: payload é o estado completo; confirmar só com Σ = grade real | `cq-e-direcionamento.md` |
 | 11 | REF automática: número fixo na chegada ao Desenvolvimento; REF manual nunca é sobrescrita | `ref-e-sku.md` |
 | 12 | Permissão por seção; aprovar M.O. é por linha e garantido no banco | `seguranca.md` |
-| 13 | Produto Acabado/Importado é espelho 1:1 do card | `produto-acabado-importado.md` (OC: `oc-varios-produtos.md`) |
+| 13 | Produto Acabado/Importado é espelho 1:1 do card; a GRADE é uma só, em mão dupla (real › OC › produto↔card; fora da proporção recusa) | `produto-acabado-importado.md` (OC: `oc-varios-produtos.md`) |
 | 14 | Integração: produto integrável/integrado é travado no banco; mudar o formato da API = avisar o ERP | `integracao-api.md` + `integracao-releases.md` |
 | 15 | Custo previsto é calculado no servidor | `custo-preco-markup.md` |
 

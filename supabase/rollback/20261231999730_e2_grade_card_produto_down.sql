@@ -1,7 +1,7 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999730_e2_grade_card_produto.sql - GERADO por gerar-e2.mjs (alvo 730; os textos de ANTES, lidos da copia - nunca editar a mao).
 --   1. guarda: md5 das 9 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
 --   2. apaga o(s) gatilho(s) (trg_aac_e2_origem_oc) ANTES de devolver os textos (LIFO) e depois devolve os 9 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 6 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql.
--- Trava SHARE ROW EXCLUSIVE de public.modelos por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+-- Trava ACCESS EXCLUSIVE de public.modelos por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';

@@ -158,3 +158,7 @@ conexão nessa tabela leva 55P03 só nesse modo).
 
 - **O Salvar da Integração** (`integracao_salvar`) leva a trava, com a regra 3, **tudo ou nada**: com vários produtos, um bloqueado segura todos (uma recusa com todos os cards). Vale também para APAGAR NCM, título ou descrição que sejam obrigatórios. Só as Keywords da loja (`_itens: []`) não tocam card e passam. Preço do card interno: como no Sheet.
 - Card parado pelo obrigatório não fica integrável: `_integracao_gates` lê `_kanban_status_gate`, que herda o teto; o card só fica integrável quando chegar à coluna. Os obrigatórios da loja são outro mecanismo que os da Integração.
+
+## Grade do comprado × Integração (Deploy E, parte d, "E2"; em construção)
+
+A E2 muda os VALORES das quantidades por cor (e `qtd_total`) que o retrato e a API entregam, nunca o FORMATO: **sem aviso ao ERP** (invariante 14 intacta: mudar o formato avisa; mudar valor, não). A trava da Integração continua valendo no espelho: produto integrado/integrável não troca cor pela OC (`integracao_travado: variantes`); o acerto da ida pula esses casos (`pula_integrado_cor`, critério da função da OC: chaves do item × `variantes_chaves`, T7-r3). A grade planejada muda pelo espelho e a Integração lê o valor de HOJE, como sempre.

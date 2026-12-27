@@ -110,3 +110,7 @@
 
 - **`onError` do Sheet, ramo novo:** a recusa de obrigatório (`P0001 obrigatorios_faltando…`, nunca `P0409`) NÃO é conflito: mostra um aviso fixo com a lista dos campos e um toast, sem merge nem retry, e o rascunho fica intacto. Vem ANTES de todo outro caminho do `onError` (`usePlanejamentoSave.ts`); a recusa do banco só conta quando veio do núcleo (`etapaFalha === "nucleo"`: nada foi gravado). A tela traduz a chave em rótulo (`erro-mensagem.ts`).
 - **Regra 12 + leitura fresca antes de recusar:** a prévia da tela nunca recusa o que o banco aceitaria. Antes de bloquear por obrigatório (Salvar do Sheet do card, Salvar de PA/PI, arraste no quadro, envio ao PCP), a tela relê o card agora (`leitura-fresca-card.ts`, `quadro-fresco.ts`): se a leitura fresca libera ou falha, a chamada vai ao servidor, que decide. O quadro do Desenvolvimento se atualiza ao vivo com `desenv-condicoes` no Realtime de `modelos`.
+
+## E2: grade em mão dupla e `rev` (Deploy E, parte d, em construção)
+
+A troca da grade (produto↔card↔OC) dá 1 bump de `rev` no lado espelhado: quem está com o outro lado aberto recebe `P0409` ao salvar e recarrega (comportamento de sempre). A OC que chega enquanto alguém edita a grade DESCARTA o rascunho da grade com aviso (Lista, Sheets do PA/PI, card). ⚠️ **M-3 (resíduo aceito):** "Adicionar produto" na OC × "Fazer pedido" do mesmo produto ao mesmo tempo: 40P01 raro, nada grava errado, repetir resolve. Detalhe: `produto-acabado-importado.md` e `oc-varios-produtos.md`.

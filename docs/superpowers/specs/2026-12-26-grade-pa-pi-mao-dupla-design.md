@@ -193,7 +193,7 @@ No fim de cada escritor da grade de card comprado (tabela 6.6), quando o estado 
 1. Confere a proporção de cada cor da pedida contra a `grade_proporcao` do item.
 2. **Cores (E-d2 = A, a OC manda nas cores):** o produto passa a ter as cores do item. Cor acrescentada na OC cria a variante no produto (com
    o SKU, pelo caminho normal de variante nova); cor trocada troca a cor da variante; cor tirada tira a variante (e a linha do card). Casamento
-   por `ordem` do item = `ordem` da variante. Produto integrado (trava da Integração) ou lacrado: o Salvar da OC é recusado com o motivo.
+   por `ordem` do item = `ordem` da variante. Produto integrado (trava da Integração): o Salvar da OC é recusado com o motivo. Lacrado segue a regra D11 de `lacrado.md` (decisão do dono no 64º): o Salvar da OC é recusado quando muda as peças pedidas ou a quantidade total; trocar só a cor mantendo as quantidades passa.
 3. Copia para o produto: `grade_proporcao` do item, cor/apelido/peso das variantes, `qtd` por cor = Σ pedida da cor, `qtd_total` = Σ.
 4. Espelha no card (6.3) e na cópia planejada da Explosão, se houver (§6.11).
 5. **Custo fechado (E-d3, resposta do dono):** "a grade pode ficar trancada, e a OC não deve influenciar, não necessariamente trancar a grade
@@ -263,7 +263,7 @@ O que vale:
 - com OC (encomendada ou recebida): a pedida do item → produto → card;
 - sem OC: produto → card;
 - **pula e lista** os lacrados e os de custo fechado (1 na cópia local), que precisam de "Reabrir" pelo dono da trava;
-- a grade real nunca é tocada.
+- a grade real CONFIRMADA (recebimento ou CQ) nunca é tocada, nem a de card com a Explosão já enviada; a real PROVISÓRIA acompanha a planejada (E-d4, regra do dono; 4 PA na cópia).
 
 Na ida:
 - o Passo 0 do kit conta em produção: card ≠ produto; **OC ≠ produto** (na cópia: 3 itens encomendados, um com 2014 peças na OC × 100 no

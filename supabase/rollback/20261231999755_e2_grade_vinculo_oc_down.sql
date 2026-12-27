@@ -1,7 +1,7 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999755_e2_grade_vinculo_oc.sql - GERADO por gerar-e2.mjs (alvo 755; os textos de ANTES, lidos da copia - nunca editar a mao).
 --   1. guarda: o gatilho, se ja existe, tem de ser o desta migration (outra frente: para). LIFO: antes da 999750_down, da 999740_down, da 999730_down, da 999720_down e da 999710_down
 --   2. apaga o(s) gatilho(s) (trg_aac_e2_vinculo_oc, trg_aac_e2_card_um_produto). As 2 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql.
--- Trava SHARE ROW EXCLUSIVE de public.produtos_acabados, public.produtos_importados, public.produtos_acabados, public.produtos_importados por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+-- Trava ACCESS EXCLUSIVE de public.produtos_acabados, public.produtos_importados, public.produtos_acabados, public.produtos_importados por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
