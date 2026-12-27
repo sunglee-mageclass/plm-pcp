@@ -86,7 +86,7 @@ export async function exigeParticaoRealtimeHoje(c: Client): Promise<void> {
  */
 export const SEGB802_MD5 = {
   markup: { sig: "public.fn_modelo_markup_congela()", antes: "0bff70c5a8911ebf0cc9dc3ce829d3ad", depois: "c76e5c546b805e0c7cca08da184874cf" },
-  refAuto: { sig: "public.fn_modelo_ref_auto()", antes: "6d68b20b0e5086a9a9dc0c87a8b42c69", depois: "469559e3456b4d5846d1b884d4f8a59c" },
+  refAuto: { sig: "public.fn_modelo_ref_auto()", antes: "6d68b20b0e5086a9a9dc0c87a8b42c69", depois: "665defd8df5243442ea1ec8e37dec0c7" },
   sigla: { sig: "public._ref_montar_sigla(uuid,text,uuid,uuid,uuid,uuid)", antes: "8b6ec6bb734dffef19bdc7dd5b5622be", depois: "60ef45d20768e4bad1e06a91244bbe1e" },
 } as const;
 export const SEGB802_DOWN = "supabase/rollback/20261231999802_seg_b_loja_leituras_down.sql";

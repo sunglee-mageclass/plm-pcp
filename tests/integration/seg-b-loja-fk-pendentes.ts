@@ -1,9 +1,9 @@
 // Segurança do Deploy E, parte (b) — Tarefa 2 (20261231999801): LISTA CONGELADA das chaves estrangeiras de `public` que ficam SEM checagem de loja.
-// Entra aqui toda FK de COLUNA ÚNICA, de tabela com `tenant_id` para alvo com `tenant_id`, FORA das 5 tabelas de card e produto
-// (modelos, produtos_acabados, produtos_importados, produto_acabado_variantes, produto_importado_variantes), que o gatilho
-// genérico `fn_seg_loja_fk` cobre. Gerada da cópia local em 27/dez (231 FKs), formato "tabela.coluna>alvo", ordenada.
+// Entra aqui toda FK de COLUNA ÚNICA, de tabela com `tenant_id` para alvo com `tenant_id`, FORA das 6 tabelas que o gatilho genérico `fn_seg_loja_fk` cobre:
+// as 5 de card e produto (modelos, produtos_acabados, produtos_importados, produto_acabado_variantes, produto_importado_variantes) e `categorias_produto`
+// (grupo_id, acrescentada na Rodada 1 da Tarefa 3 da parte (b): era a origem do grupo de outra loja vazando pela REF). Gerada da cópia local em 27/dez (231 FKs; 230 depois da Rodada 1), formato "tabela.coluna>alvo", ordenada.
 // É uma DÍVIDA VISÍVEL (item da FAXINA): quem cobrir uma tabela daqui com checagem de loja TIRA as linhas dela; FK NOVA que não esteja
-// aqui nem nas 5 tabelas reprova o teste seg-b-loja-fk-drift (a mensagem traz o nome). NUNCA acrescente uma linha só para o teste passar:
+// aqui nem nas 6 tabelas reprova o teste seg-b-loja-fk-drift (a mensagem traz o nome). NUNCA acrescente uma linha só para o teste passar:
 // FK nova de tabela com loja pede checagem de loja (gatilho) ou um motivo escrito aqui.
 export const SEG_B_LOJA_FK_PENDENTES: readonly string[] = [
   "armario_itens.armario_id>armarios",
@@ -29,7 +29,6 @@ export const SEG_B_LOJA_FK_PENDENTES: readonly string[] = [
   "aviamentos.representante_id>representantes",
   "aviamentos.subcategoria_aviamento_id>subcategorias_aviamento",
   "cad.modelo_id>modelos",
-  "categorias_produto.grupo_id>grupos_produto",
   "colecao_mixes.colecao_id>colecoes",
   "colecao_pv_itens.colecao_id>colecoes",
   "colecao_pv_itens.linha_id>linhas",

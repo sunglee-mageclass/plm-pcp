@@ -4,11 +4,14 @@
 --   card da primeira. A 999801 (gatilho de loja) ja recusa essa gravacao; esta migration fecha a LEITURA por dentro (2a camada: quem chegar aqui por outro caminho nao le cadastro alheio).
 -- O QUE FAZ (3 funcoes REDEFINIDAS, texto vivo + trocas exatas, 1x cada; assinatura, DEFINER/INVOKER, search_path, volatilidade e ACL iguais, a pos-condicao compara antes e depois):
 --   markup do card: as 2 leituras da linha ganham "AND l.tenant_id = NEW.tenant_id" (linha de outra loja ou inexistente = markup nulo, sem erro: quem recusa e a 999801).
---   REF do card:    a leitura da categoria e a da subcategoria 1 ganham "AND <alias>.tenant_id = NEW.tenant_id".
+--   REF do card:    a leitura da categoria, a da subcategoria 1 e o JOIN do grupo ganham "AND <alias>.tenant_id = NEW.tenant_id" (o JOIN do grupo e da RODADA 1, I-1 da revisao).
 --   sigla da REF:   as 4 leituras de nome (grupo, categoria, sub1, sub2) ganham "AND tenant_id = _tenant" (os 5 chamadores passam a loja da propria linha).
 --   Linha normal (cadastro da propria loja) gera o MESMO markup e a MESMA REF de antes.
--- NAO MUDA (fica como pendencia, fora das 3 funcoes): a leitura do grupo por JOIN dentro da leitura da categoria (so vaza se a PROPRIA categoria da loja apontar para grupo de outra loja);
---   as funcoes de REF dos produtos acabado e importado (reserva sem montagem configurada) e o espelho de categoria do card.
+-- RODADA 1 (I-1 da revisao do Opus): o JOIN do grupo dentro da leitura da categoria tambem filtra a loja. A categoria da PROPRIA loja podia apontar para grupo de outra loja e o nome do grupo
+--   alheio entrava na sigla do caminho de reserva (loja sem montagem da REF). A ORIGEM tambem foi fechada: a 999801 passou a recusar grupo_id de outra loja em categorias_produto (duas camadas);
+--   o calculo do botao Regerar (texto fixado por 20261201110000) NAO muda: a origem fechada o cobre.
+-- NAO MUDA (fica como pendencia, fora das 3 funcoes): as funcoes de REF dos produtos acabado e importado (reserva sem montagem configurada; a 999801 confere o grupo, a categoria e a sub1 deles antes
+--   de gravar) e o espelho de categoria do card.
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao no ANTES ou no DEPOIS (idempotente).
 -- LIFO / PINOS: o texto de ANTES de fn_modelo_ref_auto e fixado por guardas de migrations antigas e por 3 testes; o de fn_modelo_markup_congela, pela guarda 'dep' de uma migration antiga.
 --   Com esta viva, esses inversos e idas antigos RECUSAM (e o certo: o texto mudou); quem os aplicar volta esta ANTES (tests/integration/seg-b-helpers.ts: desfazSegB802SePreciso).
@@ -20,7 +23,7 @@
 --     DEPOIS c76e5c546b805e0c7cca08da184874cf
 --   public.fn_modelo_ref_auto()
 --     ANTES  6d68b20b0e5086a9a9dc0c87a8b42c69
---     DEPOIS 469559e3456b4d5846d1b884d4f8a59c
+--     DEPOIS 665defd8df5243442ea1ec8e37dec0c7
 --   public._ref_montar_sigla(uuid,text,uuid,uuid,uuid,uuid)
 --     ANTES  8b6ec6bb734dffef19bdc7dd5b5622be
 --     DEPOIS 60ef45d20768e4bad1e06a91244bbe1e
@@ -37,7 +40,7 @@ DECLARE
 BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public.fn_modelo_markup_congela()', '0bff70c5a8911ebf0cc9dc3ce829d3ad', 'c76e5c546b805e0c7cca08da184874cf'),
-      ('public.fn_modelo_ref_auto()', '6d68b20b0e5086a9a9dc0c87a8b42c69', '469559e3456b4d5846d1b884d4f8a59c'),
+      ('public.fn_modelo_ref_auto()', '6d68b20b0e5086a9a9dc0c87a8b42c69', '665defd8df5243442ea1ec8e37dec0c7'),
       ('public._ref_montar_sigla(uuid,text,uuid,uuid,uuid,uuid)', '8b6ec6bb734dffef19bdc7dd5b5622be', '60ef45d20768e4bad1e06a91244bbe1e')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.antes, f.depois) THEN
@@ -121,7 +124,7 @@ BEGIN
 
   SELECT c.nome, gp.nome, c.grupo_id INTO v_cat, v_grupo, v_grupo_id
     FROM public.categorias_produto c
-    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id
+    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id AND gp.tenant_id = NEW.tenant_id  -- [seg-b] so o grupo da propria loja
     WHERE c.id = NEW.categoria_principal_id AND c.tenant_id = NEW.tenant_id;  -- [seg-b] so cadastro da propria loja
   SELECT s.nome INTO v_sub FROM public.subcategorias1_produto s WHERE s.id = NEW.subcategoria1_id AND s.tenant_id = NEW.tenant_id;  -- [seg-b] so cadastro da propria loja
 
@@ -199,7 +202,7 @@ DECLARE
 BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public.fn_modelo_markup_congela()', 'c76e5c546b805e0c7cca08da184874cf'),
-      ('public.fn_modelo_ref_auto()', '469559e3456b4d5846d1b884d4f8a59c'),
+      ('public.fn_modelo_ref_auto()', '665defd8df5243442ea1ec8e37dec0c7'),
       ('public._ref_montar_sigla(uuid,text,uuid,uuid,uuid,uuid)', '60ef45d20768e4bad1e06a91244bbe1e')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'segb802_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';

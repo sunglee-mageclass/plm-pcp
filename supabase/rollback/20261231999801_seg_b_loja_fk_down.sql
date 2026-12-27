@@ -1,5 +1,5 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999801_seg_b_loja_fk.sql: a funcao de gatilho vira PASSA-DIRETO por CREATE OR REPLACE (sem trava de tabela);
---   os 10 gatilhos ficam ligados e inertes. Reabrir a checagem = reaplicar a ida. Apagar de vez: 20261231999801_seg_b_loja_fk_down_drop.sql.
+--   os 12 gatilhos ficam ligados e inertes. Reabrir a checagem = reaplicar a ida. Apagar de vez: 20261231999801_seg_b_loja_fk_down_drop.sql.
 -- Guarda: o texto vivo da funcao tem de ser o da ida ou o do passa-direto (outra frente mexeu = para). Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;

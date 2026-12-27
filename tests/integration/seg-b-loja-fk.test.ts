@@ -1,7 +1,8 @@
-// Segurança do Deploy E, parte (b) — Tarefa 2 (20261231999801): checagem de LOJA por chave estrangeira nas 5 tabelas de card e produto.
+// Segurança do Deploy E, parte (b) — Tarefa 2 (20261231999801): checagem de LOJA por chave estrangeira nas 5 tabelas de card e produto
+// + (Rodada 1 da Tarefa 3, I-1 da revisão) `categorias_produto.grupo_id`, a ORIGEM do vazamento do grupo pela REF: 6 tabelas, 40 pares.
 // O FURO (conferido pelo coordenador em 27/dez, cópia local, BEGIN…ROLLBACK): usuário COMUM da Delight fez UPDATE modelos.linha_id = linha da Ave Rara
 // (que ele nem lê) e o gatilho DEFINER `fn_modelo_markup_congela` copiou o markup 4.84 da linha alheia para o card dele. A chave estrangeira só
-// confere que o id EXISTE, não de quem é. O gatilho genérico `fn_seg_loja_fk` (BEFORE INSERT/UPDATE, 39 pares coluna:alvo gerados de pg_constraint)
+// confere que o id EXISTE, não de quem é. O gatilho genérico `fn_seg_loja_fk` (BEFORE INSERT/UPDATE, 40 pares coluna:alvo gerados de pg_constraint)
 // recusa `loja_diferente: <coluna>` para qualquer chamador. As 6 colunas que JÁ têm gatilho próprio (modelo_id, categoria_tecido_id e
 // material_aviamento_id dos 2 produtos) ficam FORA dos pares: o texto das 3 travas antigas não muda (I-3).
 // SÓ na cópia local; tudo em BEGIN…ROLLBACK. Os testes aplicam a 999801 DENTRO da transação se ela ainda não estiver viva (nunca \i).
@@ -19,7 +20,7 @@ const DROP = "supabase/rollback/20261231999801_seg_b_loja_fk_down_drop.sql";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE; // loja A (a do usuário do teste)
 
-/** Os 39 pares coluna → tabela-alvo do gatilho genérico, por tabela (a especificação; o drift confere contra pg_constraint). */
+/** Os 40 pares coluna → tabela-alvo do gatilho genérico, por tabela (a especificação; o drift confere contra pg_constraint). */
 const PARES: Record<string, Record<string, string>> = {
   modelos: {
     ano_id: "anos", categoria_principal_id: "categorias_produto", categoria_secundaria_id: "categorias_produto", colecao_id: "colecoes",
@@ -37,8 +38,9 @@ const PARES: Record<string, Record<string, string>> = {
   },
   produto_acabado_variantes: { cor_apelido_id: "cores_apelido", cor_id: "cores", produto_acabado_id: "produtos_acabados" },
   produto_importado_variantes: { cor_apelido_id: "cores_apelido", cor_id: "cores", produto_importado_id: "produtos_importados" },
+  categorias_produto: { grupo_id: "grupos_produto" }, // Rodada 1 (I-1): fecha a origem do grupo de outra loja na REF
 };
-const CINCO = Object.keys(PARES);
+const COBERTAS = Object.keys(PARES);
 const TOTAL_PARES = Object.values(PARES).reduce((n, p) => n + Object.keys(p).length, 0);
 
 type Ids = Record<string, string>;
@@ -53,8 +55,8 @@ async function prepara(c: Client): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '180s'");
   await c.query("SET LOCAL lock_timeout = '10s'");
   const viva = await um<{ v: boolean }>(
-    c, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname = 'trg_aab_loja_fk_upd' AND NOT tgisinternal) AS v`);
-  if (!viva.v && existsSync(ROOT + MIG)) await aplicarArquivo(c, MIG);
+    c, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.categorias_produto'::regclass AND tgname = 'trg_aab_loja_fk_upd' AND NOT tgisinternal) AS v`);
+  if (!viva.v && existsSync(ROOT + MIG)) await aplicarArquivo(c, MIG); // idempotente: so cria o que falta (a 6a tabela, se a ida antiga estava viva)
 }
 
 async function usuario(c: Client, uid: string, tenant: string, admin: boolean, paginas: string[]): Promise<void> {
@@ -411,14 +413,63 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — as 3 colunas com gatilho próprio 
         `SELECT c.relname, t.tgname, p.proname, (regexp_matches(p.prosrc, 'NEW\\.([a-z0-9_]*_id)\\s*:=', 'gi'))[1] AS coluna
            FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
           WHERE c.relname = ANY($1) AND NOT t.tgisinternal AND (t.tgtype & 2) = 2 AND t.tgname COLLATE "C" > 'trg_aab_loja_fk_zzz' COLLATE "C"`,
-        [CINCO])).rows;
+        [COBERTAS])).rows;
       expect(gravam, "gatilho posterior grava coluna de FK: a checagem de loja teria de vir depois dele").toEqual([]);
     });
   });
 });
 
+describe.skipIf(!RODA_SEGB)("seg-b 999801 (Rodada 1 da Tarefa 3, I-1) — categorias_produto.grupo_id: a origem do grupo de outra loja na REF", () => {
+  it("admin da loja A: UPDATE da categoria PRÓPRIA com o grupo da loja B recusa `loja_diferente: grupo_id` e o grupo não muda; o grupo da própria loja passa", async () => {
+    await withTx(async (c) => {
+      const p = await palco(c);
+      const grupoAtual = () => um<{ g: string | null }>(c, `SELECT grupo_id::text AS g FROM public.categorias_produto WHERE id = $1`, [p.ca.categorias_produto]).then((r) => r.g);
+      expect(await grupoAtual(), "o palco nasce sem grupo na categoria").toBeNull();
+      const r = await como(c, p.adminA, () => c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.ca.categorias_produto, p.cb.grupos_produto]));
+      recusou(r, "grupo_id");
+      expect(await grupoAtual(), "o grupo de B não pode entrar").toBeNull();
+      // sem oráculo: id que não existe dá o MESMO texto
+      recusou(await como(c, p.adminA, () => c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.ca.categorias_produto, aleatorio])), "grupo_id");
+      // controle: o grupo da PRÓPRIA loja passa, e tirar o grupo (nulo) também
+      const ok = await como(c, p.adminA, () => c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.ca.categorias_produto, p.ca.grupos_produto]));
+      expect(txt(ok), "grupo da propria loja").toBe("PASSOU");
+      expect(await grupoAtual()).toBe(p.ca.grupos_produto);
+      const nulo = await como(c, p.adminA, () => c.query(`UPDATE public.categorias_produto SET grupo_id = NULL WHERE id = $1`, [p.ca.categorias_produto]));
+      expect(txt(nulo), "limpar o grupo").toBe("PASSOU");
+      expect(await grupoAtual()).toBeNull();
+    });
+  });
+
+  it("INSERT de categoria com o grupo da loja B recusa; com o da própria loja (ou sem grupo) passa; o dono do banco, sem JWT, também é conferido", async () => {
+    await withTx(async (c) => {
+      const p = await palco(c);
+      recusou(await como(c, p.adminA, () => c.query(`INSERT INTO public.categorias_produto (tenant_id, nome, grupo_id) VALUES ($1, 'SEGB801 cat nova', $2)`, [T, p.cb.grupos_produto])), "grupo_id");
+      recusou(await comoDono(c, () => c.query(`INSERT INTO public.categorias_produto (tenant_id, nome, grupo_id) VALUES ($1, 'SEGB801 cat nova', $2)`, [T, p.cb.grupos_produto])), "grupo_id");
+      recusou(await comoDono(c, () => c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.ca.categorias_produto, p.cb.grupos_produto])), "grupo_id");
+      expect(txt(await como(c, p.adminA, () => c.query(`INSERT INTO public.categorias_produto (tenant_id, nome, grupo_id) VALUES ($1, 'SEGB801 cat nova a', $2)`, [T, p.ca.grupos_produto])))).toBe("PASSOU");
+      expect(txt(await como(c, p.adminA, () => c.query(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, 'SEGB801 cat nova b')`, [T])))).toBe("PASSOU");
+      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.categorias_produto WHERE nome = 'SEGB801 cat nova'`)).n).toBe("0");
+    });
+  });
+
+  it("mudar o tenant_id da categoria com o grupo antigo recusa; UPDATE que não toca em grupo_id passa e NÃO chama o gatilho de loja (EXPLAIN ANALYZE)", async () => {
+    await withTx(async (c) => {
+      const p = await palco(c);
+      await c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.ca.categorias_produto, p.ca.grupos_produto]);
+      const r = await comoDono(c, () => c.query(`UPDATE public.categorias_produto SET tenant_id = $2 WHERE id = $1`, [p.ca.categorias_produto, p.B]));
+      expect(r.ok ? "PASSOU" : r.msg).toMatch(/^loja_diferente: grupo_id/);
+      const plano = async (sql: string, params: unknown[]) => (await c.query(`EXPLAIN (ANALYZE) ${sql}`, params)).rows.map((x) => String(x["QUERY PLAN"]));
+      const semFk = await plano(`UPDATE public.categorias_produto SET nome = nome || 'x' WHERE id = $1`, [p.ca.categorias_produto]);
+      expect(semFk.some((l) => /^Trigger audit_categorias_produto/.test(l)), "o EXPLAIN mostra os gatilhos que dispararam (prova de que a leitura funciona)").toBe(true);
+      expect(semFk.filter((l) => /trg_aab_loja_fk_upd/.test(l)), "sem grupo_id mudado o gatilho de loja nao dispara").toEqual([]);
+      const comFk = await plano(`UPDATE public.categorias_produto SET grupo_id = NULL WHERE id = $1`, [p.ca.categorias_produto]);
+      expect(comFk.filter((l) => /^Trigger trg_aab_loja_fk_upd/.test(l)).length, "mudando o grupo o gatilho dispara").toBe(1);
+    });
+  });
+});
+
 describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida → _down → _down_drop → ida", () => {
-  it("mudar o tenant_id da linha (como dono do banco) com FKs antigas (das 39) recusa; nos 4 tipos de linha", async () => {
+  it("mudar o tenant_id da linha (como dono do banco) com FKs antigas (das 40) recusa; nos 4 tipos de linha", async () => {
     await withTx(async (c) => {
       const p = await palco(c);
       // card com FKs da loja A passado para a loja B: as FKs antigas (linha, coleção) ficam em A → recusa
@@ -445,7 +496,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
     });
   });
 
-  it("EXECUTE de fn_seg_loja_fk fechado para PUBLIC, anon e authenticated; DEFINER com search_path = public; 10 gatilhos (2 por tabela)", async () => {
+  it("EXECUTE de fn_seg_loja_fk fechado para PUBLIC, anon e authenticated; DEFINER com search_path = public; 12 gatilhos (2 por tabela, 6 tabelas)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const f = await um<{ definer: boolean; cfg: string | null; pub: boolean; anon: boolean; auth: boolean }>(c,
@@ -458,7 +509,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
         `SELECT c.relname, t.tgname, t.tgenabled, t.tgtype, t.tgfoid::regproc::text AS fn
            FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
           WHERE t.tgname IN ('trg_aab_loja_fk_ins', 'trg_aab_loja_fk_upd') AND NOT t.tgisinternal ORDER BY 1, 2`)).rows;
-      expect(g.length).toBe(10);
+      expect(g.length).toBe(12);
       for (const r of g) {
         expect(r.tgenabled).toBe("O");
         expect(r.fn).toBe("fn_seg_loja_fk");
@@ -466,11 +517,11 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
         expect(r.tgtype & 2, "BEFORE").toBe(2);
         expect(r.tgname === "trg_aab_loja_fk_ins" ? r.tgtype & 4 : r.tgtype & 16, "evento").toBeGreaterThan(0);
       }
-      expect(g.map((r) => r.relname).sort()).toEqual(CINCO.flatMap((t) => [t, t]).sort());
+      expect(g.map((r) => r.relname).sort()).toEqual(COBERTAS.flatMap((t) => [t, t]).sort());
     });
   });
 
-  it("pós-condição: 0 linhas cruzadas nas 39 colunas (a contagem usa IS DISTINCT FROM, alvo com loja nula conta como cruzado)", async () => {
+  it("pós-condição: 0 linhas cruzadas nas 40 colunas (a contagem usa IS DISTINCT FROM, alvo com loja nula conta como cruzado)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       let cruzadas = 0;
@@ -482,7 +533,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
         }
       }
       expect(colunas).toBe(TOTAL_PARES);
-      expect(TOTAL_PARES).toBe(39);
+      expect(TOTAL_PARES).toBe(40);
       expect(cruzadas, "linhas que apontam para cadastro de outra loja (ou de loja nula)").toBe(0);
     });
   });
@@ -497,7 +548,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
       await aplicarArquivo(c, DOWN); // FREIO: a função vira passa-direto, os gatilhos ficam
       expect(txt(await furo()), "com o _down a trava solta (o furo volta: e o que a volta quer)").toBe("PASSOU");
       await c.query(`UPDATE public.modelos SET linha_id = $2 WHERE id = $1`, [p.cardA, p.ca.linhas]); // desfaz o furo: a ida reaplicada confere 0 linhas cruzadas
-      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("10");
+      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("12");
       // o _down_drop recusa sem a confirmação
       await c.query("SAVEPOINT segb801_drop");
       await expect(aplicarArquivo(c, DROP)).rejects.toThrow(/confirm/i);
@@ -509,7 +560,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
       expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE proname = 'fn_seg_loja_fk'`)).n).toBe("0");
       await aplicarArquivo(c, MIG); // ida de novo, do zero
       recusou(await furo(), "linha_id");
-      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("10");
+      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("12");
     });
   });
 });

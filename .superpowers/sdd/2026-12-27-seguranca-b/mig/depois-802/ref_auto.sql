@@ -25,7 +25,7 @@ BEGIN
 
   SELECT c.nome, gp.nome, c.grupo_id INTO v_cat, v_grupo, v_grupo_id
     FROM public.categorias_produto c
-    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id
+    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id AND gp.tenant_id = NEW.tenant_id  -- [seg-b] so o grupo da propria loja
     WHERE c.id = NEW.categoria_principal_id AND c.tenant_id = NEW.tenant_id;  -- [seg-b] so cadastro da propria loja
   SELECT s.nome INTO v_sub FROM public.subcategorias1_produto s WHERE s.id = NEW.subcategoria1_id AND s.tenant_id = NEW.tenant_id;  -- [seg-b] so cadastro da propria loja
 

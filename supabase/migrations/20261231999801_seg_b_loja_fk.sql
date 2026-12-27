@@ -2,23 +2,27 @@
 -- O FURO (conferido na copia local em 27/dez, dentro de ROLLBACK): usuario COMUM da Delight fez UPDATE modelos.linha_id = linha da Ave Rara (que ele nem le)
 --   e o gatilho DEFINER do markup copiou o markup 4.84 da linha alheia para o card dele. A FK so confere que o id EXISTE, nao de quem e. Vale para todo
 --   cadastro que o card, o produto e as variantes apontam (45 colunas em 5 tabelas), tambem pelos 2 nucleos de salvar produto (R-1).
+--   RODADA 1 DA TAREFA 3 (I-1 da revisao): entra tambem a 6a tabela, categorias_produto (1 par: grupo_id -> grupos_produto), que e a ORIGEM do grupo de outra loja que a
+--   REF do card lia (a categoria da propria loja apontando para grupo alheio; a RLS de UPDATE da categoria so confere a loja da propria linha). Sao 6 tabelas, 12 gatilhos, 40 pares.
 -- O QUE FAZ:
 --   (a) funcao de gatilho fn_seg_loja_fk() (DEFINER, search_path = public, EXECUTE fechado para PUBLIC, anon e authenticated): para cada par 'coluna:alvo'
 --       em TG_ARGV com valor novo (INSERT, ou coluna mudou, ou a loja da linha mudou) exige o alvo na MESMA loja; senao RAISE 'loja_diferente: <coluna>' (P0001).
 --       Id inexistente e de outra loja dao o mesmo erro; loja da linha nula recusa; vale para todo chamador (com ou sem JWT, DEFINER inclusive).
---   (b) em cada uma das 5 tabelas, 2 gatilhos: trg_aab_loja_fk_ins (BEFORE INSERT) e trg_aab_loja_fk_upd (BEFORE UPDATE ... WHEN ligado so a essas colunas e ao
+--   (b) em cada uma das 6 tabelas (as 5 acima + categorias_produto), 2 gatilhos: trg_aab_loja_fk_ins (BEFORE INSERT) e trg_aab_loja_fk_upd (BEFORE UPDATE ... WHEN ligado so a essas colunas e ao
 --       tenant_id: UPDATE que nao toca em FK nao chama a funcao). Pares e WHEN sao GERADOS de pg_constraint aqui dentro (toda FK de coluna unica cujo alvo tem
 --       tenant_id), ordenados por coluna, MENOS as 6 colunas que ja tem gatilho proprio de loja (modelo_id, categoria_tecido_id, material_aviamento_id dos 2 produtos;
---       lista fixa por tabela+coluna): o nome 'aab_loja' dispararia antes de 'pa_'/'pi_' e trocaria o texto dessas 3 recusas antigas (I-3). Ficam 39 pares.
+--       lista fixa por tabela+coluna): o nome 'aab_loja' dispararia antes de 'pa_'/'pi_' e trocaria o texto dessas 3 recusas antigas (I-3). Ficam 39 pares nas 5 tabelas + 1 em categorias_produto = 40.
 --   (c) guardas segb801_*: nome de gatilho ja usado por outra funcao; gatilho proprio ausente (producao e desconhecida); FK que nao aponta para id.
---       Pos-condicao: 10 gatilhos, cobertura = pg_constraint menos as 6 proprias, ACL fechada, e 0 linhas cruzadas nas 39 colunas (a contagem usa
+--       Pos-condicao: 12 gatilhos, cobertura = pg_constraint menos as 6 proprias, ACL fechada, e 0 linhas cruzadas nas 40 colunas (a contagem usa
 --       IS DISTINCT FROM, nunca <>: alvo com loja nula conta como cruzado, porque o gatilho o recusaria e o Salvar do produto, que regrava todas as variantes, travaria).
 -- ORDEM: set_tenant_id_trg < trg_aaa_seg_pagina < trg_aab_loja_fk_* < gatilhos que leem cadastro (markup, ref). Nenhum gatilho BEFORE posterior grava FK (conferido).
 -- CASCATA/RESET: reset e exclusao de loja rodam com session_replication_role = replica (gatilho nao dispara), como os outros.
--- TRAVAS / JANELA: CREATE TRIGGER pega SHARE ROW EXCLUSIVE nas 5 tabelas por milissegundos (lock_timeout 3s). Reaplicar nao muda nada (gatilho em dia e pulado).
+-- TRAVAS / JANELA: CREATE TRIGGER pega SHARE ROW EXCLUSIVE nas 6 tabelas por milissegundos (lock_timeout 3s). Reaplicar nao muda nada (gatilho em dia e pulado).
 --   Banco ANTES do site (nao muda o que o site grava com cadastro da propria loja).
+--   REAPLICAR depois da ida da 1a versao (so 5 tabelas): cria so o que falta (os 2 gatilhos de categorias_produto); os das outras 5 estao em dia e sao pulados.
+--   PASSO 0 DE PRODUCAO: contar linhas ja cruzadas em categorias_produto.grupo_id (SELECT count(*) FROM categorias_produto c JOIN grupos_produto g ON g.id = c.grupo_id WHERE g.tenant_id IS DISTINCT FROM c.tenant_id); a pos-condicao RECUSA se houver.
 -- VOLTA: supabase/rollback/20261231999801_seg_b_loja_fk_down.sql (FREIO: a funcao vira passa-direto, gatilhos ficam) e _down_drop.sql (apaga gatilhos e funcao).
--- Como alguem fura esta trava? FK nova numa das 5 tabelas: o anti-drift (seg-b-loja-fk-drift) acusa; tabela filha fora das 5: fica na lista congelada de pendentes;
+-- Como alguem fura esta trava? FK nova numa das 6 tabelas: o anti-drift (seg-b-loja-fk-drift) acusa; tabela filha fora das 6: fica na lista congelada de pendentes;
 --   linha antiga: a trava nao revalida, o Passo 0 conta (copia = 0); as 3 colunas de gatilho proprio: o teste exige o gatilho vivo cobrindo a coluna.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
@@ -31,7 +35,7 @@ DECLARE
   v_g text;
   v_prop record;
 BEGIN
-  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes'] LOOP
+  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes','categorias_produto'] LOOP
     FOREACH v_g IN ARRAY ARRAY['trg_aab_loja_fk_ins', 'trg_aab_loja_fk_upd'] LOOP
       IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.' || v_tab) AND t.tgname = v_g AND NOT t.tgisinternal)
          AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.' || v_tab) AND t.tgname = v_g AND NOT t.tgisinternal
@@ -117,7 +121,7 @@ DECLARE
   v_exec text;
   v_oid oid;
 BEGIN
-  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes'] LOOP
+  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes','categorias_produto'] LOOP
     SELECT array_agg(a.attname::text || ':' || d.relname::text ORDER BY a.attname),
            count(*) FILTER (WHERE r.attname <> 'id')
       INTO v_pares, v_nid
@@ -180,7 +184,7 @@ BEGIN
      OR has_function_privilege('authenticated', to_regprocedure('public.fn_seg_loja_fk()'), 'EXECUTE') THEN
     RAISE EXCEPTION 'segb801_pos: fn_seg_loja_fk ficou com EXECUTE aberto (inv. 9)' USING ERRCODE = 'P0001';
   END IF;
-  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes'] LOOP
+  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes','categorias_produto'] LOOP
     SELECT array_agg(a.attname::text || ':' || d.relname::text ORDER BY a.attname),
            count(*) FILTER (WHERE r.attname <> 'id')
       INTO v_pares, v_nid
@@ -227,8 +231,8 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  IF v_tot <> 39 THEN
-    RAISE EXCEPTION 'segb801_pos: esperava 39 pares e gerou %', v_tot USING ERRCODE = 'P0001';
+  IF v_tot <> 40 THEN
+    RAISE EXCEPTION 'segb801_pos: esperava 40 pares e gerou %', v_tot USING ERRCODE = 'P0001';
   END IF;
   IF v_cruz <> '' THEN
     RAISE EXCEPTION 'segb801_linhas_cruzadas: % (linhas que apontam para cadastro de outra loja ou de loja nula; corrija antes)', v_cruz USING ERRCODE = 'P0001';

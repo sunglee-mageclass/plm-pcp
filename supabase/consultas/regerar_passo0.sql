@@ -16,7 +16,7 @@ select p.oid::regprocedure as funcao, md5(pg_get_functiondef(p.oid)) as md5,
          when '6d68b20b0e5086a9a9dc0c87a8b42c69' then 'ok' when '858abf9fddb6e3ffb7bcc2b0d2c419d1' then 'ok' when 'fd7ac0cf1b778711ac2098d41e16ead6' then 'ok'
          when '61e814868e4b8f014f227db28ee51495' then 'ok' when '82ecd0ea8f67bf9590a98cbd5851ee38' then 'ok'
          when 'f2e513e6f1b6754c968d98b2ee0ea7c1' then 'ok' when '5980345a105818b26329c8a4e594fee2' then 'ok'
-         when '469559e3456b4d5846d1b884d4f8a59c' then 'ok' -- fn_modelo_ref_auto da 999802 (seg-b: so cadastro da propria loja); a ida DESTA migration, porem, so aceita o texto de antes (6d68...): volte a 999802 antes
+         when '665defd8df5243442ea1ec8e37dec0c7' then 'ok' -- fn_modelo_ref_auto da 999802 (seg-b: so cadastro da propria loja); a ida DESTA migration, porem, so aceita o texto de antes (6d68...): volte a 999802 antes
          else 'DIVERGE - PARAR' end as confere
   from pg_proc p
  where p.pronamespace = 'public'::regnamespace

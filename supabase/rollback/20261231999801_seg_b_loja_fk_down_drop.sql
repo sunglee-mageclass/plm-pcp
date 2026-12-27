@@ -1,7 +1,7 @@
--- DROP opcional da Tarefa 2 da parte (b) (20261231999801): apaga os 10 gatilhos de loja e a funcao fn_seg_loja_fk. Rode SO depois do _down e dos _down_drop das tarefas seguintes.
+-- DROP opcional da Tarefa 2 da parte (b) (20261231999801): apaga os 12 gatilhos de loja e a funcao fn_seg_loja_fk. Rode SO depois do _down e dos _down_drop das tarefas seguintes.
 -- Exige confirmacao na mesma sessao:
 --   psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_seg_b='sim'" -f supabase/rollback/20261231999801_seg_b_loja_fk_down_drop.sql
--- Recusa enquanto outra funcao de public citar a funcao. DROP TRIGGER pega trava curta das 5 tabelas (lock_timeout 1500ms).
+-- Recusa enquanto outra funcao de public citar a funcao. DROP TRIGGER pega trava curta das 6 tabelas (lock_timeout 1500ms).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -31,7 +31,7 @@ DO $drop$
 DECLARE
   v_tab text;
 BEGIN
-  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes'] LOOP
+  FOREACH v_tab IN ARRAY ARRAY['modelos','produtos_acabados','produtos_importados','produto_acabado_variantes','produto_importado_variantes','categorias_produto'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'trg_aab_loja_fk_ins', v_tab);
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'trg_aab_loja_fk_upd', v_tab);
   END LOOP;

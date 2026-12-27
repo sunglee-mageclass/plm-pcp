@@ -6,7 +6,8 @@
 //
 // ALVO 802 (Tarefa 3 - as 3 funcoes que leem cadastro por id passam a filtrar a LOJA; migration 20261231999802):
 //   fn_modelo_markup_congela()  : as 2 leituras `FROM public.linhas l WHERE l.id = NEW.linha_id` ganham `AND l.tenant_id = NEW.tenant_id`.
-//   fn_modelo_ref_auto()        : a leitura de categorias_produto e a de subcategorias1_produto ganham `AND <alias>.tenant_id = NEW.tenant_id`.
+//   fn_modelo_ref_auto()        : a leitura de categorias_produto, a de subcategorias1_produto e o JOIN do grupo (RODADA 1, I-1 da revisao do Opus: a categoria da propria loja podia apontar
+//                                 para grupo de outra loja e o nome do grupo alheio entrava na sigla de reserva) ganham `AND <alias>.tenant_id = NEW.tenant_id`.
 //   _ref_montar_sigla(...)      : as 4 leituras de `nome` (grupo, categoria, sub1, sub2) ganham `AND tenant_id = _tenant`.
 // Nenhuma funcao nova, nenhum gatilho, nenhuma tabela: so CREATE OR REPLACE (sem trava de tabela). Assinatura, SECURITY, search_path, volatilidade e ACL preservados (a pos-condicao compara antes e depois).
 import { createRequire } from "node:module";
@@ -46,6 +47,10 @@ const T802 = {
     [
       "SELECT s.nome INTO v_sub FROM public.subcategorias1_produto s WHERE s.id = NEW.subcategoria1_id;",
       "SELECT s.nome INTO v_sub FROM public.subcategorias1_produto s WHERE s.id = NEW.subcategoria1_id AND s.tenant_id = NEW.tenant_id;  -- [seg-b] so cadastro da propria loja",
+    ],
+    [
+      "    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id\n",
+      "    LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id AND gp.tenant_id = NEW.tenant_id  -- [seg-b] so o grupo da propria loja\n",
     ],
   ],
   montar_sigla: [
@@ -158,11 +163,14 @@ ${A.redef.map((f) => `      ('${f.fn}')`).join(",\n")}) AS x(sig)
 --   card da primeira. A 999801 (gatilho de loja) ja recusa essa gravacao; esta migration fecha a LEITURA por dentro (2a camada: quem chegar aqui por outro caminho nao le cadastro alheio).
 -- O QUE FAZ (3 funcoes REDEFINIDAS, texto vivo + trocas exatas, 1x cada; assinatura, DEFINER/INVOKER, search_path, volatilidade e ACL iguais, a pos-condicao compara antes e depois):
 --   markup do card: as 2 leituras da linha ganham "AND l.tenant_id = NEW.tenant_id" (linha de outra loja ou inexistente = markup nulo, sem erro: quem recusa e a 999801).
---   REF do card:    a leitura da categoria e a da subcategoria 1 ganham "AND <alias>.tenant_id = NEW.tenant_id".
+--   REF do card:    a leitura da categoria, a da subcategoria 1 e o JOIN do grupo ganham "AND <alias>.tenant_id = NEW.tenant_id" (o JOIN do grupo e da RODADA 1, I-1 da revisao).
 --   sigla da REF:   as 4 leituras de nome (grupo, categoria, sub1, sub2) ganham "AND tenant_id = _tenant" (os 5 chamadores passam a loja da propria linha).
 --   Linha normal (cadastro da propria loja) gera o MESMO markup e a MESMA REF de antes.
--- NAO MUDA (fica como pendencia, fora das 3 funcoes): a leitura do grupo por JOIN dentro da leitura da categoria (so vaza se a PROPRIA categoria da loja apontar para grupo de outra loja);
---   as funcoes de REF dos produtos acabado e importado (reserva sem montagem configurada) e o espelho de categoria do card.
+-- RODADA 1 (I-1 da revisao do Opus): o JOIN do grupo dentro da leitura da categoria tambem filtra a loja. A categoria da PROPRIA loja podia apontar para grupo de outra loja e o nome do grupo
+--   alheio entrava na sigla do caminho de reserva (loja sem montagem da REF). A ORIGEM tambem foi fechada: a 999801 passou a recusar grupo_id de outra loja em categorias_produto (duas camadas);
+--   o calculo do botao Regerar (texto fixado por 20261201110000) NAO muda: a origem fechada o cobre.
+-- NAO MUDA (fica como pendencia, fora das 3 funcoes): as funcoes de REF dos produtos acabado e importado (reserva sem montagem configurada; a 999801 confere o grupo, a categoria e a sub1 deles antes
+--   de gravar) e o espelho de categoria do card.
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao no ANTES ou no DEPOIS (idempotente).
 -- LIFO / PINOS: o texto de ANTES de fn_modelo_ref_auto e fixado por guardas de migrations antigas e por 3 testes; o de fn_modelo_markup_congela, pela guarda 'dep' de uma migration antiga.
 --   Com esta viva, esses inversos e idas antigos RECUSAM (e o certo: o texto mudou); quem os aplicar volta esta ANTES (tests/integration/seg-b-helpers.ts: desfazSegB802SePreciso).

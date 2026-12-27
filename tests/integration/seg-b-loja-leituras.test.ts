@@ -81,6 +81,13 @@ async function cruzaRef(c: Client, p: Palco): Promise<void> {
     [p.cardA, p.b.cat, p.b.sub1]);
   await c.query("SET LOCAL session_replication_role = origin");
 }
+/** Rodada 1 (I-1 da revisao): a categoria de A passa a apontar para o GRUPO de B (so o dono do banco com os gatilhos desligados monta isso: a 999801 recusa o caminho normal). */
+async function cruzaGrupo(c: Client, p: Palco): Promise<void> {
+  await c.query("SET LOCAL session_replication_role = replica");
+  await c.query(`UPDATE public.categorias_produto SET grupo_id = $2 WHERE id = $1`, [p.a.cat, p.b.grupo]);
+  await c.query(`UPDATE public.modelos SET ordem_criacao_enviada = true, ref_auto = NULL, ref = NULL WHERE id = $1`, [p.cardA]);
+  await c.query("SET LOCAL session_replication_role = origin");
+}
 const cfg = (c: Client, v: unknown) => c.query(`UPDATE public.tenant_config SET ref_config = $2::jsonb WHERE tenant_id = $1`, [A, v === null ? null : JSON.stringify(v)]);
 /** Dispara o gatilho de REF no card (nenhuma coluna de FK muda: o gatilho de loja não entra) e devolve a REF. */
 async function refDe(c: Client, id: string): Promise<string | null> {
@@ -153,6 +160,36 @@ describe.skipIf(!RODA_SEGB)("Tarefa 3 (999802): markup e REF leem cadastro só d
       const ref = await refDe(c, p.cardA);
       expect(ref ?? "").not.toMatch(/[ZQXzqx]/); // antes da 999802: "ZQZZQ..." (nome de B)
       expect(semNumero(ref)).toBe("");
+    }));
+
+  it("REF (Rodada 1, I-1): categoria da PROPRIA loja apontando para o GRUPO de B nao leva letras do nome do grupo de B (reserva e montagem); com o texto antigo leva", () =>
+    withTx(async (c) => {
+      await estadoAntes(c);
+      const p = await palco(c);
+      await cruzaGrupo(c, p);
+      await cfg(c, null);
+      expect(await refDe(c, p.cardA), "reserva, texto de ANTES da 999802 (o JOIN do grupo nao filtra a loja)").toMatch(/[ZQX]/);
+      await ida(c);
+      await cfg(c, null);
+      const reserva = await refDe(c, p.cardA);
+      expect(reserva ?? "", "reserva, com a 999802: sem letra do grupo de B").not.toMatch(/[ZQXzqx]/);
+      expect(semNumero(reserva), "sem o grupo de B a sigla fica so com categoria e sub1 de A").toBe("AAL");
+      await cfg(c, CFG_PARTES);
+      const montada = await refDe(c, p.cardA);
+      expect(montada, "montagem configurada: a familia e o que sobra").toMatch(/^I/);
+      expect(montada ?? "").not.toMatch(/[ZQXzqx]/);
+    }));
+
+  it("REF (Rodada 1): categoria de A SEM grupo de outra loja gera a MESMA REF de antes (controle: o filtro novo nao esconde o grupo da propria loja)", () =>
+    withTx(async (c) => {
+      await estadoAntes(c);
+      const p = await palco(c);
+      await c.query(`UPDATE public.modelos SET ordem_criacao_enviada = true, ref_auto = NULL, ref = NULL WHERE id = $1`, [p.cardA]);
+      await cfg(c, null);
+      const antes = semNumero(await refDe(c, p.cardA));
+      expect(antes).toBe("ALAAL");
+      await ida(c);
+      expect(semNumero(await refDe(c, p.cardA))).toBe("ALAAL");
     }));
 
   it("REF: card normal de A gera a MESMA REF de antes (com e sem montagem configurada), comparada na mesma transação", () =>

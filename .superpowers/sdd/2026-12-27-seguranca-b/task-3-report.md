@@ -33,3 +33,51 @@ Falhas **SEM ligacao com as 3 funcoes** (mensagens de outra frente; nao medi bas
 2. Pendencia fora de escopo (acima): `fn_produto_*_ref` (caminho de reserva) e o JOIN do grupo em `fn_modelo_ref_auto`.
 3. Tarefa 13 deve anotar: os `_down` antigos que fixam o texto de ANTES dessas 3 funcoes (20261027130000/140000, 20261201110000, guarda da 999700, `dep` da 20261019300000) passam a RECUSAR com a 999802 viva; quem os aplicar volta a 802 antes (`desfazSegB802SePreciso`).
 4. Reaplicar a 802 na producao: so o texto de ANTES ou o DEPOIS e aceito (guarda `segb802_fn`); o Passo 0 de producao deve conferir os 3 md5 de ANTES (a producao e desconhecida).
+
+---
+
+# Rodada 1 (correcao do achado I-1 da revisao do Opus) - executor Sonnet 5.5, 27/dez
+
+**Status: DONE** (RED -> GREEN nos 3 arquivos novos; nenhuma falha nova; as que sobram sao de outras frentes, listadas abaixo).
+
+## O que mudou
+- **(a) `fn_modelo_ref_auto`: JOIN do grupo filtra a loja.** Terceira troca no gerador (`.superpowers/sdd/2026-12-27-seguranca-b/mig/gerar-segb.mjs`, alvo 802): `LEFT JOIN public.grupos_produto gp ON gp.id = c.grupo_id AND gp.tenant_id = NEW.tenant_id` (ancora 1x). Ida e `_down` REGERADOS pelo gerador (nada a mao); `md5-802.txt`, `depois-802/ref_auto.sql` atualizados.
+  - md5 de `fn_modelo_ref_auto()`: DEPOIS `469559e3...` -> **`665defd8df5243442ea1ec8e37dec0c7`** (ANTES `6d68b20b...` igual). `fn_modelo_markup_congela` (`c76e5c54...`) e `_ref_montar_sigla` (`60ef45d2...`) NAO mudaram.
+  - Pinos que aceitam o DEPOIS: `SEGB802_MD5.refAuto.depois` em `tests/integration/seg-b-helpers.ts` (valor trocado, nada renomeado/removido; os demais pinos leem a constante) e `supabase/consultas/regerar_passo0.sql:19`.
+  - Cabecalho da migration (no gerador): a pendencia "JOIN do grupo" saiu de "NAO MUDA" e virou a secao RODADA 1.
+  - Na copia: rodei o `_down` ANTERIOR (guardado em scratchpad `802-down-velho.sql`, o do disco), regerei, apliquei a ida nova por `psql -f` (vivo = `665defd8`; reaplicar e idempotente).
+- **(b2) Origem fechada: EDITEI a 999801** (nada foi para producao; ida/volta seguem idempotentes). `categorias_produto` entrou como 6a tabela do gatilho generico (1 par `grupo_id:grupos_produto`; o texto de `fn_seg_loja_fk` NAO mudou: md5 `237c956e...` igual, entao `_down` e `_down_drop` mantem as guardas). Mudancas: 3 arrays de tabelas da ida (guarda, criacao, pos), `v_tot` 39 -> 40, cabecalho; `_down_drop` (array de tabelas, 12 gatilhos) e comentario do `_down`. Recusa: `P0001 loja_diferente: grupo_id` para todo chamador (JWT ou dono do banco). Na copia: reaplicada por `psql -f` (12 gatilhos; 2da aplicacao = no-op).
+  - `tests/integration/seg-b-loja-fk-pendentes.ts`: tirei `categorias_produto.grupo_id>grupos_produto` (230 entradas) e atualizei o cabecalho.
+  - `_regerar_ref_calcular` NAO mudou (md5 `382e5595...` conferido vivo depois de tudo). O botao Regerar fica coberto porque a origem esta fechada.
+- **Testes:** `seg-b-loja-leituras.test.ts` +2 (grupo de B na categoria de A nao leva letras: reserva e montagem, com a "prova de que enxerga o furo" no texto de ANTES; controle: REF normal igual `ALAAL`); `seg-b-loja-fk.test.ts` +3 (UPDATE de categoria propria com grupo de B recusa/inexistente = mesmo texto/proprio passa/nulo passa; INSERT idem e dono do banco tambem recusa; `tenant_id` com grupo antigo recusa; EXPLAIN ANALYZE: sem `grupo_id` mudado o gatilho nao dispara) e contagens 39->40, 10->12 gatilhos, `CINCO`->`COBERTAS` (6); `prepara` dos 2 arquivos agora detecta o gatilho de `categorias_produto` (se so a ida antiga estava viva, a ida editada cria o que falta); `seg-b-loja-fk-drift.test.ts` cobertura das 6 tabelas, 40 pares, 46 FKs (40+6).
+
+## RED -> GREEN (comando: `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/<arquivo>.test.ts`, um por vez)
+- **RED** (antes de mexer em migration; copia com 999801 de 5 tabelas e 802 antiga viva):
+  - `seg-b-loja-leituras`: 1 failed | 12 passed - `AssertionError: reserva, com a 999802: sem letra do grupo de B: expected 'ZQAAL10001156' not to match /[ZQXzqx]/` (o "ZQ" e o nome do grupo da loja B).
+  - `seg-b-loja-fk`: 5 failed | 19 passed - UPDATE/INSERT de categoria com grupo de B: `expected 'PASSOU (a trava nao recusou)' to be 'P0001 loja_diferente: grupo_id'`; `expected 10 to be 12` gatilhos (2 testes).
+  - `seg-b-loja-fk-drift`: 1 failed | 2 passed - `categorias_produto: falta o gatilho trg_aab_loja_fk_ins`.
+- **GREEN** (copia com a 999801 de 6 tabelas e a 802 `665defd8` vivas): `seg-b-loja-leituras` **13/13**, `seg-b-loja-fk` **24/24**, `seg-b-loja-fk-drift` **3/3**.
+- Mais, um por vez: `card-nasce-desenvolvimento` 8/8, `e2-grade-produto-card` 34/34, `produto-acabado` 29/29, `relatorio-motor` 19/19, `markup-matriz` 5/5 (esses 2 gravam `categorias_produto` com grupo), `regerar-ref-card` 19/21 (as MESMAS 2 de antes, `current transaction is aborted`).
+- `npm run build` ok; `npx tsc --noEmit | grep TS2304` vazio.
+
+## Falhas que sobram (sem ligacao com esta rodada; nao medi baseline de cada, as mensagens citam outra frente/coluna de `modelos`)
+- `leves-l3` 30/31 (herdada: md5 de `fn_kanban_processar_fila`); `sku-automatico` (herdada: dado da copia, `codigo_sku_duplicado`).
+- `categoria-card-produto` 2 (`loja_diferente: categoria_principal_id` do gatilho de `modelos` da 999801/Tarefa 2 em fixture que cruza lojas, e pino md5 de `salvar_produto_*`); `armario-variantes-filtros` 3 (`loja_diferente: ano_id`, idem: fixture cria card com `ano_id` de outra loja); `armario-export` 8 (`tonalidade_obrigatoria`, outra frente). **O coordenador/Tarefa 13 deve decidir o destino das fixtures cruzadas de `armario-variantes-filtros` e `categoria-card-produto`** (a 999801 da Tarefa 2 as recusa; nao e desta rodada).
+
+## Para o Passo 0 do kit (a Tarefa 14 recolhe)
+```sql
+-- categorias com grupo de OUTRA loja (ou de loja nula): a pos-condicao da 999801 RECUSA se houver (copia local = 0 de 58 categorias com grupo)
+SELECT t.nome AS loja, count(*) AS categorias_com_grupo_de_outra_loja
+  FROM public.categorias_produto c
+  JOIN public.grupos_produto g ON g.id = c.grupo_id
+  LEFT JOIN public.tenants t ON t.id = c.tenant_id
+ WHERE g.tenant_id IS DISTINCT FROM c.tenant_id
+ GROUP BY t.nome;
+```
+Producao e desconhecida: se vier linha, a 999801 PARA com `segb801_linhas_cruzadas: categorias_produto.grupo_id=N` (corrigir o dado antes; B tambem nao consegue excluir o proprio grupo enquanto houver essa linha).
+
+## Notas / nao feito
+- **M-1** (funcoes de REF dos produtos): segue pendencia, como o revisor disse.
+- **M-2** (pinos alargados em `regerar-ref-card.test.ts:370,378` e `card-nasce-desenvolvimento.test.ts:81,119`) e **M-3** (pino de `leves-l3` que nunca roda por causa da falha herdada): NAO feitos, registrados.
+- **Tarefa 13 (docs):** `docs/regras/` e o Manual ainda dizem "5 tabelas / 39 pares / 10 gatilhos"; agora sao **6 tabelas / 40 pares / 12 gatilhos** (`categorias_produto.grupo_id` entrou), e a lista de pendentes encolheu para 230. A guarda de `fn_modelo_ref_auto` tem 3 pontos de md5 DEPOIS a citar: `665defd8` (era `469559e3`).
+- Reaplicacao em producao da 999802 ainda so aceita ANTES ou o DEPOIS NOVO (`665defd8`); nunca chegou a producao o `469559e3`.
