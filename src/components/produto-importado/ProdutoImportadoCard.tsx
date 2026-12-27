@@ -202,21 +202,24 @@ export function ProdutoImportadoCard({
   const textoLacre = lacrado ? textoGradeLacrada({ porNome: lacre?.porNome ?? null }) : null;
   // E2 (grade em mão dupla): quem manda na grade. Com OC (encomendada) manda a OC; recebido existe a grade real — nos 2 casos a grade planejada deste produto fica SÓ LEITURA (quantidade total, proporção, cores, peso e
   // quantidade por cor: tudo o que o servidor confere ao Salvar; o rateio por peso também não roda). Nome, preço, foto e distribuição por loja seguem livres. O custo fechado só decide o aviso "OC diferente".
-  const custoFechadoQ = useCustoFechadoModelo(draft.modelo_id, !!draft.oc);
+  // `custoFechado` só passa adiante (nunca muda o estado): por isso `gradeOc`/`ocDifere` saem ANTES da leitura, e ela só roda com o card ABERTO e a OC diferente do produto (nos outros casos a resposta nunca é lida — sem N consultas na lista).
+  const gradeOc = gradeTravadaPelaOc(donoDoProduto(draft.oc));
+  const ocDifere = gradeOc && ocDifereDoProduto(draft.oc, draft);
+  const custoFechadoQ = useCustoFechadoModelo(draft.modelo_id, open && ocDifere);
   const dono = donoDoProduto(draft.oc, custoFechadoQ.data === true);
-  const gradeOc = gradeTravadaPelaOc(dono);
   const textoGradeOc = textoGradeTravada(dono);
   const motivoGrade = textoLacre ?? textoGradeOc ?? undefined; // precedência: Lacrado > grade real > OC
   const onChange = (proposto: Partial<ProdutoImportadoDraft>) => {
     let patch = proposto;
+    let avisou = false; // o texto de `motivoGrade` (Lacrado > grade real > OC) sai uma vez só por mudança
     if (gradeOc) {
       const g = manterGradeDoProduto({ ...draft, ...patch }, draft);
-      if (g.mudou) { toast.warning(textoGradeOc ?? ""); patch = { ...patch, grade_proporcao: g.draft.grade_proporcao, qtd_total: g.draft.qtd_total, variantes: g.draft.variantes }; }
+      if (g.mudou) { toast.warning(motivoGrade ?? ""); avisou = true; patch = { ...patch, grade_proporcao: g.draft.grade_proporcao, qtd_total: g.draft.qtd_total, variantes: g.draft.variantes }; }
     }
     if (lacrado) {
       const g = desfazerGradeCompradaLacrada({ ...draft, ...patch }, draft);
       if (g.mudou) {
-        toast.warning(textoLacre ?? "");
+        if (!avisou) toast.warning(textoLacre ?? "");
         onChangeProduto({ ...patch, grade_proporcao: g.draft.grade_proporcao, qtd_total: g.draft.qtd_total, variantes: g.draft.variantes });
         return;
       }
@@ -307,7 +310,6 @@ export function ProdutoImportadoCard({
     const r = planejadaXRealPorCor(draft.oc?.grade_detalhe, draft.variantes.map((v) => v.ordem));
     return { ...r, linhas: r.linhas.map((l, i) => ({ ...l, rotulo: varianteLabel({ cor: corNome(draft.variantes[i].cor_id), apelido: apelidoNome(draft.variantes[i].cor_apelido_id) }) })) };
   })();
-  const ocDifere = gradeOc && ocDifereDoProduto(draft.oc, draft);
   const taxonomia = [grupoNome, categoriaNome].filter(Boolean).join(" › ");
 
   // Ring de presença colaborativa: cada campo editável do card carrega um `data-colab-path`
@@ -1073,6 +1075,7 @@ export function ProdutoImportadoCard({
                         podeVerValor={podeVerCustosMO}
                         conflitoPendente={conflitoPendente}
                         lacre={draft.modeloLacre}
+                        dirty={dirty}
                         mostrarIdentidadeTravada={false}
                         onFazerPedido={onFazerPedido}
                         onVinculada={(oc) => onChange({ oc })}

@@ -26,6 +26,7 @@ import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
 import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { lacreDaLinha } from "@/lib/lacrado";
 import { aplicarLacreNoMerge, ehRecusaExcluirCardLacrado, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
+import { aplicarOcNoMerge, textoGradeDesfeitaPelaOc } from "@/lib/grade-comprado-produto";
 import { erroValidacao, produtosParaSalvar, baselinePatchDoServidor, elegiveisParaCriarCard, textoAvisoReprovadosPulados } from "@/components/produto-acabado/shared";
 import type { EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
 import type { Opt, CatOpt, SubOpt, CorApelidoOpt } from "@/components/produto-acabado/shared";
@@ -543,6 +544,13 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
         m.conflitos = lac.conflitos;
         toast.warning(textoGradeDesfeitaPeloLacre({ produto: draft.nome, porNome: lac.aviso.porNome }));
       }
+      // E2 (grade em mão dupla), achado I-3: outra pessoa VINCULOU a OC (ou o item foi recebido) enquanto a grade estava em edição aqui — mesmo molde do lacre: a grade volta ao valor salvo e o resto da edição continua; 1 aviso.
+      const ocm = aplicarOcNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fr as ProdutoImportadoDraft);
+      if (ocm.aviso) {
+        m.valor = ocm.valor as typeof m.valor;
+        m.conflitos = ocm.conflitos;
+        toast.warning(textoGradeDesfeitaPelaOc({ produto: draft.nome, dono: ocm.aviso.dono }));
+      }
       // F4a T4 — o espelho do card (etapa do kanban e foto) é só-leitura e muda quando EU movo o card ou anexo a foto (ou outra pessoa/o motor):
       // o rascunho adota o valor novo (selo/foto certos), mas NÃO conta como "atualizado por outra pessoa" (sem o aviso do banner).
       const atualizadosReais = m.atualizados.filter((k) => !CAMPOS_ESPELHO_SO_LEITURA.has(k));
@@ -1058,6 +1066,13 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       m.conflitos = lac.conflitos;
       toast.warning(textoGradeDesfeitaPeloLacre({ produto: d.nome, porNome: lac.aviso.porNome }));
     }
+    // E2, achado I-3: a pessoa que salvou no meio pode ter VINCULADO a OC — mesmo gancho do merge periódico (sem ele a grade digitada ficaria presa, travada e suja).
+    const ocm = aplicarOcNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fresh as ProdutoImportadoDraft);
+    if (ocm.aviso) {
+      m.valor = ocm.valor as typeof m.valor;
+      m.conflitos = ocm.conflitos;
+      toast.warning(textoGradeDesfeitaPelaOc({ produto: d.nome, dono: ocm.aviso.dono }));
+    }
     const fundido: ProdutoImportadoDraft = { ...(m.valor as ProdutoImportadoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [d.id]: fresh };
     setDrafts((ds) => ds.map((x) => (x.id === d.id ? fundido : x)));
@@ -1262,6 +1277,8 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
         toast.success("Produtos importados salvos.");
       }
       qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+      // E2 (grade em mão dupla): a grade do card (Planejamento) é a mesma do produto comprado — depois do Salvar ela é relida (chave de `useGradeComprado`: ["modelo-grades-revenda", modeloId]).
+      qc.invalidateQueries({ queryKey: ["modelo-grades-revenda"] });
     },
     onError: (e: any) => {
       // m1 (final-review) — espelha o guard de `ProdutoAcabadoSheet.tsx`/`usePlanejamentoSave.ts`: um

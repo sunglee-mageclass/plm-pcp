@@ -5,11 +5,13 @@
 //   - `manterGradeDoProduto`   a rede de segurança do funil único `onChange`: com OC ou recebimento a grade NÃO muda por aqui (o servidor recusa `grade_pela_oc` / `grade_real_existe`);
 //   - `planejadaXRealPorCor`   o bloco "Planejada × Real" (estado `real`), do `grade_detalhe` do item da OC: planejada = pedida, real = max(0, recebida − defeito) — a conta do recebimento no banco;
 //   - `ocDifereDoProduto`      com o custo fechado a OC pode mudar sem chegar ao produto (E-d3): a OC está diferente do produto?
+//   - `aplicarOcNoMerge`       a OC (ou o recebimento) chegou por OUTRA pessoa com a grade em edição aqui: a grade do rascunho volta ao valor salvo (molde do `aplicarLacreNoMerge` do lacre).
 // O que entra no "retrato" da grade do servidor (`_grade_comprado_produto_foto`): quantidade total, proporção e, por cor: cor, apelido, PESO e quantidade. Por isso o peso da cor também fica só leitura
 // com OC/recebimento — mudar o peso faria o Salvar do produto ser recusado. A distribuição por loja NÃO entra no retrato e segue editável.
 
 import { donoDaGrade, textoAvisoGradePelaOc, TEXTO_GRADE_REAL_EXISTE, type DonoGrade } from "@/lib/grade-comprado";
 import type { OcProdutoInfo } from "@/lib/oc-produto-vinculo";
+import type { Conflito } from "@/lib/colab/merge";
 
 export const TEXTO_PLANEJADA_X_REAL = "Planejada × Real";
 export const TEXTO_CUSTO_FECHADO_NAO_CARREGOU = "Não foi possível carregar se o custo está fechado. A grade segue só leitura.";
@@ -120,4 +122,50 @@ export function ocDifereDoProduto(
   const ordens = new Set<number>([...produto.variantes.map((v) => n0(v.ordem)), ...Object.keys(g).map((k) => n0(k))]);
   const { linhas } = planejadaXRealPorCor(g, [...ordens]);
   return linhas.some((l) => l.planejada !== n0(produto.variantes.find((v) => n0(v.ordem) === l.ordem)?.qtd));
+}
+
+// ── A OC chegou com a grade em edição (achado I-3 da revisão) ───────────────────────────────────────────────────────────
+
+/** Aviso (1 por produto) quando a OC (ou o recebimento) chega com a tela aberta: a grade que a pessoa tinha mexido sem salvar volta ao valor salvo, o resto continua. (Texto novo da Task 11 — mesmo molde do aviso do lacre.) */
+export function textoGradeDesfeitaPelaOc(a: { produto?: string | null; dono: DonoGrade }): string {
+  const nome = (a.produto ?? "").trim();
+  const n = (a.dono.ocNumero ?? "").trim();
+  const oc = n && !n.includes("?") ? `na OC nº ${n}` : "numa OC";
+  const fato = a.dono.estado === "real" ? "já foi recebido" : `entrou ${oc}`;
+  const sujeito = nome ? `${nome} ${fato}` : `Este produto ${fato}`;
+  return `${sujeito}: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.`;
+}
+
+/** JSON com as chaves em ordem (e sem `undefined`), para comparar a lista de cores sem depender da ordem de montagem. */
+function chave(x: unknown): string {
+  if (x === null || typeof x !== "object") return JSON.stringify(x ?? null);
+  if (Array.isArray(x)) return `[${x.map(chave).join(",")}]`;
+  const o = x as Record<string, unknown>;
+  return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${chave(o[k])}`).join(",")}}`;
+}
+
+/**
+ * Depois do `mergeDraft`, se a OC (ou o recebimento) do produto CHEGOU por outra pessoa desde a base (`base` livre, `fresh` com OC), a grade do rascunho volta ao valor do servidor — só ela (quantidade total, proporção
+ * e, por cor: cor, apelido, peso, quantidade e a lista de cores; a distribuição por loja e o resto da edição continuam) — e somem os conflitos que a grade daria (o rascunho passou a ser o do servidor nela).
+ * Sem isto os campos travam com a edição dentro e todo Salvar é recusado (`grade_pela_oc`). Devolve `aviso` (com o dono da grade) quando desfez algo; senão o mesmo `m`.
+ */
+export function aplicarOcNoMerge<P extends ProdutoComGrade & { oc?: OcDoProduto }>(
+  m: { valor: P; conflitos: Conflito[] },
+  base: P,
+  fresh: P,
+): { valor: P; conflitos: Conflito[]; aviso: { dono: DonoGrade } | null } {
+  const donoFresh = donoDoProduto(fresh.oc);
+  if (!gradeTravadaPelaOc(donoFresh) || gradeTravadaPelaOc(donoDoProduto(base.oc))) return { valor: m.valor, conflitos: m.conflitos, aviso: null };
+  const r = manterGradeDoProduto(m.valor, fresh);
+  if (!r.mudou) return { valor: m.valor, conflitos: m.conflitos, aviso: null };
+  const varDoRascunho = chave(r.draft.variantes.map((v) => ({ ...v })));
+  const varDoServidor = chave(fresh.variantes.map((v) => ({ ...v })));
+  return {
+    valor: r.draft,
+    // `variantes` só deixa de ser conflito se o rascunho ficou IGUAL ao servidor (a distribuição por loja que a pessoa mexeu e o servidor também mexeu segue em disputa — e `meu` passa a ser o valor já revertido)
+    conflitos: m.conflitos
+      .filter((c) => c.path !== "qtd_total" && c.path !== "grade_proporcao" && !(c.path === "variantes" && varDoRascunho === varDoServidor))
+      .map((c) => (c.path === "variantes" ? { ...c, meu: r.draft.variantes } : c)),
+    aviso: { dono: donoFresh },
+  };
 }

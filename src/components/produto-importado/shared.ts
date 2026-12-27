@@ -11,6 +11,7 @@ import type { Conflito } from "@/lib/colab/merge";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
 import type { Lacre } from "@/lib/lacrado";
+import { textoSomaNaoBateLacrado } from "@/lib/lacrado-telas";
 import type { FontesFoto } from "@/lib/foto-principal";
 import { erroCotacaoEtapas } from "@/lib/importado-etapas";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -467,10 +468,10 @@ export function produtoDataParaSalvar(
 
 /** Validação client-side do draft para SALVAR (rascunho) — retorna a MENSAGEM do primeiro problema,
  *  ou `null` se está tudo certo. Regras LENIENTES: nome obrigatório; Σ% de mercadoria = 100 e Σ% de
- *  frete = 100 QUANDO há etapas da base. NÃO exige `qtd_total > 0` — um produto pode ser salvo como
+ *  frete = 100 QUANDO há etapas da base; Σ quantidade das cores = Qtd total (E2, igual ao servidor). NÃO exige `qtd_total > 0` — um produto pode ser salvo como
  *  rascunho (a quantidade se preenche depois; só o "Fazer pedido" exige qtd, ver `validarParaPedido`).
  *  Isso corrige a "falha ao salvar" (um produto recém-criado tem qtd 0 e bloqueava o save de todos). */
-export function validarDraft(draft: ProdutoImportadoDraft): string | null {
+export function validarDraft(draft: ProdutoImportadoDraft, opts?: { ignorarSoma?: boolean }): string | null {
   if (!draft.nome.trim()) return "Informe o nome do produto.";
   const somaMerc = somaPercentualPorBase(draft.etapas, "mercadoria");
   if (draft.etapas.some((e) => e.base === "mercadoria") && somaMerc !== 100) {
@@ -480,7 +481,18 @@ export function validarDraft(draft: ProdutoImportadoDraft): string | null {
   if (draft.etapas.some((e) => e.base === "frete") && somaFrete !== 100) {
     return `Σ% das etapas de frete (${somaFrete}%) precisa fechar 100%.`;
   }
-  return erroCotacaoEtapas(draft.etapas, draft.valor_unitario_m1); // P-207 A (L8): o servidor recusa igual (só com valor M1 > 0)
+  const erroEtapas = erroCotacaoEtapas(draft.etapas, draft.valor_unitario_m1); // P-207 A (L8): o servidor recusa igual (só com valor M1 > 0)
+  if (erroEtapas) return erroEtapas;
+  // E2 (grade em mão dupla): o servidor passou a exigir Σ quantidade das cores = Qtd total também no Importado (`_salvar_produto_importado_core`, sem exceção) — como no Acabado, a tela recusa ANTES, com a mesma frase.
+  // Lacrado: "reabra o lacrado" (a grade não muda). O "Redistribuir por peso" do Acabado não existe aqui: a saída é acertar a quantidade das cores ou a Qtd total. `ignorarSoma`: o assistente de "Fazer pedido" tem o motivo próprio (`soma_nao_bate`).
+  const soma = qtdTotalDeVariantes(draft.variantes);
+  const total = Number(draft.qtd_total) || 0;
+  if (!opts?.ignorarSoma && soma !== total) {
+    return draft.modeloLacre?.lacrado
+      ? textoSomaNaoBateLacrado({ nome: draft.nome, soma, total, porNome: draft.modeloLacre.porNome })
+      : `A soma das variantes (${soma}) precisa bater com a Qtd total (${total}) — ajuste a quantidade das cores ou a Qtd total.`;
+  }
+  return null;
 }
 
 /** Validação ESTRITA para "Fazer pedido" (gerar a OC) — tudo do `validarDraft` + exige qtd_total > 0
@@ -524,7 +536,7 @@ export function produtoPedidoImportado(
     precisaGrade: !acessorio,
     somaPesosGrade: Object.values(d.grade_proporcao ?? {}).reduce((s, v) => s + (Number(v) > 0 ? Number(v) : 0), 0),
     // nome vazio já tem o motivo próprio (`sem_nome`) — não repete o "Informe o nome" do `validarDraft`.
-    erroDaFamilia: nomeOk ? validarDraft(d) : null,
+    erroDaFamilia: nomeOk ? validarDraft(d, { ignorarSoma: true }) : null, // a soma ≠ total já é motivo próprio do assistente (`soma_nao_bate`)
     conflitoDoProduto: o.conflitoDoProduto,
   };
   return {

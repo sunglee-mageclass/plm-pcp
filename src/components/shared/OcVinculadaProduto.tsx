@@ -30,6 +30,10 @@ import {
  * permissão de ver custos, R$ vira "—". A OC lida por aqui NUNCA entra no `chaveDirty` do produto.
  */
 
+/** Dica do "Vincular" com edição pendente no card (I-3 da revisão da Task 11). */
+export const TEXTO_VINCULOU_SEM_RELER = "OC vinculada, mas não foi possível carregar os dados dela. Recarregue a lista antes de mexer na grade.";
+export const TEXTO_SALVE_ANTES_DE_VINCULAR = "Salve as alterações antes de vincular a OC.";
+
 const ROTA_OC: Record<FamiliaOc, string> = { acabado: "/entrada-saida/oc-p-acabado", importado: "/entrada-saida/oc-p-importado" };
 const RPC_VINCULAR: Record<FamiliaOc, string> = { acabado: "vincular_oc_p_acabado", importado: "vincular_oc_importado" };
 const TABELA_PRODUTO: Record<FamiliaOc, string> = { acabado: "produtos_acabados", importado: "produtos_importados" };
@@ -85,7 +89,7 @@ async function lerOcDoProduto(familia: FamiliaOc, produtoId: string): Promise<Oc
 }
 
 export function OcVinculadaSecao({
-  familia, produto, oc, podeVerValor, conflitoPendente, fazendoPedido, mostrarIdentidadeTravada = true, lacre, onFazerPedido, onVinculada,
+  familia, produto, oc, podeVerValor, conflitoPendente, fazendoPedido, mostrarIdentidadeTravada = true, lacre, dirty, onFazerPedido, onVinculada,
 }: {
   familia: FamiliaOc;
   produto: ProdutoParaVincular;
@@ -100,6 +104,8 @@ export function OcVinculadaSecao({
   mostrarIdentidadeTravada?: boolean;
   /** O lacre do card do produto (o card/Sheet já o têm e o mantêm em dia). Sem a prop = aberto. */
   lacre?: Lacre;
+  /** O card tem edição NÃO salva: "Vincular" espera o Salvar (a OC passa a mandar na grade, e a edição que ficou dentro dela não teria como sair — o Salvar seria recusado). Ausente = sem trava. */
+  dirty?: boolean;
   /** "Fazer pedido deste produto" — abre o assistente com 1 produto (P-363). */
   onFazerPedido: () => void;
   /** Depois de vincular/desvincular: a OC relida (`null` = sem OC) para o card/Sheet atualizarem o rascunho. */
@@ -117,11 +123,11 @@ export function OcVinculadaSecao({
   // Fazer pedido seguem livres (o pedido nasce igual à grade lacrada). O lacre vem do card do produto (`lacre`); sem ele vale "aberto" e o servidor confere de novo.
   const desvincularTravado = !!oc && !!lacre?.lacrado && itemTemPecaPedida({ qtd_total: oc.qtd_total, grade: oc.grade_detalhe });
 
-  const aposMudar = async () => {
-    for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
-    let nova: OcProdutoInfo | null = null;
-    try { nova = await lerOcDoProduto(familia, produto.id); } catch { /* o refetch geral cobre */ }
-    return nova;
+  // `ok: false` = a releitura falhou: NUNCA vira "sem OC" (leitura com erro não vira livre) — quem chama não mexe no card e a invalidação acima traz a OC pela lista.
+  const invalidarOc = () => { for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] }); };
+  const aposMudar = async (): Promise<{ ok: true; oc: OcProdutoInfo | null } | { ok: false }> => {
+    invalidarOc();
+    try { return { ok: true, oc: await lerOcDoProduto(familia, produto.id) }; } catch { return { ok: false }; }
   };
 
   const vincularMut = useMutation({
@@ -129,7 +135,10 @@ export function OcVinculadaSecao({
     onSuccess: async () => {
       toast.success("OC vinculada.");
       setVincularOpen(false);
-      onVinculada(await aposMudar());
+      const r = await aposMudar();
+      // Acabou de vincular: a OC existe. Releitura que falhou ou voltou sem OC não pode deixar o card como "livre" (a grade ficaria editável e o Salvar seria recusado): avisa e deixa a lista relida trazer a OC.
+      if (r.ok && r.oc) onVinculada(r.oc);
+      else toast.warning(TEXTO_VINCULOU_SEM_RELER);
     },
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao vincular OC.")),
   });
@@ -142,7 +151,8 @@ export function OcVinculadaSecao({
     },
     onSuccess: async () => {
       toast.success("OC desvinculada.");
-      onVinculada(await aposMudar());
+      invalidarOc(); // sem OC é a resposta certa de um desvínculo que deu certo: não precisa reler (e releitura que falhasse não mudaria isso)
+      onVinculada(null);
     },
     onError: (e: any) => {
       // Tela com o lacre velho (o produto foi lacrado agora): o banco recusa; o texto é o de "tirar da OC" e o cache é refeito para o botão passar a vir travado.
@@ -216,8 +226,8 @@ export function OcVinculadaSecao({
         <>
           <p className="text-sm text-muted-foreground">Nenhuma OC vinculada ainda.</p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={!salvo}
-              title={salvo ? undefined : "Salve o produto antes de vincular uma OC."} onClick={() => setVincularOpen(true)}>
+            <Button type="button" variant="outline" size="sm" disabled={!salvo || !!dirty}
+              title={!salvo ? "Salve o produto antes de vincular uma OC." : dirty ? TEXTO_SALVE_ANTES_DE_VINCULAR : undefined} onClick={() => setVincularOpen(true)}>
               <Link2 className="mr-1 h-3.5 w-3.5" /> Vincular a uma OC existente
             </Button>
             <Button

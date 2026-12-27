@@ -15,7 +15,7 @@ import { createRoot, type Root } from "react-dom/client";
 const est = vi.hoisted(() => ({
   dialog: null as null | { readOnly: boolean; onSalvar: (r: any) => void },
   rpcs: [] as string[], rpcData: null as unknown, rpcErro: null as null | Record<string, unknown>,
-  modelo: { custo_fechado_em: null } as null | { custo_fechado_em: string | null }, modeloErro: null as null | Record<string, unknown>,
+  modelo: { custo_fechado_em: null } as null | { custo_fechado_em: string | null }, modeloErro: null as null | Record<string, unknown>, modeloConsultas: 0,
 }));
 
 vi.mock("@/integrations/supabase/client", () => {
@@ -26,7 +26,7 @@ vi.mock("@/integrations/supabase/client", () => {
   });
   // `modelos`: a leitura do custo fechado (`useCustoFechadoModelo`); o resto da cadeia segue como `cadeia`.
   const cadeiaModelos: any = new Proxy(function () {}, {
-    get: (_t, p) => (p === "maybeSingle" ? () => Promise.resolve({ data: est.modelo, error: est.modeloErro }) : p === "then" ? (res: (v: unknown) => unknown) => Promise.resolve(resultado).then(res) : cadeiaModelos),
+    get: (_t, p) => (p === "maybeSingle" ? () => { est.modeloConsultas++; return Promise.resolve({ data: est.modelo, error: est.modeloErro }); } : p === "then" ? (res: (v: unknown) => unknown) => Promise.resolve(resultado).then(res) : cadeiaModelos),
     apply: () => cadeiaModelos,
   });
   return {
@@ -67,6 +67,8 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { toast } = await import("sonner");
 const { TEXTO_GRADE_REAL_EXISTE, TEXTO_OC_DIFERE_CUSTO_FECHADO } = await import("@/lib/grade-comprado");
 const { TEXTO_CUSTO_FECHADO_NAO_CARREGOU } = await import("@/lib/grade-comprado-produto");
+const { TEXTO_SALVE_ANTES_DE_VINCULAR } = await import("@/components/shared/OcVinculadaProduto");
+const { textoGradeLacrada } = await import("@/lib/lacrado");
 
 const LACRE = { lacrado: true, em: "2026-12-18T12:00:00Z", porNome: "Bia" };
 const VARIANTES = [
@@ -83,7 +85,7 @@ const ocRecebida = () => oc({ status: "recebido", ocStatus: "recebido", grade_de
 
 let desmontar: Array<() => void> = [];
 beforeEach(() => {
-  est.rpcs = []; est.rpcData = null; est.rpcErro = null; est.modelo = { custo_fechado_em: null }; est.modeloErro = null; est.dialog = null;
+  est.rpcs = []; est.rpcData = null; est.rpcErro = null; est.modelo = { custo_fechado_em: null }; est.modeloErro = null; est.modeloConsultas = 0; est.dialog = null;
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.warning).mockClear();
 });
 afterEach(() => { desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = ""; });
@@ -250,6 +252,85 @@ describe("Produto Acabado — custo fechado × OC diferente (E-d3)", () => {
   });
 });
 
+describe("Produto Acabado — a leitura do custo fechado só roda quando a resposta serve (I-1: sem uma consulta por card da lista)", () => {
+  const OC_DIFERENTE = () => oc({ qtd_total: 12, grade_detalhe: { "1": { P: cel(5), M: cel(4), G: cel(3) } } });
+  it("OC diferente do produto e o card ABERTO → lê (sem isto os zeros abaixo não provam nada)", async () => {
+    montarPA({ oc: OC_DIFERENTE() });
+    await esperar();
+    expect(est.modeloConsultas).toBeGreaterThanOrEqual(1);
+  });
+  it("card FECHADO (lista) com a OC diferente → não consulta", async () => {
+    montarPA({ oc: OC_DIFERENTE() }, { open: false });
+    await esperar();
+    expect(est.modeloConsultas).toBe(0);
+  });
+  it("card aberto com a OC IGUAL ao produto (o caso normal) → não consulta; sem OC também não", async () => {
+    montarPA({ oc: oc() });
+    await esperar();
+    expect(est.modeloConsultas).toBe(0);
+    montarPA();
+    await esperar();
+    expect(est.modeloConsultas).toBe(0);
+  });
+  it("a consulta volta SEM linha do card → 'não foi possível carregar' (nunca 'aberto'); a grade segue só leitura", async () => {
+    est.modelo = null;
+    const c = montarPA({ oc: OC_DIFERENTE() });
+    await esperar();
+    expect(porId(c, "aviso-custo-fechado-nao-carregou")!.textContent).toBe(TEXTO_CUSTO_FECHADO_NAO_CARREGOU);
+    expect(porId(c, "aviso-oc-difere-custo-fechado")).toBeNull();
+    expect(campo(c, ":qtd-total")!.disabled).toBe(true);
+  });
+});
+
+describe("Produto Acabado — 'Vincular a uma OC existente' espera o Salvar (I-3)", () => {
+  it("card com edição não salva: o botão fica desabilitado, com a dica; sem edição: habilitado", async () => {
+    const sujo = montarPA({}, { dirty: true });
+    abrirSecoes(sujo);
+    await esperar();
+    const b = botaoComTexto(sujo, "Vincular a uma OC existente")!;
+    expect(b.disabled).toBe(true);
+    expect(b.title).toBe("Salve as alterações antes de vincular a OC.");
+    expect(TEXTO_SALVE_ANTES_DE_VINCULAR).toBe("Salve as alterações antes de vincular a OC.");
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    const limpo = montarPA({}, { dirty: false });
+    abrirSecoes(limpo);
+    await esperar();
+    const l = botaoComTexto(limpo, "Vincular a uma OC existente")!;
+    expect(l.disabled).toBe(false);
+    expect(l.title).toBe("");
+  });
+  it("produto ainda não salvo mantém a dica antiga (salvar o produto)", async () => {
+    const c = montarPA({ id: "novo-1" }, { dirty: true });
+    abrirSecoes(c);
+    await esperar();
+    expect(botaoComTexto(c, "Vincular a uma OC existente")!.title).toBe("Salve o produto antes de vincular uma OC.");
+  });
+});
+
+describe("Produto Acabado — o toast do funil segue a precedência Lacrado > grade real > OC (M3)", () => {
+  // O campo já vem desabilitado; o evento direto é o caminho indireto que a rede de segurança do funil cobre.
+  const digitarNaQtdTotal = (c: HTMLElement, v: string) => {
+    const el = campo(c, ":qtd-total") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => { set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  it("OC + Lacrado: o toast é o do lacre (1 só); só OC: o da OC", async () => {
+    const c = montarPA({ oc: oc(), modeloLacre: LACRE });
+    await esperar();
+    digitarNaQtdTotal(c, "99");
+    const textos = vi.mocked(toast.warning).mock.calls.map((x) => String(x[0]));
+    expect(textos.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(textos)).toEqual(new Set([textoGradeLacrada({ porNome: "Bia" })]));
+    expect(textos).toHaveLength(1);
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    vi.mocked(toast.warning).mockClear();
+    const so = montarPA({ oc: oc() });
+    await esperar();
+    digitarNaQtdTotal(so, "99");
+    expect(vi.mocked(toast.warning).mock.calls.map((x) => String(x[0]))).toEqual(["Ajuste pela OC nº BELDIV-1."]);
+  });
+});
+
 describe("Produto Acabado — o servidor recusa e o card relê", () => {
   const abrirMenu = (c: HTMLElement) => { act(() => { (c.querySelector('[aria-label="Mais ações"]') as HTMLElement).click(); }); };
   const botaoMenu = (texto: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim().includes(texto)) as HTMLButtonElement | undefined;
@@ -350,5 +431,42 @@ describe("Produto Importado — o mesmo que o Acabado", () => {
     expect(porId(c, "aviso-soma-variantes")!.textContent).toContain("Σ variantes (10) ≠ Qtd total (12)");
     desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
     expect(porId(montarPI(), "aviso-soma-variantes")).toBeNull();
+  });
+});
+
+describe("Produto Importado — a leitura do custo fechado e o Vincular (I-1, I-3)", () => {
+  const OC_DIFERENTE = () => oc({ qtd_total: 12, grade_detalhe: { "1": { P: cel(5), M: cel(4), G: cel(3) } } });
+  it("só lê com o card aberto E a OC diferente do produto", async () => {
+    montarPI({ oc: OC_DIFERENTE() });
+    await esperar();
+    expect(est.modeloConsultas).toBeGreaterThanOrEqual(1);
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    est.modeloConsultas = 0;
+    montarPI({ oc: OC_DIFERENTE() }, { open: false });
+    await esperar();
+    expect(est.modeloConsultas).toBe(0);
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    montarPI({ oc: oc() });
+    montarPI();
+    await esperar();
+    expect(est.modeloConsultas).toBe(0);
+  });
+  it("sem linha do card na leitura → 'não foi possível carregar', nunca 'aberto'", async () => {
+    est.modelo = null;
+    const c = montarPI({ oc: OC_DIFERENTE() });
+    await esperar();
+    expect(porId(c, "aviso-custo-fechado-nao-carregou")!.textContent).toBe(TEXTO_CUSTO_FECHADO_NAO_CARREGOU);
+    expect(porId(c, "aviso-oc-difere-custo-fechado")).toBeNull();
+  });
+  it("'Vincular a uma OC existente' desabilitado com edição não salva (com a dica); habilitado sem edição", async () => {
+    const sujo = montarPI({}, { dirty: true });
+    await esperar();
+    const b = botaoComTexto(sujo, "Vincular a uma OC existente")!;
+    expect(b.disabled).toBe(true);
+    expect(b.title).toBe("Salve as alterações antes de vincular a OC.");
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    const limpo = montarPI({}, { dirty: false });
+    await esperar();
+    expect(botaoComTexto(limpo, "Vincular a uma OC existente")!.disabled).toBe(false);
   });
 });

@@ -211,7 +211,8 @@ describe("E2: os 2 cards de produto comprado não chamam mais o 'Aplicar ao mode
     for (const f of ["src/components/produto-acabado/ProdutoCard.tsx", "src/components/produto-importado/ProdutoImportadoCard.tsx"]) {
       const src = readFileSync(f, "utf8");
       expect(src, f).not.toContain("aplicar_produto_ao_modelo");
-      expect(src, f).not.toContain("Aplicar ao modelo</");
+      // o texto do botão vinha numa linha e o `</button>` na outra: a busca antiga por "Aplicar ao modelo</" nunca achava nada (vácua). Esta pega o botão mesmo com a quebra de linha.
+      expect(src, f).not.toMatch(/>\s*Aplicar ao modelo\s*<\//);
     }
   });
 });

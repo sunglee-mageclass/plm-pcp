@@ -180,20 +180,23 @@ export function ProdutoCard({
   const textoLacre = lacrado ? textoGradeLacrada({ porNome: lacre?.porNome ?? null }) : null;
   // E2 (grade em mão dupla): quem manda na grade. Com OC (encomendada) manda a OC; recebido existe a grade real — nos 2 casos a grade planejada deste produto fica SÓ LEITURA (quantidade total, proporção, cores, peso e
   // quantidade por cor: tudo o que o servidor confere ao Salvar). Nome, preço, foto e distribuição por loja seguem livres. O custo fechado só decide o aviso "OC diferente" (leitura própria, só com card E OC).
-  const custoFechadoQ = useCustoFechadoModelo(produto.modelo_id, !!produto.oc);
+  // `custoFechado` só passa adiante (nunca muda o estado): por isso `gradeOc`/`ocDifere` saem ANTES da leitura, e ela só roda com o card ABERTO e a OC diferente do produto (nos outros casos a resposta nunca é lida — sem N consultas na lista).
+  const gradeOc = gradeTravadaPelaOc(donoDoProduto(produto.oc));
+  const ocDifere = gradeOc && ocDifereDoProduto(produto.oc, produto);
+  const custoFechadoQ = useCustoFechadoModelo(produto.modelo_id, open && ocDifere);
   const dono = donoDoProduto(produto.oc, custoFechadoQ.data === true);
-  const gradeOc = gradeTravadaPelaOc(dono);
   const textoGradeOc = textoGradeTravada(dono);
   const motivoGrade = textoLacre ?? textoGradeOc ?? undefined; // precedência: Lacrado > grade real > OC
   const onChange = (proposto: ProdutoDraft) => {
     let next = proposto;
+    let avisou = false; // o texto de `motivoGrade` (Lacrado > grade real > OC) sai uma vez só por mudança
     if (gradeOc) {
       const g = manterGradeDoProduto(next, produto);
-      if (g.mudou) { toast.warning(textoGradeOc ?? ""); next = g.draft; }
+      if (g.mudou) { toast.warning(motivoGrade ?? ""); avisou = true; next = g.draft; }
     }
     if (lacrado) {
       const g = desfazerGradeCompradaLacrada(next, produto);
-      if (g.mudou) { toast.warning(textoLacre ?? ""); onChangeProduto(g.draft); return; }
+      if (g.mudou) { if (!avisou) toast.warning(textoLacre ?? ""); onChangeProduto(g.draft); return; }
     }
     onChangeProduto(next);
   };
@@ -386,7 +389,6 @@ export function ProdutoCard({
     const r = planejadaXRealPorCor(produto.oc?.grade_detalhe, produto.variantes.map((v) => v.ordem));
     return { ...r, linhas: r.linhas.map((l, i) => ({ ...l, rotulo: varianteLabel({ cor: corNome(produto.variantes[i].cor_id), apelido: apelidoNome(produto.variantes[i].cor_apelido_id) }) })) };
   })();
-  const ocDifere = gradeOc && ocDifereDoProduto(produto.oc, produto);
 
   // ── Compra & variantes (editável) ──
   const setVariante = (ordem: number, patch: Partial<VarianteDraft>) =>
@@ -1196,6 +1198,7 @@ export function ProdutoCard({
                   podeVerValor={podeVerCustosMO}
                   conflitoPendente={conflitoPendente}
                   lacre={produto.modeloLacre}
+                  dirty={dirty}
                   onFazerPedido={onFazerPedido}
                   onVinculada={(oc) => onOcVinculada(oc)}
                 />
