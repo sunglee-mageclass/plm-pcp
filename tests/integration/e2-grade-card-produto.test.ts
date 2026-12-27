@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal, comoUsuario, USER_TESTE } from "./db";
-import { T, aplicaE2, criaCq, desfazSucessorasE2, criaGrupo, criaOc, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, outraLoja, seguraAdvisory, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { T, aplicaE2, criaCq, desfazSucessorasE2, criaGrupo, criaOc, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, outraLoja, seguraAdvisory, semGatilhoUmProduto, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
@@ -674,7 +674,7 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
 
   it("T3-r2: quem administra todas as lojas trava o card comprado de OUTRA loja (sem 42501); usuario comum de outra loja nao trava nada", async () => {
     await withTx(async (c) => {
-      const p = await monta(c, "pa");
+      const p = await semGatilhoUmProduto(c, () => monta(c, "pa")); // a semente nao pode deixar a trava consultiva do card presa (este teste mede quem a pega)
       await jwt(c, null);
       const comum = await outraLoja(c);
       const adm = await outraLoja(c);

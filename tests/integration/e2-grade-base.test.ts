@@ -11,7 +11,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { conecta, dispara, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import {
-  FUNCOES_BASE, MD5_BASE, T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, outraLoja, seguraAdvisory, tenta,
+  FUNCOES_BASE, MD5_BASE, T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, outraLoja, seguraAdvisory, semGatilhoUmProduto, tenta,
 } from "./e2-grade-helpers";
 import { randomUUID } from "node:crypto";
 
@@ -216,8 +216,8 @@ describe.skipIf(!RODA)("e2-grade-base (999710) - base de leitura e trava unica",
       await ida(c);
       const outra = await outraLoja(c);
       const meu = await outraLoja(c); // usuario comum da "loja do dono dos dados": cria-se um 2o tenant e leva-se o card junto
-      const pa = await criaProduto(c, { tenant: meu.tenant });
-      const pi = await criaProduto(c, { tenant: meu.tenant, fam: "pi" });
+      // a semente nao pode deixar a trava consultiva dos cards presa (o gatilho de um produto por card a pega ao ligar o produto): este teste mede quem trava o card
+      const [pa, pi] = await semGatilhoUmProduto(c, async () => [await criaProduto(c, { tenant: meu.tenant }), await criaProduto(c, { tenant: meu.tenant, fam: "pi" })] as const);
       await c.query("INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2)", [meu.tenant, pa.card]);
       const cadId = (await um<{ id: string }>(c, "SELECT id FROM public.cad WHERE modelo_id = $1", [pa.card])).id;
       const MSG = "grade_comprado_sem_posse";

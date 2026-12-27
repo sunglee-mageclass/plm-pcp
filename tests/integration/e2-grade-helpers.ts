@@ -315,6 +315,21 @@ export const SIG_755 = "public._grade_comprado_vinculo_trava()";
 export const MD5_755_UM = "b5ea3c396281af559fcf8fc6a89974d1";
 export const SIG_755_UM = "public._grade_comprado_um_produto_trava()";
 
+/**
+ * Roda `fn` com o gatilho `trg_aac_e2_card_um_produto` (999755, F1c) DESLIGADO nesta txn. Para a SEMENTE de testes que medem quem trava o card (`seguraAdvisory`): ligar um produto a um card
+ * pega a trava consultiva do card ate o fim da transacao (e o desenho do gatilho), e isso mascararia o "nada travado". Nao e atalho para testar a regra: so a semente passa por aqui. No-op sem o gatilho.
+ */
+export async function semGatilhoUmProduto<R>(c: Client, fn: () => Promise<R>): Promise<R> {
+  const tabs = ["produtos_acabados", "produtos_importados"];
+  const existe = (await c.query("SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_card_um_produto' AND NOT t.tgisinternal) AS v")).rows[0].v === true;
+  if (existe) for (const t of tabs) await c.query(`ALTER TABLE public.${t} DISABLE TRIGGER trg_aac_e2_card_um_produto`);
+  try {
+    return await fn();
+  } finally {
+    if (existe) for (const t of tabs) await c.query(`ALTER TABLE public.${t} ENABLE TRIGGER trg_aac_e2_card_um_produto`);
+  }
+}
+
 /** A 999755 esta no ar NESTA txn? (o gatilho `trg_aac_e2_vinculo_oc` existe em alguma das 2 tabelas do produto) */
 export async function vinculoOcNoAr(c: Client): Promise<boolean> {
   return (
