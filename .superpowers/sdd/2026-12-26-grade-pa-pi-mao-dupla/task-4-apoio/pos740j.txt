@@ -1,0 +1,7 @@
+## lacrado-trava ::  Test Files 1 failed (1)  Tests 1 failed | 28 passed (29) 
+ FAIL tests/integration/lacrado-trava.test.ts > Lacrado — trava da grade planejada (480000) - banco > 3) salvar_grade_programada recusa em card lacrado (editor e super admin) e libera apos reabrir; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA
+## lacrado-corrida ::  Test Files 1 passed (1)  Tests 5 passed (5) 
+## fechamento-rpcs ::  Test Files 1 passed (1)  Tests 15 passed (15) 
+## e2-grade-oc ::  Test Files 1 passed (1)  Tests 82 passed (82) 
+## e2-grade-oc-corrida ::  Test Files 1 passed (1)  Tests 21 passed (21) 
+FIM
