@@ -54,3 +54,11 @@ Os 3 últimos são **herdados**: rodei o arquivo do HEAD (cópia temporária `zz
 - O padrão (B) do anti-drift é conservador: uma INVOKER dinâmica que só LÊ e cita "update" em texto casaria (hoje nenhuma casa).
 - O `ida.sh:16` citado no doc é do kit do Deploy A (não existe na worktree; número de linha vem da revisão da T14).
 - Fora do escopo, visto no `git status`: arquivos de `src/`, `tests/unit/` e 2 docs que são da Tarefa 18; não toquei.
+
+## Complemento (conferências finais, depois da revisão do próprio trabalho)
+- **Desvio 1c (leitura do brief):** o brief diz "estado do veredito INFO (não OK/PARE)". Troquei só o que seria `OK` por `INFO` na rodada `antes` e mantive `PARE`/`PARE-RT` (alinhado ao MENOR-4 da revisão da T14-fix1, e um bloqueio continua visível). Se o coordenador quiser o veredito da `antes` SEMPRE `INFO`, é 1 linha: tirar os dois primeiros ramos do `CASE` do estado do veredito quando `modo.antes`.
+- **Desvio na prova:** o brief manda rodar o `_down` da 999808 e da 999890 no ensaio; só isso já dá PARE por md5 (FREIO), então para provar o caso novo (808 AUSENTE com 801..807) precisei também do `_down_drop` da 999808 (ensaio apenas).
+- **Fidelidade do ensaio:** o restore do `pg_dump` registrou 195 erros (SET ROLE de `supabase_admin`/`pgbouncer`/`supabase_storage_admin`, esquema `supabase_functions`, `realtime.list_changes`, 2 FKs de `ocs_etiqueta_itens` não criadas, "grant options"). "public idêntico" vale só por contagem de objetos (191/1104/605/575). O que valida o ensaio é o Passo 0 inicial dele ter dado o mesmo `OK: (b) JA APLICADA… | OK` da cópia.
+- **Cópia principal intacta:** o Passo 0 (`janela`) rodado de novo na cópia depois de tudo: `- | VEREDITO | OK: (b) JA APLICADA (alertas=0, avisos=0); 999808 aplicada | OK` (nenhum `_down` tocou nela).
+- **Sobras do rename:** `grep -rnE "comoUsuario\([^()]*,[^()]*," tests/ | grep -v comoUsuarioRls` (restrito aos arquivos `seg-b-*`) e `grep -rnE "export .*\bcomoUsuario\b" tests/ | grep -v db.ts` voltaram vazios.
+- **`ida.sh:16`:** ver a linha "ida.sh:" da conferência; se o arquivo não estiver na worktree, a citação vem da revisão da T14-fix1 e não foi reconferida aqui.
