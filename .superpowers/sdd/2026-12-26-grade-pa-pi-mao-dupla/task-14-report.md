@@ -19,75 +19,75 @@
 ## Saída da parte 1 na cópia local (27/dez) — PA | PI
 
 ```
-    10 |  produtos                                                                                                |  327 |    9 | Sondagem: 327 / 9
-    11 |  produtos com card                                                                                       |  312 |    8 | Sondagem: 312 / 8
-    12 |  produtos SEM card                                                                                       |   15 |    1 | 
-    13 |  produtos com OC (item encomendado ou recebido)                                                          |  142 |    7 | Sondagem: 140 / 6 (so os COM card; aqui entram tambem os da linha 19)
-    14 |  produtos SEM OC                                                                                         |  185 |    2 | 
-    15 |  produtos com item de OC encomendado (OC aberta)                                                         |   78 |    5 | 
-    16 |  produtos com item de OC recebido                                                                        |   64 |    2 | Sondagem: 64 / 2
-    17 |  produtos em estado real (recebido ou CQ confirmado)                                                     |   64 |    2 | 
-    18 |  produtos em real SEM nenhuma OC (CQ confirmado sem item)                                                |    0 |    0 | 
-    19 |  produtos com OC e SEM card                                                                              |    2 |    1 | o pedido ficaria sem card: lista do dono
-    20 |  produtos com card lacrado                                                                               |    5 |    3 | Sondagem: 5 / 3
-    21 |    lacrado com OC aberta (item encomendado)                                                              |    3 |    1 | 
-    22 |  produtos com custo fechado                                                                              |   82 |    0 | Sondagem: 82 / 0
-    23 |    custo fechado com OC aberta (item encomendado)                                                        |    0 |    0 | 
-    24 |    custo fechado com OC so recebida                                                                      |    0 |    0 | 
-    25 |    custo fechado SEM OC                                                                                  |   82 |    0 | 
-    30 |  card DIFERENTE do produto                                                                               |   29 |    0 | Sondagem: 29 / 0
-    31 |    card diferente, com OC                                                                                |   23 |    0 | Sondagem: 23 com OC
-    32 |    card diferente, ja recebido                                                                           |   14 |    0 | Sondagem: 14 ja recebidos
-    33 |    card diferente, com custo fechado                                                                     |    1 |    0 | Sondagem: 1 com custo fechado
-    34 |    card diferente, lacrado                                                                               |    0 |    0 | Sondagem: 0 lacrados
-    35 |    card diferente, SEM OC                                                                                |    6 |    0 | 
-    40 |  OC DIFERENTE do produto (quantidade, proporcao ou cor)                                                  |    5 |    1 | lista do acerto (oc_difere): 5 / 1
-    41 |    OC diferente na quantidade                                                                            |    1 |    0 | 
-    42 |    OC diferente na proporcao                                                                             |    1 |    0 | 
-    43 |    OC diferente nas cores (ordem, cor, apelido ou quantidade por cor)                                    |    5 |    1 | 
-    44 |    OC diferente, item recebido                                                                           |    1 |    0 | 
-    45 |  o que o acerto avalia: card OU OC diferente do produto                                                  |   34 |    1 | lista do acerto: 35 linhas = 32 acerta + 3 pulam
-    50 |  itens de OC com produto                                                                                 |  142 |    7 | 
-    51 |    itens ENCOMENDADOS                                                                                    |   78 |    5 | Sondagem: 78 / 5
-    52 |    itens RECEBIDOS                                                                                       |   64 |    2 | Sondagem: 64 / 2
-    53 |  itens com grupo DIFERENTE do produto (grupo preenchido)                                                 |    0 |    0 | 
-  53.1 |  itens com grupo NULO (tolerado: vale o grupo do produto)                                                |    1 |    0 | o "1 / 142" do ledger (T4-c1) e ESTE grupo nulo; grupo diferente de verdade = 0
-  53.2 |  itens com grupo diferente OU nulo (o IS DISTINCT FROM do ledger)                                        |    1 |    0 | 
-    54 |  itens SEM nenhuma cor                                                                                   |    2 |    0 | o item de 0 pecas (encomendado, vazio) e o recebido sem variantes (vira pula_oc_invalida/sem_cores)
-    55 |  itens com cor_id/cor_apelido_id fora do formato uuid                                                    |    0 |    0 | ledger T4-m1b: 0
-    56 |  itens com "ordem" de cor invalida                                                                       |    0 |    0 | 
-    57 |  itens com pedida MALFORMADA (daria 22P02)                                                               |    0 |    0 | ledger T4-m1: 0 (se > 0: trava o Reabrir lacre daquele item; o acerto pula como pula_oc_invalida)
-    58 |  itens com cor/apelido de OUTRA loja                                                                     |    0 |    0 | 
-    59 |  itens com qtd_total DIFERENTE da soma da pedida                                                         |    0 |    0 | 
-  59.5 |  itens com linha de pedida SEM a cor correspondente em variantes                                         |    1 |    0 | 
-    60 |  itens FORA da proporcao do produto (so item valido: os invalidos ja estao nas linhas acima)             |    0 |    0 | Sondagem: 0 / 0
-    61 |  itens de OC SEM produto (produto_*_id nulo)                                                             |    0 |    0 | ledger: 0
-    70 |  produtos integravel/integrado com item de OC (encomendado ou recebido)                                  |    0 |    0 | 
-    71 |    ... com as cores do item DIFERENTES das chaves da Integracao                                          |    0 |    0 | 
-    72 |    ... com as cores do item DIFERENTES das cores do produto                                              |    0 |    0 | 
-    80 |  produto nao-acessorio SEM proporcao e COM pecas                                                         |    0 |    0 | 
-    81 |    ... com card                                                                                          |    0 |    0 | 
-    82 |    ... sem card                                                                                          |    0 |    0 | 
-    83 |  produtos com card com alguma LINHA do card fora da proporcao do produto                                 |    1 |    0 | 
-    84 |  LINHAS do card fora da proporcao do produto                                                             |    1 |    0 | Sondagem: 1
-    90 |  soma das cores DIFERENTE de qtd_total                                                                   |    0 |    0 | Sondagem: 0 / 0
-    91 |  distribuicao por loja EM USO nas variantes                                                              |    0 |    0 | Sondagem: 0 / 0
-    92 |  produtos com card e variante de ordem < 1 (o Exportar recusaria)                                        |    8 |    3 | so PA e exportado por exportar_salvar_grades
-    93 |    ... com pecas (qtd > 0) na variante de ordem < 1                                                      |    8 |    3 | 
-    95 |  cards custo-fechado ou lacrados cuja OC NAO se aplicaria (item invalido, fora da proporcao ou cor x Integracao) |    0 |    0 | 
-   100 |  cards COMPRADOS (origem revenda = PA, importado = PI)                                                   |  312 |    9 | 
-   101 |    card comprado SEM produto                                                                             |    0 |    1 | Sondagem: 1 (e um card importado = coluna pi)
-   102 |    card comprado com produto da OUTRA familia                                                            |    0 |    0 | 
-   103 |  cards comprados enviados a Explosao (enviado_cad)                                                       |   93 |    0 | Sondagem: 93 enviados
-   104 |    ... SEM recebimento (nenhum item recebido)                                                            |   85 |    0 | E-d4: 85 cards, todos real = planejada
-   105 |    ... sem recebimento e com real = planejada                                                            |   85 |    0 | Sondagem: 85
- 105.5 |  cards com PA E PI ao mesmo tempo (viola um produto por card; total, nao por familia)                    |    0 |      | um numero so (coluna pa)
-   106 |    ... sem recebimento e com CQ confirmado                                                               |    0 |    0 | 
-   107 |  cards comprados "Enviado para PCP" (cad.enviado_corte)                                                  |    2 |    0 | 
-   108 |    ... SEM recebimento (o caso P2)                                                                       |    0 |    0 | 
-   109 |  cards comprados com ordem_criacao_enviada_at = created_at                                               |    0 |    0 | 
- 109.5 |  cards INTERNOS com ordem_criacao_enviada_at = created_at (so informativo; fora da E2)                   |   10 |      | um numero so (coluna pa)
-   110 |  vagas do Plan. Tecido ligadas a card comprado                                                           |    0 |    0 | Sondagem: 0
+    10 | produtos                                                                                                 |  327 |    9 | Sondagem: 327 / 9
+    11 | produtos com card                                                                                        |  312 |    8 | Sondagem: 312 / 8
+    12 | produtos SEM card                                                                                        |   15 |    1 | 
+    13 | produtos com OC (item encomendado ou recebido)                                                           |  142 |    7 | Sondagem: 140 / 6 (so os COM card; aqui entram tambem os da linha 19)
+    14 | produtos SEM OC                                                                                          |  185 |    2 | 
+    15 | produtos com item de OC encomendado (OC aberta)                                                          |   78 |    5 | 
+    16 | produtos com item de OC recebido                                                                         |   64 |    2 | Sondagem: 64 / 2
+    17 | produtos em estado real (recebido ou CQ confirmado)                                                      |   64 |    2 | 
+    18 | produtos em real SEM nenhuma OC (CQ confirmado sem item)                                                 |    0 |    0 | 
+    19 | produtos com OC e SEM card                                                                               |    2 |    1 | o pedido ficaria sem card: lista do dono
+    20 | produtos com card lacrado                                                                                |    5 |    3 | Sondagem: 5 / 3
+    21 | lacrado com OC aberta (item encomendado)                                                                 |    3 |    1 | 
+    22 | produtos com custo fechado                                                                               |   82 |    0 | Sondagem: 82 / 0
+    23 | custo fechado com OC aberta (item encomendado)                                                           |    0 |    0 | 
+    24 | custo fechado com OC so recebida                                                                         |    0 |    0 | 
+    25 | custo fechado SEM OC                                                                                     |   82 |    0 | 
+    30 | card DIFERENTE do produto                                                                                |   29 |    0 | Sondagem: 29 / 0
+    31 | card diferente, com OC                                                                                   |   23 |    0 | Sondagem: 23 com OC
+    32 | card diferente, ja recebido                                                                              |   14 |    0 | Sondagem: 14 ja recebidos
+    33 | card diferente, com custo fechado                                                                        |    1 |    0 | Sondagem: 1 com custo fechado
+    34 | card diferente, lacrado                                                                                  |    0 |    0 | Sondagem: 0 lacrados
+    35 | card diferente, SEM OC                                                                                   |    6 |    0 | 
+    40 | OC DIFERENTE do produto (quantidade, proporcao ou cor)                                                   |    5 |    1 | lista do acerto (oc_difere): 5 / 1
+    41 | OC diferente na quantidade                                                                               |    1 |    0 | 
+    42 | OC diferente na proporcao                                                                                |    1 |    0 | 
+    43 | OC diferente nas cores (ordem, cor, apelido ou quantidade por cor)                                       |    5 |    1 | 
+    44 | OC diferente, item recebido                                                                              |    1 |    0 | 
+    45 | o que o acerto avalia: card OU OC diferente do produto                                                   |   34 |    1 | lista do acerto: 35 linhas = 32 acerta + 3 pulam
+    50 | itens de OC com produto                                                                                  |  142 |    7 | 
+    51 | itens ENCOMENDADOS                                                                                       |   78 |    5 | Sondagem: 78 / 5
+    52 | itens RECEBIDOS                                                                                          |   64 |    2 | Sondagem: 64 / 2
+    53 | itens com grupo DIFERENTE do produto (grupo preenchido)                                                  |    0 |    0 | 
+  53.1 | itens com grupo NULO (tolerado: vale o grupo do produto)                                                 |    1 |    0 | o "1 / 142" do ledger (T4-c1) e ESTE grupo nulo; grupo diferente de verdade = 0
+  53.2 | itens com grupo diferente OU nulo (o IS DISTINCT FROM do ledger)                                         |    1 |    0 | 
+    54 | itens SEM nenhuma cor                                                                                    |    2 |    0 | o item de 0 pecas (encomendado, vazio) e o recebido sem variantes (vira pula_oc_invalida/sem_cores)
+    55 | itens com cor_id/cor_apelido_id fora do formato uuid                                                     |    0 |    0 | ledger T4-m1b: 0
+    56 | itens com "ordem" de cor invalida                                                                        |    0 |    0 | 
+    57 | itens com pedida MALFORMADA (daria 22P02)                                                                |    0 |    0 | ledger T4-m1: 0 (se > 0: trava o Reabrir lacre daquele item; o acerto pula como pula_oc_invalida)
+    58 | itens com cor/apelido de OUTRA loja                                                                      |    0 |    0 | 
+    59 | itens com qtd_total DIFERENTE da soma da pedida                                                          |    0 |    0 | 
+  59.5 | itens com linha de pedida SEM a cor correspondente em variantes                                          |    1 |    0 | 
+    60 | itens FORA da proporcao do produto (so item valido: os invalidos ja estao nas linhas acima)              |    0 |    0 | Sondagem: 0 / 0
+    61 | itens de OC SEM produto (produto_*_id nulo)                                                              |    0 |    0 | ledger: 0
+    70 | produtos integravel/integrado com item de OC (encomendado ou recebido)                                   |    0 |    0 | 
+    71 | ... com as cores do item DIFERENTES das chaves da Integracao                                             |    0 |    0 | 
+    72 | ... com as cores do item DIFERENTES das cores do produto                                                 |    0 |    0 | 
+    80 | produto nao-acessorio SEM proporcao e COM pecas                                                          |    0 |    0 | 
+    81 | ... com card                                                                                             |    0 |    0 | 
+    82 | ... sem card                                                                                             |    0 |    0 | 
+    83 | produtos com card com alguma LINHA do card fora da proporcao do produto                                  |    1 |    0 | 
+    84 | LINHAS do card fora da proporcao do produto                                                              |    1 |    0 | Sondagem: 1
+    90 | soma das cores DIFERENTE de qtd_total                                                                    |    0 |    0 | Sondagem: 0 / 0
+    91 | distribuicao por loja EM USO nas variantes                                                               |    0 |    0 | Sondagem: 0 / 0
+    92 | produtos com card e variante de ordem < 1 (o Exportar recusaria)                                         |    8 |    3 | so PA e exportado por exportar_salvar_grades
+    93 | ... com pecas (qtd > 0) na variante de ordem < 1                                                         |    8 |    3 | 
+    95 | cards custo-fechado ou lacrados cuja OC NAO se aplicaria (item invalido, fora da proporcao ou cor x Integracao) |    0 |    0 | 
+   100 | cards COMPRADOS (origem revenda = PA, importado = PI)                                                    |  312 |    9 | 
+   101 | card comprado SEM produto                                                                                |    0 |    1 | Sondagem: 1 (e um card importado = coluna pi)
+   102 | card comprado com produto da OUTRA familia                                                               |    0 |    0 | 
+ 102.5 | cards com PA E PI ao mesmo tempo (viola um produto por card; total, nao por familia)                     |    0 |      | um numero so (coluna pa)
+   103 | cards comprados enviados a Explosao (enviado_cad)                                                        |   93 |    0 | Sondagem: 93 enviados
+   104 | ... SEM recebimento (nenhum item recebido)                                                               |   85 |    0 | E-d4: 85 cards, todos real = planejada
+   105 | ... sem recebimento e com real = planejada                                                               |   85 |    0 | Sondagem: 85
+   106 | ... sem recebimento e com CQ confirmado                                                                  |    0 |    0 | 
+   107 | cards comprados "Enviado para PCP" (cad.enviado_corte)                                                   |    2 |    0 | 
+   108 | ... SEM recebimento (o caso P2)                                                                          |    0 |    0 | 
+   109 | cards comprados com ordem_criacao_enviada_at = created_at                                                |    0 |    0 | 
+ 109.5 | cards INTERNOS com ordem_criacao_enviada_at = created_at (so informativo; fora da E2)                    |   10 |      | um numero so (coluna pa)
+   110 | vagas do Plan. Tecido ligadas a card comprado                                                            |    0 |    0 | Sondagem: 0
 ```
 
 ### Parte 2 (md5) na cópia
