@@ -50,6 +50,15 @@ const INFORMATIVOS_I3 = new Set(["colecao", "categoria_tecido", "linha", "subcat
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");
 
 // ─────────────────────────────── estático (sem banco) ───────────────────────────────
+/** Dado LEGADO (linha antiga com cadastro de outra loja, que a trava de loja da 999801 agora impede de nascer): desliga SÓ os 2 gatilhos de loja desta tabela, dentro da transação do teste (revertida no ROLLBACK). */
+async function legadoSemTravaDeLoja(c: import("pg").Client, tabela: string): Promise<void> {
+  await c.query(`DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${tabela}'::regclass AND tgname = 'trg_aab_loja_fk_ins' AND NOT tgisinternal) THEN
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_ins';
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_upd';
+    END IF; END $$`);
+}
+
 describe("P-137 categoria card → produto — arquivos (estático, sem banco)", () => {
   it("migration do gatilho: BEGIN/COMMIT, timeouts, guarda (P-136 md5 + travas + layout), SECURITY DEFINER, REVOKE dos 3, pós", () => {
     const m = ler(MIG);
@@ -375,6 +384,7 @@ describe.skipIf(!(hasDb && LOCAL))("P-137 categoria card → produto — banco (
         await sheet(c, mid, { categoria_principal_id: k.catSemGrupo, subcategoria1_id: null });
         expect(await prod(c, tipo, pid)).toEqual(p0);
         const kOutra = await taxonomia(c, T2);
+        await legadoSemTravaDeLoja(c, "modelos"); // [seg-b 999801] card LEGADO com categoria de outra loja (hoje a trava de loja recusa na origem; aqui prova-se que a copia tambem nao a leva)
         await sheet(c, mid, { categoria_principal_id: kOutra.catT });
         expect(await prod(c, tipo, pid)).toEqual(p0);
       });

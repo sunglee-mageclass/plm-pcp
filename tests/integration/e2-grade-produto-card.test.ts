@@ -81,6 +81,17 @@ const audCard = async (c: Client, card: string, tabela: string) =>
   (await c.query("SELECT user_id, entidade, tabela, descricao, dados, verbo FROM public.audit_log WHERE registro_id = $1 AND tabela = $2 ORDER BY created_at, id", [card, tabela])).rows;
 const mascarado = async (c: Client, tabela: string, dados: unknown) => (await um<{ r: unknown }>(c, "SELECT public._auditoria_dados_mascarados($1, $2::jsonb, 0) AS r", [tabela, J(dados)])).r;
 
+/** Dado LEGADO (linha antiga com cadastro de outra loja, que a trava de loja da 999801 agora impede de nascer): desliga SÓ os 2 gatilhos de loja desta tabela, dentro da transação do teste (revertida no ROLLBACK). */
+async function legadoSemTravaDeLoja(c: import("pg").Client, tabela: string): Promise<void> {
+  await c.query("SET CONSTRAINTS ALL IMMEDIATE"); // esvazia os eventos adiados da montagem: ALTER TABLE recusa com evento de gatilho pendente
+  await c.query(`DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${tabela}'::regclass AND tgname = 'trg_aab_loja_fk_ins' AND NOT tgisinternal) THEN
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_ins';
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_upd';
+    END IF; END $$`);
+  await c.query("SET CONSTRAINTS ALL DEFERRED");
+}
+
 describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explosao", () => {
   for (const fam of ["pa", "pi"] as const) {
     describe(`${fam.toUpperCase()}`, () => {
@@ -240,6 +251,7 @@ describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explo
           const azul = `E2G Azul ${suf}`;
           const rosa = `E2G Rosa ${suf}`;
           const cor = async (nome: string) => (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, nome])).id;
+          await legadoSemTravaDeLoja(c, tabVar(fam)); // [seg-b 999801] o teste prova o mascaramento de dado LEGADO de outra loja (hoje a trava de loja nao deixa nascer)
           const poe = (ordem: number, corId: string | null, apId: string | null) =>
             c.query(`UPDATE public.${tabVar(fam)} SET cor_id = $1, cor_apelido_id = $2 WHERE ${colVar(fam)} = $3 AND ordem = $4`, [corId, apId, p.produto, ordem]);
           await poe(0, await cor(azul), null); // controle: cor da propria loja
