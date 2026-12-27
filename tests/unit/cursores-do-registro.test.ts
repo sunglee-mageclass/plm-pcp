@@ -5,7 +5,7 @@
 // COMPONENTE que não escuta nem desenha sem canal.
 // O happy-dom não tem layout: o teste troca `getBoundingClientRect` e as medidas de rolagem por valores fixos (como `colab-ancora-dom.test.ts`; sem as medidas o `ancoraDoPonteiro` devolve `null`). O scope tem caixa
 // {0, 0, 800, 600}, `clientWidth` 800, `scrollHeight` 2000; o campo `grade:P` tem caixa {100, 200, 200, 40}.
-// `requestAnimationFrame` é uma FILA do teste (`rodarQuadro()` a descarrega dentro de `act`): vira também o espião que conta quantos quadros foram pedidos. Timers falsos só com `toFake` explícito (sem `requestAnimationFrame`).
+// `requestAnimationFrame` é uma FILA do teste (`rodarQuadro()` a descarrega dentro de `act`): vira também o espião que conta quantos quadros foram pedidos. Timers falsos só com `toFake` explícito (sem `requestAnimationFrame`; com `performance`, que mede a pausa depois de rolar).
 // ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
@@ -75,7 +75,7 @@ function rodarQuadro() {
   fila.clear();
   act(() => { for (const cb of lote) cb(0); });
 }
-function relogioFalso() { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); }
+function relogioFalso() { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] }); }
 
 // ── fixtures ──
 const ID_A = "6f1c2a3e-8b41-4d0a-9c55-0e7a2b1d3f90";
@@ -369,13 +369,15 @@ describe("CursoresDoRegistro: rolar sem mexer o mouse (carry A da Tarefa 3)", ()
     expect(m.mover).not.toHaveBeenCalled();
   });
 
-  it("depois da rolagem, o próximo `pointermove` + quadro volta a enviar a âncora normalmente", () => {
+  it("depois da rolagem (e da pausa de 125 ms), o próximo `pointermove` + quadro volta a enviar a âncora normalmente", () => {
+    relogioFalso();
     definirEstado({ outros: 1 });
     renderizar();
     mexer(campo, 150, 210);
     rodarQuadro();
     rolar(scope);
     expect(m.mover).toHaveBeenLastCalledWith(null);
+    vi.advanceTimersByTime(125);   // a pausa depois de rolar acabou
     mexer(campo, 200, 220);
     rodarQuadro();
     expect(m.mover).toHaveBeenCalledTimes(3);
@@ -451,6 +453,167 @@ describe("CursoresDoRegistro: rolar sem mexer o mouse (carry A da Tarefa 3)", ()
     expect((aoRemover.mock.calls.find((c) => c[0] === "scroll")![2] as { capture?: boolean }).capture).toBe(true);
     mexer(campo, 150, 210);
     rolar(scope);
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+});
+
+describe("CursoresDoRegistro: pausa curta depois de rolar (carry C da Tarefa 3)", () => {
+  const rolar = (alvo: EventTarget) => { act(() => { alvo.dispatchEvent(new Event("scroll")); }); };
+  const ANCORA_150 = { chave: "c:grade:P", dx: 0.25, dy: 0.25 };
+
+  it("move+quadro → rolar → `mover(null)` 1 vez; mover+quadro dentro dos 125 ms seguintes NÃO envia âncora (nem arma o próximo 'saí')", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenLastCalledWith(ANCORA_150);
+    m.mover.mockClear();
+    rolar(scope);
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    vi.advanceTimersByTime(50);
+    mexer(campo, 200, 220);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);   // só o "saí": a âncora foi descartada na pausa
+    rolar(scope);
+    expect(m.mover).toHaveBeenCalledTimes(1);   // a âncora descartada não armou outro "saí"
+  });
+
+  it("rajada: 10 ciclos de (rolar, mover, quadro) a cada 16 ms → `mover(null)` exatamente 1 vez e nenhuma âncora durante a rajada", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();   // a âncora que os outros já têm
+    m.mover.mockClear();
+    for (let i = 0; i < 10; i++) {
+      rolar(scope);
+      mexer(campo, 150 + i, 210);
+      rodarQuadro();
+      vi.advanceTimersByTime(16);
+    }
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenCalledWith(null);
+    expect(m.mover.mock.calls.some(([a]) => a !== null)).toBe(false);
+  });
+
+  it("a pausa dura 125 ms depois da ÚLTIMA rolagem: com 124 ms ainda descarta; com 125 ms volta a enviar a âncora", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    rolar(scope);
+    vi.advanceTimersByTime(100);
+    rolar(scope);   // outra rolagem estende a pausa: agora conta a partir daqui
+    m.mover.mockClear();
+    vi.advanceTimersByTime(124);
+    mexer(campo, 200, 220);
+    rodarQuadro();
+    expect(m.mover).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);   // 125 ms depois da última rolagem
+    mexer(campo, 200, 220);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
+  });
+
+  it("rolar com o ponteiro FORA (sem `pointermove` antes) não cria pausa: o primeiro mover+quadro envia a âncora na hora", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    rolar(scope);
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(ANCORA_150);
+    // e depois de sair (`pointerleave`) rolar também não cria pausa
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
+    rolar(scope);
+    m.mover.mockClear();
+    mexer(campo, 200, 220);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
+  });
+});
+
+describe("CursoresDoRegistro: a limpeza do ponteiro avisa a saída (carry D da Tarefa 3)", () => {
+  it("com âncora enviada, levar a companhia a 0 → `mover(null)` 1 vez", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    m.mover.mockClear();
+    definirEstado({ outros: 0 });
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+  });
+
+  it("com âncora enviada, o scope trocar de elemento → `mover(null)` 1 vez (a seta velha não fica até expirar)", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    m.mover.mockClear();
+    const outro = document.createElement("div");
+    document.body.appendChild(outro);
+    prepararScope(outro);
+    scopeRef.current = outro;
+    renderizar();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    // o efeito novo começa sem âncora enviada: sair dele não avisa de novo
+    definirEstado({ outros: 0 });
+    expect(m.mover).toHaveBeenCalledTimes(1);
+  });
+
+  it("com âncora enviada, desmontar o componente → `mover(null)` 1 vez", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    m.mover.mockClear();
+    act(() => { root.unmount(); });
+    desmontado = true;
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+  });
+
+  it("sem âncora enviada (nada enviado, `pointerleave`, rolagem, âncora nula da barra sticky) a limpeza não chama `mover`", () => {
+    // nada enviado
+    definirEstado({ outros: 1 });
+    renderizar();
+    definirEstado({ outros: 0 });
+    expect(m.mover).not.toHaveBeenCalled();
+    // enviou e saiu (`pointerleave`): o "saí" já foi dado, a limpeza não repete
+    definirEstado({ outros: 1 });
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
+    m.mover.mockClear();
+    definirEstado({ outros: 0 });
+    expect(m.mover).not.toHaveBeenCalled();
+    // enviou e rolou: o "saí" da rolagem já foi dado
+    definirEstado({ outros: 1 });
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    act(() => { scope.dispatchEvent(new Event("scroll")); });
+    m.mover.mockClear();
+    definirEstado({ outros: 0 });
+    expect(m.mover).not.toHaveBeenCalled();
+    // âncora nula (barra sticky): o `mover(null)` do quadro não conta como âncora enviada
+    definirEstado({ outros: 1 });
+    const barra = document.createElement("div");
+    barra.style.position = "sticky";
+    scope.appendChild(barra);
+    const botao = document.createElement("button");
+    barra.appendChild(botao);
+    mexer(botao, 50, 20);
+    rodarQuadro();
+    m.mover.mockClear();
+    definirEstado({ outros: 0 });
     expect(m.mover).not.toHaveBeenCalled();
   });
 });
