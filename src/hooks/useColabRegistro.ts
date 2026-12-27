@@ -112,6 +112,7 @@ export function useColabRegistro(o: {
     ch.subscribe();
     return () => { void supabase.removeChannel(ch); };
     // `tabelasExtra` entra por JSON (a lista nova a cada render não recria o canal); o `registroId` também vai no `canal`, mas entra aqui por garantia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicoDados, o.tabela, o.registroId, o.filtroColuna, JSON.stringify(o.tabelasExtra ?? [])]);
 
   // CANAL DE PRESENÇA (PRIVADO): quem está na tela + foco por broadcast. Sem nome no payload.
