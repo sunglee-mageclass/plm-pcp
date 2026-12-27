@@ -1,6 +1,6 @@
 # Tarefa 18, rodada 1 (menores da revisão) — relatório
 
-Status: **DONE**. Worktree `deploy-e`, branch `deploy-e/integra`. Só tela, texto, Manual, docs e testes; nada de migration, SQL ou banco.
+Status: **DONE**. Commits: `8f3af65b` (telas, textos, Manual, docs e testes) e `eace7cb4` (este relatório, 1ª versão; saiu antes porque a 1ª tentativa do commit do código falhou por erro de shell), mais o commit desta correção de docs/relatório. Worktree `deploy-e`, branch `deploy-e/integra`. Só tela, texto, Manual, docs e testes; nada de migration, SQL ou banco.
 
 ## Item a item
 
@@ -22,5 +22,7 @@ Status: **DONE**. Worktree `deploy-e`, branch `deploy-e/integra`. Só tela, text
 - Sheet do Importado montado inteiro (o "Limpar card" está coberto por render do `ProdutoImportadoCard`, que é onde mora a guarda).
 
 ## Preocupações
+- **Achado fora do escopo (pré-existente, Acabado e Importado):** o `onError` do "Limpar card" (`ProdutoCard.tsx:~523`, `ProdutoImportadoSheet.tsx:~777`) só mostra o toast; uma recusa por OC ("Desvincule a OC X antes de limpar") NÃO relê a lista, então com a tela velha o botão segue habilitado até outra leitura refazer a lista. Não mexi (o brief da rodada não pede); o doc `oc-varios-produtos.md` agora diz isso.
+- A frase "Desvincule a OC X antes de excluir" ainda pode chegar à pessoa no Importado com item encomendado (o diálogo oferece o Excluir e o banco confere); doc corrigido para dizer isso (a 1ª versão da frase de "Limites conhecidos" dizia "só com tela velha" para as duas).
 - Nenhuma nova. A barra do lote `fixed` com 2 linhas (item 3 da revisão: "conferir na prévia") continua para conferir na prévia 5190 a 360 px; não mexi nela.
 - Item 6 da revisão (`ProdutoCard.tsx:~620`, motivo do "Limpar card" só no `title`, pré-existente) fora desta rodada, como no brief.
