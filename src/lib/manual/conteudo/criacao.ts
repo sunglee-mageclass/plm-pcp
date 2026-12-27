@@ -127,6 +127,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("No Tecido 1, as cores que têm grade também travam: não dá para trocar nem tirar a cor, nem trocar o tecido principal ou tirar um tecido substituto se isso apagar uma cor com grade. Cor nova, sem peças, ainda pode entrar. Também não dá para tirar uma cor sem peças que vem antes de uma cor com peças: a grade lacrada mudaria de posição. Em “Importar dados”, a Grade e o Artigo e as Variantes do tecido aparecem como “travado: produto lacrado” e não são copiados."),
         p("Fica livre: a grade real (o que vem depois do lacre, como o CQ, o recebimento da OC, o corte e o Direcionamento) e o resto do produto: consumo do tecido, % loss, aviamentos, insumos, preços e os demais campos. Salvar o card com a mesma grade funciona normalmente."),
         p("No produto comprado (Produto Acabado e Importado), o lacrado trava também o pedido: dentro da Ordem de Compra, a grade pedida e a quantidade total desse produto não mudam mais, ele não sai da OC e a OC não pode ser excluída. Para mudar o pedido, reabra o lacrado, mude e feche de novo. Receber o produto, lançar as quantidades recebidas e com defeito, a nota e os valores continuam livres. Um produto já lacrado ainda pode entrar num pedido novo, desde que o pedido saia igual à grade lacrada; se sair diferente, o sistema avisa e pede para reabrir e acertar. O lacrado é do card: produto que ainda não tem card no Planejamento não pode ser fechado e segue livre."),
+        p("Produto comprado numa OC: “O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.” Ao reabrir o lacrado, a grade da OC passa ao produto e ao card, se o custo não estiver fechado. Como a grade do produto e a do card andam juntas, a trava do lacre vale para as duas pontas: mudar a grade pela tela do produto também é recusado."),
         p("Produto fechado não pode ser excluído: o botão Excluir fica em cinza, com o motivo, no card e na lista do Planejamento; o Excluir em lote deixa os produtos fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado. No produto comprado (Produto Acabado e Importado) vale o mesmo na tela do próprio produto, mesmo sem Ordem de Compra: o “Excluir produto” do menu “Mais ações” fica em cinza, com o motivo. Se o lacre chegar depois de a tela abrir, o sistema não apaga nada e avisa quem fechou. Reabra o lacrado antes."),
         p("Se outra pessoa fechar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (a grade e, no Tecido 1, as cores e a OC do tecido), e a tela avisa quem fechou; o resto do que você digitou continua na tela."),
         p("O Status “Lacrado” aparece nos filtros de Status, no Exportar dados e no Relatório (eixo “Etapa (Planejamento)”). A lista do Planejamento e o quadro do Desenvolvimento têm ainda o filtro “Lacrado” (Sim ou Não), que também sai como coluna no Exportar dados. Fechar e Reabrir ficam no Histórico do produto e na Auditoria, com quem fez e a hora."),
@@ -277,6 +278,19 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("A Programada é a meta oficial, congelada quando a Ordem de Criação foi enviada — mudar a grade planejada depois não altera a Programada. Quando o produto está fechado (Lacrado), a Programada também fica travada até reabrir o lacrado. As outras colunas mostram a grade em cada etapa: CAD (planejada no corte), PCP (cortada) e CQ (real, recebida menos defeito). A fase que diferir da Programada fica em destaque."),
         p("A Programada das cores que continuam no card nunca some: salvar a grade pelo Planejamento, pelo Plan. Tecido, pelo CAD ou pelo produto de revenda não a apaga (a cor que sai do card leva a Programada dela). Se o produto só ganha a primeira grade com peças depois de a Ordem de Criação ter sido enviada, a Programada é guardada nesse momento."),
         p("O CAD, as fichas de corte e de produção e a referência do CQ usam a soma dos tamanhos: numa cor com sobra confirmada (total 74, tamanhos 8/16/24/24), elas mostram 72."),
+      ] },
+      { campo: "grade_comprado", rotulo: "Grade do produto comprado (Produto Acabado e Importado)", quando: "card de revenda ou importado", ajuda: [
+        p("No card de um produto comprado (Produto Acabado e Importado), a grade é a mesma da tela do produto: mudou de um lado, o outro acompanha ao Salvar. Quem manda nela, por ordem: a grade real (recebimento ou Controle de Qualidade), depois a OC encomendada e só então o card e o produto, em mão dupla."),
+        { tipo: "lista", itens: [
+          "Com OC encomendada, a grade do card fica só para leitura, com o aviso “Ajuste pela OC nº X.”. Produto recebido: a planejada não muda mais e o card mostra “Planejada × Real”.",
+          "Cor fora da proporção do produto: o Salvar é recusado com “Verifique a proporção.” (no Sheet, na visão “Lista” e no Exportar dados). Em cada cor do card, o “Total por cor” refaz a linha pela proporção. Produto sem proporção: “Defina a proporção no produto antes de preencher a grade.”",
+          "O Salvar em lote da Lista mostra o resultado de cada produto e nomeia a linha que falhou como “REF – Nome”.",
+          "Trocar a Origem do card (Interno ↔ comprado) é recusado quando o produto já tem OC ou grade recebida. Trocar a Origem e a grade no mesmo Salvar pede dois passos: primeiro salve a Origem, depois a grade.",
+          "Um card tem no máximo um produto ligado (Acabado ou Importado). Desligar o produto do card, ou trocá-lo de card, também é recusado quando ele já tem OC ou grade recebida.",
+          "Quando o Salvar do card cria o produto sozinho e o produto não nasce, a tela avisa: “O card foi salvo, mas o produto não foi criado.” Se o produto nasce mas não pode ser ligado ao card, ele fica sem card e a tela diz o nome dele e pede para quem cuida de Produto Acabado ou Importado excluí-lo.",
+          "Se a OC chegar enquanto você edita a grade, a sua edição da grade é desfeita e a tela avisa.",
+          "A meta Programada nunca é mexida por essa troca, a não ser quando a cor é zerada: a Programada dessa cor some junto. Cor nova só se cria no produto ou na OC.",
+        ] },
       ] },
     ],
   },
@@ -837,9 +851,45 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto comprado. Cada variante pode ter cor base e cor apelido.")] },
       { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total. O sistema distribui a quantidade pelos tamanhos pela proporção informada: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram da divisão vão, uma a uma, para os tamanhos de maior fração, então a soma dos tamanhos é sempre a quantidade total. Aqui a sobra não fica de fora, ao contrário do Planejamento de Produto (onde ela aparece em vermelho e pede confirmação).")] },
+      { campo: "grade_mao_dupla", rotulo: "A grade do produto e a do card andam juntas", quando: "produto com card", ajuda: [
+        p("Quando o produto tem card no Planejamento, a grade do produto (a quantidade de cada cor e o total) e a grade do card são uma só: a grade do produto e a do card andam juntas. Mudou de um lado, o outro acompanha ao Salvar, sem botão. Mudar a quantidade de uma cor aqui muda a grade no card; mudar a grade no card (no Sheet, na visão “Lista” ou no Exportar dados) muda a quantidade da cor aqui e o total do produto. As duas gravações são uma só: ou as duas valem, ou nenhuma."),
+        { tipo: "lista", itens: [
+          "O peso da cor não muda quando a quantidade vem do card ou da OC. Se depois você pedir “Redistribuir por peso”, as quantidades voltam a sair do peso e a mudança que veio do card se perde. É uma ação sua, e a tela mostra o resultado antes de salvar.",
+          "Zerar uma cor no card (todos os tamanhos em 0, ou a linha sem peças) vale como quantidade 0: a cor continua no produto, só que sem peças, e a meta Programada dessa cor some junto. Tirar a cor de vez se faz no produto ou na OC.",
+          "Cor nova não nasce pelo card: as cores se criam no produto (ou na OC). A proporção também só muda no produto ou na OC, nunca pelo card.",
+          "A meta Programada das outras cores e a grade real não são mexidas por essa troca.",
+          "Produto sem proporção definida: um Salvar que muda a grade é recusado com “Defina a proporção no produto antes de preencher a grade.”",
+          "Um card tem no máximo um produto ligado (Acabado ou Importado). Produto sem card, ou card sem produto, só tem o próprio lado: não há o que acompanhar.",
+        ] },
+      ] },
+      { campo: "grade_proporcao_confere", rotulo: "“Verifique a proporção”", quando: "ao salvar a grade", ajuda: [
+        p("Cada cor da grade precisa seguir a proporção do produto: a quantidade da cor, repartida pela proporção, dá a linha certa de tamanhos. Se uma cor foge dessa conta, o Salvar é recusado com “Verifique a proporção.”: a tela marca a cor e mostra como a linha ficaria certa para o mesmo total, com a opção “Usar sugestão”. Uma cor que segue a proporção mas tem outra quantidade é aceita: mudam a quantidade da cor e o total do produto."),
+        { tipo: "lista", itens: [
+          "Vale em todo lugar que edita a grade: no Sheet do card, na visão “Lista” do Planejamento, no Exportar dados e na OC.",
+          "No card, a grade do produto comprado ganha o campo “Total por cor”, que refaz a linha da cor pela proporção. Digitar um tamanho solto quase sempre sai da proporção: a tela mostra a sugestão certa antes de salvar.",
+          "Em Acessórios a grade é única (UN) e sempre passa.",
+        ] },
+      ] },
+      { campo: "grade_com_oc", rotulo: "Produto com OC: a OC manda na grade", quando: "produto numa OC encomendada", ajuda: [
+        p("Enquanto o produto está numa OC encomendada, quem manda na grade é a OC. Aqui e no card, a quantidade total, a proporção, as cores, o peso e a quantidade de cada cor ficam só para leitura, com o aviso “Ajuste pela OC nº X.”. O nome, o preço, a foto e a distribuição por loja continuam editáveis."),
+        { tipo: "lista", itens: [
+          "Ao salvar a OC, a grade dela chega ao produto e ao card, as cores incluídas: cor acrescentada na OC vira cor do produto, cor trocada troca a cor do produto e cor tirada na OC sai do produto e do card. Produto integrado ou lacrado recusa o Salvar da OC, com o motivo.",
+          "O peso de uma cor que já existe no produto não muda pela OC; uma cor nova nasce com o peso do item da OC. Com OC ou recebimento, o peso fica só para leitura.",
+          "Numa OC com vários produtos, cada item manda só na grade do próprio produto.",
+          "“Fazer pedido” e “Adicionar produto” nascem iguais ao produto: nada muda. Vincular uma OC avulsa antiga a um produto passa a mandar na grade dele; se a OC estiver fora da proporção, o vínculo é recusado com “Verifique a proporção.”",
+          "“Tirar da OC”: o produto volta a ser livre e mantém a grade que tinha.",
+          "Custo fechado: a OC segue editável, mas a grade dela não chega ao produto nem ao card, que ficam como estão. A tela mostra “O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card. Ela passa a valer quando o custo for reaberto.” Ao reabrir o custo, a grade da OC passa a valer na hora, com registro na Auditoria. Reabrir o custo nunca é barrado por causa da grade da OC: se a grade não puder passar, o custo reabre mesmo assim e o aviso diz o motivo.",
+          "Card lacrado: “O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.” Ao reabrir o lacrado, a grade da OC passa ao produto e ao card (se o custo não estiver fechado).",
+          "Se a OC chegar enquanto você edita a grade (na tela do produto, na Lista, no Sheet do card ou no Exportar dados), a sua edição da grade é desfeita e a tela avisa.",
+        ] },
+      ] },
+      { campo: "grade_real", rotulo: "Produto recebido: Planejada × Real", quando: "produto recebido ou Controle de Qualidade confirmado", ajuda: [
+        p("Depois que o produto é recebido na OC (ou que o Controle de Qualidade do card é confirmado), existe a grade real e a grade planejada não muda mais: “Este produto já foi recebido: a grade planejada não muda mais.” Nem a OC, nem o produto, nem o card mudam a planejada. O Controle de Qualidade confirmado conta mesmo sem item de OC recebido."),
+        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.”"),
+      ] },
       { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
         p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total e a quantidade de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
-        p("Também fica em cinza a opção do menu ⋯ que reaplica a quantidade e as cores ao card. “Distribuir por loja” abre só para leitura. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
+        p("Como a grade do produto e a do card andam juntas a cada Salvar, a trava vale para as duas: a quantidade das cores também não muda pelo card. “Distribuir por loja” abre só para leitura. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
         p("O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada. Se sair diferente, o sistema avisa e pede para reabrir o lacrado e acertar a grade."),
         p("Depois do pedido, a trava segue na OC de Produto Acabado: lá a grade pedida do produto também não muda (veja o verbete “Produto lacrado” daquela tela). Para mudar a grade, reabra o lacrado no Planejamento, mude e feche de novo."),
       ] },
@@ -939,6 +989,43 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto, cada uma com cor base e cor apelido.")] },
       { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total; o sistema reparte a quantidade pelos tamanhos: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram da divisão vão, uma a uma, para os tamanhos de maior fração, então a soma dos tamanhos é sempre a quantidade total. Aqui a sobra não fica de fora, ao contrário do Planejamento de Produto (onde ela aparece em vermelho e pede confirmação).")] },
+      { campo: "grade_mao_dupla", rotulo: "A grade do produto e a do card andam juntas", quando: "produto com card", ajuda: [
+        p("Quando o produto tem card no Planejamento, a grade do produto (a quantidade de cada cor e o total) e a grade do card são uma só: a grade do produto e a do card andam juntas. Mudou de um lado, o outro acompanha ao Salvar, sem botão. Mudar a quantidade de uma cor aqui muda a grade no card; mudar a grade no card (no Sheet, na visão “Lista” ou no Exportar dados) muda a quantidade da cor aqui e o total do produto. As duas gravações são uma só: ou as duas valem, ou nenhuma."),
+        { tipo: "lista", itens: [
+          "O peso da cor não muda quando a quantidade vem do card ou da OC. Se depois você pedir “Redistribuir por peso”, as quantidades voltam a sair do peso e a mudança que veio do card se perde. É uma ação sua, e a tela mostra o resultado antes de salvar.",
+          "Zerar uma cor no card (todos os tamanhos em 0, ou a linha sem peças) vale como quantidade 0: a cor continua no produto, só que sem peças, e a meta Programada dessa cor some junto. Tirar a cor de vez se faz no produto ou na OC.",
+          "Cor nova não nasce pelo card: as cores se criam no produto (ou na OC). A proporção também só muda no produto ou na OC, nunca pelo card.",
+          "A meta Programada das outras cores e a grade real não são mexidas por essa troca.",
+          "Produto sem proporção definida: um Salvar que muda a grade é recusado com “Defina a proporção no produto antes de preencher a grade.”",
+          "Um card tem no máximo um produto ligado (Acabado ou Importado). Produto sem card, ou card sem produto, só tem o próprio lado: não há o que acompanhar.",
+        ] },
+      ] },
+      { campo: "grade_proporcao_confere", rotulo: "“Verifique a proporção”", quando: "ao salvar a grade", ajuda: [
+        p("Cada cor da grade precisa seguir a proporção do produto: a quantidade da cor, repartida pela proporção, dá a linha certa de tamanhos. Se uma cor foge dessa conta, o Salvar é recusado com “Verifique a proporção.”: a tela marca a cor e mostra como a linha ficaria certa para o mesmo total, com a opção “Usar sugestão”. Uma cor que segue a proporção mas tem outra quantidade é aceita: mudam a quantidade da cor e o total do produto."),
+        { tipo: "lista", itens: [
+          "Vale em todo lugar que edita a grade: no Sheet do card, na visão “Lista” do Planejamento, no Exportar dados e na OC.",
+          "No card, a grade do produto comprado ganha o campo “Total por cor”, que refaz a linha da cor pela proporção. Digitar um tamanho solto quase sempre sai da proporção: a tela mostra a sugestão certa antes de salvar.",
+          "Em Acessórios a grade é única (UN) e sempre passa.",
+          "No Importado, a soma das cores também tem de bater com a quantidade total; se não bater, o Salvar é recusado.",
+        ] },
+      ] },
+      { campo: "grade_com_oc", rotulo: "Produto com OC: a OC manda na grade", quando: "produto numa OC encomendada", ajuda: [
+        p("Enquanto o produto está numa OC encomendada, quem manda na grade é a OC. Aqui e no card, a quantidade total, a proporção, as cores, o peso e a quantidade de cada cor ficam só para leitura, com o aviso “Ajuste pela OC nº X.”. O nome, o preço, a foto e a distribuição por loja continuam editáveis."),
+        { tipo: "lista", itens: [
+          "Ao salvar a OC, a grade dela chega ao produto e ao card, as cores incluídas: cor acrescentada na OC vira cor do produto, cor trocada troca a cor do produto e cor tirada na OC sai do produto e do card. Produto integrado ou lacrado recusa o Salvar da OC, com o motivo.",
+          "O peso de uma cor que já existe no produto não muda pela OC; uma cor nova nasce com o peso do item da OC. Com OC ou recebimento, o peso fica só para leitura.",
+          "Numa OC com vários produtos, cada item manda só na grade do próprio produto.",
+          "“Fazer pedido” e “Adicionar produto” nascem iguais ao produto: nada muda. Vincular uma OC avulsa antiga a um produto passa a mandar na grade dele; se a OC estiver fora da proporção, o vínculo é recusado com “Verifique a proporção.”",
+          "“Tirar da OC”: o produto volta a ser livre e mantém a grade que tinha.",
+          "Custo fechado: a OC segue editável, mas a grade dela não chega ao produto nem ao card, que ficam como estão. A tela mostra “O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card. Ela passa a valer quando o custo for reaberto.” Ao reabrir o custo, a grade da OC passa a valer na hora, com registro na Auditoria. Reabrir o custo nunca é barrado por causa da grade da OC: se a grade não puder passar, o custo reabre mesmo assim e o aviso diz o motivo.",
+          "Card lacrado: “O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.” Ao reabrir o lacrado, a grade da OC passa ao produto e ao card (se o custo não estiver fechado).",
+          "Se a OC chegar enquanto você edita a grade (na tela do produto, na Lista, no Sheet do card ou no Exportar dados), a sua edição da grade é desfeita e a tela avisa.",
+        ] },
+      ] },
+      { campo: "grade_real", rotulo: "Produto recebido: Planejada × Real", quando: "produto recebido ou Controle de Qualidade confirmado", ajuda: [
+        p("Depois que o produto é recebido na OC (ou que o Controle de Qualidade do card é confirmado), existe a grade real e a grade planejada não muda mais: “Este produto já foi recebido: a grade planejada não muda mais.” Nem a OC, nem o produto, nem o card mudam a planejada. O Controle de Qualidade confirmado conta mesmo sem item de OC recebido."),
+        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.”"),
+      ] },
       { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
         p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total, a quantidade e o peso de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
         p("“Distribuir por loja” abre só para leitura. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),

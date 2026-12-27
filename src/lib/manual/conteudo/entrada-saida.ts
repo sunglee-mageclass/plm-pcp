@@ -139,6 +139,14 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("O campo “A enviar” é editável e chega vazio. O que você informa nele é o que sai do estoque: só ele dá baixa. 0 quer dizer “conferi e não vai”."),
         p("Exceção: no insumo de revenda ou importado, até o envio para o PCP a saída do estoque é pelas peças recebidas, sem contar a perda. Depois do envio, vale o que você informou."),
       ] },
+      { campo: "grade_do_comprado", rotulo: "Produto comprado: a grade da Explosão acompanha o card", quando: "produto de revenda ou importado", ajuda: [
+        p("No produto comprado (Produto Acabado e Importado), ir para a Explosão não trava a grade nem muda quem manda nela: a grade planejada da Explosão acompanha o card, a OC e o produto até o recebimento."),
+        { tipo: "lista", itens: [
+          "Antes do envio para o PCP, a grade real provisória da Explosão acompanha a nova grade planejada (o insumo descontado e o custo vão junto). Com o recebimento, ou com o Controle de Qualidade confirmado, a grade real nunca mais é tocada.",
+          "Depois de “Enviada para PCP”, a Explosão não muda sozinha: o produto e o card mudam, e a Explosão mostra “A grade planejada desta Explosão está diferente do card. Salve para atualizar.” Quem cuida dela salva ali, com a confirmação de sempre (“Isto muda a baixa de estoque”): nada do estoque muda sem alguém confirmar.",
+          "Ao Salvar uma Explosão já enviada, se a grade do card for diferente da que está na tela, a Explosão relê a grade do card antes de mandar, no mesmo botão de confirmação. Se você clicar em Cancelar, apertar Esc ou reabrir a janela enquanto ela lê, nada é mandado.",
+        ] },
+      ] },
       { campo: "ficha_impressa", rotulo: "O que sai nas fichas impressas", ajuda: [
         p("Nas fichas impressas, a coluna “Quantidade Planejada” de aviamento e de insumo já conta a perda. A coluna “Quantidade a Enviar” mostra o que foi conferido na Explosão."),
         p("Linha que ninguém conferiu sai em branco. Linha conferida com 0 sai 0,00. Antes de o produto chegar à Explosão, a coluna sai toda em branco."),
@@ -409,6 +417,7 @@ const OC_P_ACABADO: SecaoConteudoManual[] = [
         p("Para mudar o pedido de um produto lacrado, reabra o lacrado no Planejamento, mude a OC e feche o produto de novo."),
         p("O recebimento funciona normalmente: receber o produto, lançar as quantidades recebidas e com defeito e marcar como recebido não dependem do lacre."),
         p("Um produto já lacrado ainda pode entrar num pedido novo, por “Fazer pedido” ou por “Adicionar produto”, desde que o pedido saia igual à grade lacrada. Se sair diferente, o sistema avisa e pede para reabrir e acertar a grade no Planejamento."),
+        p("Se o card do produto está lacrado, a grade da OC não chega ao produto nem ao card: “O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.” Ao reabrir o lacrado, a grade da OC passa ao produto e ao card (se o custo não estiver fechado)."),
         p("Se outra pessoa lacrar o produto enquanto você edita a OC, só o pedido dele volta ao valor salvo e a tela avisa quem lacrou; o resto do que você digitou continua na tela. Se o aviso aparecer quando você clicar em Salvar, nada foi gravado ainda: confira e clique em Salvar de novo."),
       ] },
     ],
@@ -430,7 +439,19 @@ const OC_P_ACABADO: SecaoConteudoManual[] = [
     intro: [p("A lista de produtos comprados, em acordeão. Use “Item avulso” (em OC nova) ou “Adicionar produto” (produtos do fornecedor ainda sem OC).")],
     campos: [
       { campo: "identidade", rotulo: "Nome · Grupo · Categoria · Subcategorias · REF Fornecedor · Composição", ajuda: [p("A identidade de cada produto. No grupo Acessórios, as subcategorias somem (grade única).")] },
-      { campo: "grade_variantes", rotulo: "Proporção de grade · Variantes · Grade pedida", ajuda: [p("A proporção por tamanho (peso), as variantes por cor (cor base, apelido, peso, quantidade) e a grade pedida por cor × tamanho. “Redistribuir por peso” reparte a quantidade total pelos pesos: cada cor ou tamanho recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para os de maior fração. A soma é sempre a quantidade total.")] },
+      { campo: "grade_variantes", rotulo: "Proporção de grade · Variantes · Grade pedida", ajuda: [p("A proporção por tamanho (peso), as variantes por cor (cor base, apelido, peso, quantidade) e a grade pedida por cor × tamanho. “Redistribuir por peso” reparte a quantidade total pelos pesos: cada cor ou tamanho recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para os de maior fração. A soma é sempre a quantidade total."), p("Ao salvar, a proporção é conferida: cada cor da grade pedida precisa seguir a proporção do produto (veja “A OC manda na grade do produto”).")] },
+      { campo: "oc_manda_grade", rotulo: "A OC manda na grade do produto", quando: "produto com card", ajuda: [
+        p("Na OC, a grade pedida de cada produto é a que vale: a OC manda na grade. Ao salvar a OC, a quantidade total, a proporção, as cores e a quantidade de cada cor chegam ao produto e ao card, que ficam só para leitura, com o aviso “Ajuste pela OC nº X.”. Cada item manda só na grade do próprio produto."),
+        { tipo: "lista", itens: [
+          "Ao salvar a OC, a proporção é conferida: cada cor da grade pedida precisa seguir a proporção do item. Cor fora dela fica marcada, com a linha certa para o mesmo total e o botão “Usar sugestão”, e o Salvar é recusado com “Verifique a proporção.”. O botão “Total por cor” refaz a linha da cor pela proporção. Item já recebido não é conferido. Em Acessórios a linha é única (UN) e sempre passa.",
+          "As cores também são da OC: cor acrescentada vira cor do produto, cor trocada troca a cor do produto e cor tirada sai do produto e do card. Produto integrado ou lacrado recusa o Salvar da OC, com o motivo.",
+          "A OC nunca muda o peso de uma cor que já existe no produto; uma cor nova nasce com o peso do item (ou 0), e a Auditoria registra os pesos.",
+          "Item sem produto (avulso): o “Total por cor” fica desligado com o aviso “Item sem produto: preencha a grade cor a cor.” Produto sem proporção: “Defina a proporção no produto antes de preencher a grade.” Cor sem nome aparece como “Cor 1”, “Cor 2”…, pela posição na lista de cores do produto.",
+          "Custo fechado: a OC continua editável, mas a mudança não chega ao produto nem ao card. A tela mostra “O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card. Ela passa a valer quando o custo for reaberto.” Ao reabrir o custo, a grade da OC passa a valer na hora, com registro na Auditoria. Reabrir o custo nunca é barrado por causa da grade da OC.",
+          "Produto recebido: a grade planejada dele não muda mais e a grade real nasce do recebimento (recebida menos defeito). As telas do produto mostram “Planejada × Real”.",
+          "Se a OC chegar ao produto enquanto outra pessoa edita a grade dele, a edição dela é desfeita, com aviso.",
+        ] },
+      ] },
       { campo: "valores", rotulo: "Qtd total · Valor unitário · Desconto (%)", ajuda: [p("Os valores do produto. O sistema deriva o bruto, o desconto, o total com desconto e o valor unitário real.")] },
       { campo: "foto", rotulo: "Foto do produto", ajuda: [
         p("Na OC, cada produto mostra a mesma foto do card dele: a foto própria do produto; sem ela, a do card espelho no Planejamento."),
@@ -505,6 +526,7 @@ const OC_P_IMPORTADO: SecaoConteudoManual[] = [
         p("Para mudar o pedido de um produto lacrado, reabra o lacrado no Planejamento, mude a OC e feche o produto de novo."),
         p("O recebimento funciona normalmente: receber o produto, lançar as quantidades recebidas e com defeito e marcar como recebido não dependem do lacre."),
         p("Um produto já lacrado ainda pode entrar num pedido novo, por “Fazer pedido” ou por “Adicionar produto”, desde que o pedido saia igual à grade lacrada. Se sair diferente, o sistema avisa e pede para reabrir e acertar a grade no Planejamento."),
+        p("Se o card do produto está lacrado, a grade da OC não chega ao produto nem ao card: “O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.” Ao reabrir o lacrado, a grade da OC passa ao produto e ao card (se o custo não estiver fechado)."),
         p("Se outra pessoa lacrar o produto enquanto você edita a OC, só o pedido dele volta ao valor salvo e a tela avisa quem lacrou; o resto do que você digitou continua na tela. Se o aviso aparecer quando você clicar em Salvar, nada foi gravado ainda: confira e clique em Salvar de novo."),
       ] },
     ],
@@ -531,6 +553,18 @@ const OC_P_IMPORTADO: SecaoConteudoManual[] = [
     titulo: "3. Produtos da OC (referência)",
     intro: [p("A lista de produtos, em acordeão, com a mesma identidade e grade do Produto Acabado. A diferença está nos valores de importação.")],
     campos: [
+      { campo: "oc_manda_grade", rotulo: "A OC manda na grade do produto", quando: "produto com card", ajuda: [
+        p("Na OC, a grade pedida de cada produto é a que vale: a OC manda na grade. Ao salvar a OC, a quantidade total, a proporção, as cores e a quantidade de cada cor chegam ao produto e ao card, que ficam só para leitura, com o aviso “Ajuste pela OC nº X.”. Cada item manda só na grade do próprio produto."),
+        { tipo: "lista", itens: [
+          "Ao salvar a OC, a proporção é conferida: cada cor da grade pedida precisa seguir a proporção do item. Cor fora dela fica marcada, com a linha certa para o mesmo total e o botão “Usar sugestão”, e o Salvar é recusado com “Verifique a proporção.”. O botão “Total por cor” refaz a linha da cor pela proporção. Item já recebido não é conferido.",
+          "As cores também são da OC: cor acrescentada vira cor do produto, cor trocada troca a cor do produto e cor tirada sai do produto e do card. Produto integrado ou lacrado recusa o Salvar da OC, com o motivo.",
+          "A OC nunca muda o peso de uma cor que já existe no produto; uma cor nova nasce com o peso do item (ou 0), e a Auditoria registra os pesos.",
+          "Item sem produto (avulso): o “Total por cor” fica desligado com o aviso “Item sem produto: preencha a grade cor a cor.” Produto sem proporção: “Defina a proporção no produto antes de preencher a grade.” Cor sem nome aparece como “Cor 1”, “Cor 2”…, pela posição na lista de cores do produto.",
+          "Custo fechado: a OC continua editável, mas a mudança não chega ao produto nem ao card. A tela mostra “O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card. Ela passa a valer quando o custo for reaberto.” Ao reabrir o custo, a grade da OC passa a valer na hora, com registro na Auditoria. Reabrir o custo nunca é barrado por causa da grade da OC.",
+          "Produto recebido: a grade planejada dele não muda mais e a grade real nasce do recebimento (recebida menos defeito). As telas do produto mostram “Planejada × Real”.",
+          "Se a OC chegar ao produto enquanto outra pessoa edita a grade dele, a edição dela é desfeita, com aviso.",
+        ] },
+      ] },
       { campo: "valores_import", rotulo: "Valor unit. · Peso (kg) · Transporte · Desconto (%)", ajuda: [p("Os valores de importação, cada um com o seu rótulo de moeda. O sistema deriva o valor do produto, o valor do transporte (peso × transporte), o bruto, o total com desconto e o valor unitário real.")] },
       { campo: "landed", rotulo: "Custo landed unit. (R$)", ajuda: [p("O custo unitário em reais, já com câmbio e etapas. É só leitura — calculado pelo sistema ao salvar ou receber.")] },
       { campo: "recebimento", rotulo: "Recebimento por produto", ajuda: [p("Cada produto é recebido separadamente (data, NF, responsável, grade recebida e com defeito). Os campos só são gravados ao “Marcar este produto como recebido”.")] },

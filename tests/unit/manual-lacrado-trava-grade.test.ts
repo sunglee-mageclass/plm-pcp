@@ -66,12 +66,12 @@ describe("Manual — Plan. Tecido × Produto lacrado", () => {
 });
 
 describe("Manual — Produto Acabado e Produto Importado × Produto lacrado", () => {
-  it("Produto Acabado: proporção, quantidade total e quantidade por cor em cinza; a opção que reaplica ao card também; 'Fazer pedido' segue quando o pedido sai igual à grade lacrada", () => {
+  it("Produto Acabado: proporção, quantidade total e quantidade por cor em cinza; a grade do produto e a do card andam juntas; 'Fazer pedido' segue quando o pedido sai igual à grade lacrada", () => {
     const t = ajuda(PA, "variantes-grade", "lacrado");
     expect(t).toMatch(/a proporção, a quantidade total e a quantidade de cada cor ficam em cinza/);
     expect(t).toMatch(/Redistribuir por peso/);
     expect(t).toMatch(/nem tirada/);
-    expect(t).toMatch(/menu ⋯ que reaplica a quantidade e as cores ao card/);
+    expect(t).toMatch(/a grade do produto e a do card andam juntas a cada Salvar, a trava vale para as duas/);
     expect(t).toMatch(/Distribuir por loja/);
     expect(t).toContain(FAIXA_GRADE);
     expect(t).toMatch(/O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada/);
