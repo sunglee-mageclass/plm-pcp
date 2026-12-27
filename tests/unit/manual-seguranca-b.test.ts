@@ -30,8 +30,8 @@ describe("Manual × segurança (b) — Colaboração: quem aparece na presença"
     expect(t).toMatch(/A única exceção é o administrador do sistema, que pode entrar na loja de qualquer pessoa/);
     expect(t).toMatch(/você o vê e ele vê você/);
   });
-  it("as 3 seções do Guia geral seguem as mesmas", () => {
-    expect(conteudoDaTela("manual").map((s) => s.id)).toEqual(["equipe-atualiza-sozinha", "equipe-quem-esta-editando", "equipe-mesmo-lugar"]);
+  it("as 4 seções do Guia geral (a das setas ao vivo entrou entre as de presença e a de conflito)", () => {
+    expect(conteudoDaTela("manual").map((s) => s.id)).toEqual(["equipe-atualiza-sozinha", "equipe-quem-esta-editando", "equipe-setas-ao-vivo", "equipe-mesmo-lugar"]);
   });
 });
 

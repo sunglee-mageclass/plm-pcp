@@ -8,12 +8,39 @@ const secoes = conteudoDaTela("manual");
 const texto = JSON.stringify(secoes);
 
 describe("Manual: seção de colaboração em tempo real", () => {
-  it("existe no agregador, ancorada no pageKey `manual`, com os títulos dos 3 pontos", () => {
+  it("existe no agregador, ancorada no pageKey `manual`, com os títulos dos 4 pontos", () => {
     expect(secoes.map((s) => s.id)).toEqual([
       "equipe-atualiza-sozinha",
       "equipe-quem-esta-editando",
+      "equipe-setas-ao-vivo",
       "equipe-mesmo-lugar",
     ]);
+  });
+  it("explica as setas ao vivo", () => {
+    // só a seção nova: o `—` existe de propósito na frase do aviso de conflito (“Alguém salvou agora — N campo(s)…”), que é a frase da tela
+    const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
+    expect(t).toMatch(/seta/);
+    expect(t).toMatch(/mesmo card|mesmo registro/);
+    expect(t).toMatch(/some/);
+    expect(t).toMatch(/celular/);
+    expect(t).toMatch(/sua (própria )?loja/);
+    expect(t).toMatch(/está num campo/);
+    expect(t).toMatch(/duas telas estiverem iguais/);
+    expect(t).not.toMatch(/—/);
+  });
+  it("as setas: onde aparecem, o que mostram e o que não fazem", () => {
+    const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
+    // as 6 telas, pelo nome que quem usa conhece
+    for (const tela of [/Planejamento/, /Desenvolvimento/, /Plan\. Tecido/, /Explosão/, /Tecido/, /Produto Acabado/, /Produto Importado/]) expect(t).toMatch(tela);
+    expect(t).toMatch(/onde está o mouse/);
+    expect(t).toMatch(/não o que ela digita|não mostra o que ela digita/);
+    expect(t).toMatch(/5 segundos/);
+    expect(t).toMatch(/só lê/);
+    expect(t).toMatch(/rola a tela sem mexer o mouse/);
+    expect(t).toMatch(/Auditoria/);
+    expect(t).toMatch(/não muda nada/);
+    // sem termo de programação nem número de milissegundo (mesma lista dos outros testes do Manual)
+    expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|payload|query|\bAPI\b|rollback|\bmd5\b|\bms\b|milissegundo|realtime|canal|\.tsx?\b/i);
   });
   it("explica a atualização automática (sem recarregar / F5)", () => {
     expect(texto).toMatch(/sozinha/);

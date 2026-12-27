@@ -185,3 +185,46 @@ Conferido e NÃO afeta: o `20261231450000_explosao_semente_vazia_liga_down` guar
 - **Painel do Supabase:** NÃO desligar "Allow public access" do Realtime: os canais de dados são públicos (P2b: canal público e privado de mesmo nome não se misturam), e desligar derruba o aviso de mudança alheia sem sinal na tela. Depois do deploy, repetir a prova P2b no ar (T11 M-2).
 - **Volta e `_down_drop`:** valem os itens da seção acima. Com a `999801` em FREIO na volta, o Regerar REF volta a poder propor letras de grupo de outra loja (a `999802` não muda o Regerar). Depois de uma volta só com `_down` o Passo 0 dá PARE (situação MISTO): a ida de novo sobre o FREIO funciona (ensaiada), mas é decisão do coordenador, não do kit. `seg-s5` e `seg-s1` têm vermelhos herdados, anteriores à (b) (guarda `s3a_gates`: a `salvar_oc_tecido` de 4 argumentos foi apagada em 04/nov pela `20261107100000`; no `seg-s1` também `e1b4_down` e `lossg440_down`): não contam como falha da parte (b).
 
+## Deploy E (em construção) — parte (e) setas ao vivo: roteiro da prévia e ficha da medida
+
+> Regras do código, as 7 respostas de "Como alguém fura isto?" e o limite aceito (fila item 27): `colaboracao-e-carga.md` › "Setas por registro". **Sem migration e sem `_down`:** a parte (e) só mexe no site (nenhum arquivo em `supabase/`); a volta é o SITE anterior, e a presença segue a regra da `999805` acima (sem as policies, o site novo perde só a presença: anéis e setas, nunca dado). Manual: seção "A seta de quem está com você" (`colaboracao.ts`).
+
+### Roteiro da prévia (2 navegadores, 2 pessoas da MESMA loja DESCARTÁVEL da cópia local; NUNCA na loja Ave Rara nem em produção)
+
+Cobertura: (a) e (b) nas 6 telas (card, Plan. Tecido, Explosão, OC Tecido, OC Acabado, OC Importado); os demais itens, no mínimo no card, no Plan. Tecido e em uma OC. Anote o que viu em cada item, inclusive o que deu certo.
+
+- **(a)** a MESMA OC aberta nos dois, com janelas de tamanhos DIFERENTES: a seta cai no mesmo campo nos dois lados.
+- **(a2)** com o mouse FORA de campo: janelas e seções iguais, a seta aparece no mesmo lugar; com a janela de outro tamanho, ou uma seção aberta só de um lado, a seta SOME e volta quando a pessoa entra num campo.
+- **(a3)** a outra pessoa PARADA num campo e eu abro uma seção acima sem rolar: a seta acompanha o campo em menos de 1 s.
+- **(b)** registros DIFERENTES da mesma tela (outra OC, outro card, outra coleção): nenhuma seta.
+- **(c)** parar o mouse por 5 s: a seta some nos outros.
+- **(d)** fechar o acordeão de um lado: a seta some, não pula de campo.
+- **(e)** quem só lê, com o mouse sobre campo desabilitado: a seta aparece e quem só lê também aparece para o outro. Conferir o leitor de `fieldset` desabilitado em Chrome E em Firefox.
+- **(f)** abrir "Descartar alterações?" por cima: a seta não fica sobre o aviso.
+- **(g)** no celular: nenhuma seta, de nenhum lado (nem a minha vai para os outros).
+- **(h)** outra loja no mesmo endereço, na mesma tela e no mesmo registro: nada aparece.
+- **(i)** rolar com a roda SEM mexer o mouse, em Chrome e em Firefox/Safari: a seta some no outro navegador e volta ao mexer o mouse. No Chrome, ver se o movimento "fantasma" que ele manda logo depois de rolar traz a seta de volta ou se ela fica apagada até mexer; anotar.
+- **(j)** mexer o mouse ENQUANTO rola (touchpad): a seta não pisca nos outros; volta pouco depois de parar de rolar e mexer.
+- **(k)** OC Tecido, OC Acabado e OC Importado: a seta fica visível POR CIMA do Sheet da OC e não bloqueia clique; OC nova (ainda não salva): sem seta.
+- **(l)** 2 abas da MESMA pessoa no mesmo card: dizer o que aparece (a pessoa vê a própria seta da outra aba ou não) e anotar; não é defeito se for coerente.
+- **(m)** linha de custo: com o mouse sobre a descrição ou o valor de uma linha de custo, a seta NÃO cai no campo (só aparece se as telas forem iguais).
+- **(n)** barra de filtros fixa do Plan. Tecido e tabelas que rolam de lado na Explosão: a seta some, nunca cai no card ou na linha errada.
+
+### Ficha da medida (STATUS: PENDENTE com o coordenador; nenhum número foi medido ainda)
+
+O executor da Tarefa 5 NÃO sobe aplicação nem navegador: esta ficha só diz o que medir. Quem mede: o coordenador, com o Debugger (porta 5199, loja descartável da cópia local) ou na prévia 5190, com 2 abas. Fazer no **Plan. Tecido, com a MAIOR coleção da cópia local** (canal por coleção; o scope tem todos os cards). Preencher a coluna "Resultado" com o número medido.
+
+| Medida | Esperado | Resultado |
+|---|---|---|
+| mensagens por segundo no WebSocket, as 2 pessoas mexendo o mouse | até 8 por pessoa | PENDENTE |
+| mensagens por segundo com UMA pessoa só no registro | 0 | PENDENTE |
+| mensagens por segundo com a aba escondida | 0 | PENDENTE |
+| tempo de script por segundo durante 10 s de movimento | anotar | PENDENTE |
+| tempo de script ao ROLAR a tela com a seta de alguém desenhada (quem recebe refaz a conta no máximo 1 vez por quadro) | anotar | PENDENTE |
+| "3 pessoas mexendo + eu rolando" (3 setas desenhadas, eu rolando 10 s): tempo de script por segundo e quadros perdidos | script abaixo de ~4 a 8 ms por quadro; sem tarefa longa acima de 50 ms | PENDENTE |
+| tempo de script com 1 seta PARADA e ninguém mexendo (o relógio de 250 ms sozinho) | anotar | PENDENTE |
+| rajada de mensagens RECEBIDAS (cada mensagem redesenha as setas e refaz a conta de cada uma) | anotar | PENDENTE |
+| ponteiro sobre a grade (muitos campos marcados), com companhia e SEM companhia, no mesmo movimento | script/s da com companhia sem ficar visivelmente acima da sem companhia | PENDENTE |
+
+- **Gatilhos para aplicar os ajustes ANTES do deploy** (revisão da Tarefa 2): no caso "3 pessoas mexendo + eu rolando", script acima de ~4 a 8 ms por quadro ou tarefas longas acima de 50 ms; ou, no caso "ponteiro sobre a grade", script por segundo visivelmente acima do mesmo movimento sem companhia.
+- **Ajustes prontos, se pesar:** (a) quem ENVIA guarda a checagem de "campo único" por candidato (re-checa ao trocar de candidato ou a cada ~250 ms); (b) quem RECEBE faz um índice `path → elemento` 1 vez por render, compartilhado pelas setas. **NÃO usar** "recalcular só ao trocar de campo": a fração congelaria e a seta pararia no lugar errado.

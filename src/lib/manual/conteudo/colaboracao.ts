@@ -1,8 +1,9 @@
 // Conteúdo do Manual — GUIA GERAL (transversal): trabalhar em equipe ao mesmo tempo.
 // Ancorado no pageKey `manual` (a própria tela do Manual): a `ManualPage` mostra este conteúdo como o
 // grupo "Guia geral" no topo do índice, para TODOS os logados (não depende de loja nem de permissão).
-// ATENÇÃO: descreve só o que JÁ existe (atualização automática, anéis de presença, aviso de conflito).
-// NÃO prometer co-edição ao vivo (ver o campo mudar enquanto o outro digita) — isso é futuro.
+// ATENÇÃO: descreve só o que JÁ existe (atualização automática, anéis de presença, a seta de quem está com você, aviso de conflito).
+// NÃO prometer co-edição ao vivo (ver o campo mudar enquanto o outro digita) — isso é futuro. A seta mostra ONDE a pessoa aponta e o nome dela, nunca o que ela digita.
+// A seção das setas (Deploy E, parte e) segue o que o código faz hoje (`src/lib/colab/ancora-dom.ts`, `src/components/shared/CursoresDoRegistro.tsx`): se a regra mudar lá, mude aqui junto. Sem nome de arquivo nem número de milissegundo no texto.
 import { p, lista, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
 
 const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
@@ -33,6 +34,26 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
         "O nome que aparece é o do cadastro da pessoa no sistema. Se o sistema não achar o nome, aparece “Alguém”.",
       ]),
       p("Use isso a seu favor: se você vê o anel de alguém num campo, combine com a pessoa antes de mexer ali. Assim vocês não sobrescrevem o trabalho um do outro."),
+    ],
+  },
+  {
+    id: "equipe-setas-ao-vivo",
+    titulo: "A seta de quem está com você",
+    intro: [
+      p("Quando outra pessoa está olhando o mesmo card que você, você vê a seta do mouse dela andando na sua tela, com o nome dela. Assim vocês falam do mesmo lugar sem precisar explicar onde clicar."),
+      lista([
+        "Onde aparece: no card do Planejamento e do Desenvolvimento, no Plan. Tecido, na Explosão e nas Ordens de Compra (OC) de Tecido, de Produto Acabado e de Produto Importado. O card do Planejamento e o do Desenvolvimento são o mesmo card: quem abre por uma tela vê quem abre pela outra.",
+        "Só vê a seta quem está no mesmo card, na mesma coleção ou na mesma OC. Em outro card, outra coleção ou outra OC, nada aparece.",
+        "A seta mostra onde está o mouse da pessoa e o nome dela, não o que ela digita.",
+        "Regra principal: a seta aparece quando a pessoa está num campo; fora dele, só aparece se as duas telas estiverem iguais. Telas iguais são as que têm a janela do mesmo tamanho e as mesmas seções abertas. Se uma pessoa abriu uma seção que a outra não abriu, a seta some até a pessoa entrar num campo de novo.",
+        "Quando a pessoa fica 5 segundos sem mexer o mouse, ou quando ela sai do card, a seta some.",
+        "Se a pessoa rola a tela sem mexer o mouse, a seta dela some e volta quando ela mexer de novo.",
+        "Quem só lê também vê as setas dos outros, e a seta de quem só lê aparece para os outros.",
+        "Não aparece no celular.",
+        "Só aparecem pessoas da sua loja, do mesmo jeito que na faixa azul e no anel. Aqui também a única exceção é o administrador do sistema, que pode entrar na loja de qualquer pessoa.",
+        "A seta não muda nada no card e não entra na Auditoria.",
+      ]),
+      p("Use a seta para combinar: se a pessoa está no campo em que você ia mexer, avise antes."),
     ],
   },
   {

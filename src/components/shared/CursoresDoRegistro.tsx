@@ -5,7 +5,7 @@
 //    calcula a âncora UMA vez, com o DOM de agora (nunca guarda x/y para calcular depois: a rolagem no meio deslocaria a seta) e chama `mover`. O limite de 8 por segundo é do emissor do hook (`criarEmissorCursor`), não daqui.
 //    Âncora `null` (barra sticky, área rolada, fora do scope) = `mover(null)`: a seta some nos outros, nunca fica parada num lugar velho. Dedo (`pointerType` "touch") não conta. Nunca `preventDefault`, `stopPropagation` nem `setPointerCapture`.
 //    Rolar SEM mexer o mouse (roda do mouse; Firefox/Safari não mandam `pointermove`): `scroll` em captura no scope; com o ponteiro dentro e uma âncora já enviada, avisa `mover(null)` UMA vez ("na dúvida, não desenhar").
-//    Mexer o mouse E rolar ao mesmo tempo: toda rolagem com o ponteiro dentro abre uma PAUSA de 125 ms (`PAUSA_APOS_ROLAR_MS`); nela a conta do quadro é descartada (nada enviado, `enviouAncora` não rearma) e a seta volta 125 ms depois da última rolagem.
+//    Mexer o mouse E rolar ao mesmo tempo: toda rolagem com o ponteiro dentro abre uma PAUSA de 125 ms (`PAUSA_APOS_ROLAR_MS`); nela a conta do quadro é descartada (nada enviado, `enviouAncora` não rearma). A seta NÃO volta sozinha: volta no próximo movimento do mouse depois da pausa (um movimento dentro da pausa é descartado).
 //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
@@ -32,7 +32,7 @@ export type CursoresDoRegistroProps = {
 
 /** De quanto em quanto tempo a seta é conferida de novo, com o cursor parado: pega a seção que abre acima e empurra o campo. */
 const RELOGIO_REPOSICAO_MS = 250;
-/** Depois de uma rolagem com o ponteiro dentro, a seta volta 125 ms depois da última rolagem (rolar e mexer ao mesmo tempo não manda uma mensagem por quadro). */
+/** Depois de uma rolagem com o ponteiro dentro, o envio fica em pausa por 125 ms a partir da última rolagem: um movimento do mouse dentro da pausa é descartado, e a seta volta no próximo movimento depois dela (rolar e mexer ao mesmo tempo não manda uma mensagem por quadro). */
 const PAUSA_APOS_ROLAR_MS = 125;
 /** A transição da seta não vale na camada fixa (ficaria atrás da rolagem). O `>` só casa na CAMADA das setas, que é a mãe direta de cada seta. */
 const SEM_TRANSICAO = "[&>[data-cursor-ao-vivo]]:transition-none";
