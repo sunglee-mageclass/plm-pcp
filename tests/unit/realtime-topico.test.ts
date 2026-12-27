@@ -51,8 +51,8 @@ describe("opções dos canais", () => {
   it("presença: sempre PRIVADA, com a chave da aba e sem eco do broadcast", () => {
     expect(opcoesCanalPresenca("u::a")).toEqual({ config: { private: true, presence: { key: "u::a" }, broadcast: { self: false } } });
   });
-  it("dados: só a constante decide (nasce FALSE até a prova P5b da Tarefa 11)", () => {
-    expect(CANAL_DADOS_PRIVADO).toBe(false);
+  it("dados: só a constante decide (TRUE desde a prova P5b da Tarefa 11: o canal privado entra e o evento chega só à loja)", () => {
+    expect(CANAL_DADOS_PRIVADO).toBe(true);
     expect(opcoesCanalDados()).toEqual({ config: { private: CANAL_DADOS_PRIVADO } });
   });
 });

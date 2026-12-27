@@ -62,10 +62,12 @@ export function opcoesCanalPresenca(presenceKey: string): { config: { private: t
 }
 
 /**
- * Canal de DADOS (`postgres_changes`): privado ou não? Nasce FALSE: a prova P5b da Tarefa 11 diz se o Realtime entrega `postgres_changes` num canal privado;
- * só então vira `true` (e o painel do Supabase pode fechar o "Allow public access"). Mudar aqui muda os 3 canais de dados de uma vez.
+ * Canal de DADOS (`postgres_changes`): privado ou não? `true` desde a prova P5b da Tarefa 11 (Realtime local, `tests/integration/seg-b-realtime-e2e.test.ts`): o canal privado ENTRA para quem é da loja
+ * e o evento do UPDATE chega só para a loja (a RLS da tabela continua valendo: usuário de outra loja não recebe, mesmo pedindo o mesmo card). Os 3 canais de dados mudam juntos por esta constante.
+ * Consequência medida (P6): a policy de `realtime.messages` é a MESMA da presença; quem for recusado na presença é recusado nos dados do mesmo escopo (a independência dos dois canais
+ * só vale para falhas que não sejam a policy). O que isto compra: com os dados privados, "Allow public access" pode ser desligado no painel sem derrubar o aviso de mudança alheia (P8, janela à parte).
  */
-export const CANAL_DADOS_PRIVADO: boolean = false;
+export const CANAL_DADOS_PRIVADO: boolean = true;
 
 /** Opções do canal de dados (`useColabRegistro`, `useRealtimeInvalidation`, `useIntegracaoAoVivo`): só a constante acima decide se é privado. */
 export function opcoesCanalDados(): { config: { private: boolean } } {
