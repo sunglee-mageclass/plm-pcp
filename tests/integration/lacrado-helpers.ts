@@ -99,6 +99,7 @@ export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
  */
 const E2_740_DOWN = "supabase/rollback/20261231999740_e2_grade_oc_down.sql";
 const E2_750_DOWN = "supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql";
+const E2_755_DOWN = "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql";
 const APLICAR_CORE = "public._aplicar_produto_ao_modelo_core(uuid)";
 const APLICAR_CORE_DEPOIS_750 = "e390be31844a06aa20e3ea92f2710567";
 const REABRIR_LACRADO_CORE = "public._reabrir_lacrado_core(uuid)";
@@ -107,6 +108,14 @@ const REABRIR_LACRADO_CORE_DEPOIS_740 = "1f5ffa44ac136670135e0aabc77716bd";
 export const md5ReabrirLacradoCore740 = (): { antes: string; depois: string } => ({ antes: REABRIR_LACRADO_CORE_ANTES_740, depois: REABRIR_LACRADO_CORE_DEPOIS_740 });
 export async function desfazE2_740DoLacradoSePreciso(c: Client): Promise<void> {
   exigeBancoLocal();
+  // LIFO: a 999755 (gatilho do vinculo produto-card; so funcao nova + 2 gatilhos) fica por cima da 999750 e sai antes de tudo; no-op sem ela no ar
+  if (noDisco(E2_755_DOWN) && (await c.query("SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_vinculo_oc' AND NOT t.tgisinternal) AS v")).rows[0].v === true) {
+    try {
+      await aplicarArquivo(c, E2_755_DOWN);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
   // LIFO: a 999750 (aposenta o "Aplicar ao modelo") fica por cima da 999740 e sai antes; pino "ANTES ou DEPOIS" do nucleo dela (no-op sem ela no ar)
   if (noDisco(E2_750_DOWN) && (await md5De(c, APLICAR_CORE)) === APLICAR_CORE_DEPOIS_750) {
     try {

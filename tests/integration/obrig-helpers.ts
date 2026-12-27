@@ -204,6 +204,13 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     vivaSql: "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public._aplicar_produto_ao_modelo_core(uuid)'))) = 'e390be31844a06aa20e3ea92f2710567', false) AS v",
     down: "supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql",
   },
+  {
+    // 999755 (Deploy E parte d / E2, Tarefa 6, correcao F1): funcao nova do gatilho + 2 gatilhos (trg_aac_e2_vinculo_oc em produtos_acabados e produtos_importados); NAO redefine funcao. Por cima da 999750: sai ANTES (LIFO). Viva = o gatilho existe.
+    // Sem `_down_drop` aqui (a funcao inerte fica; quem apaga e o ciclo da propria 755 em e2-grade-helpers).
+    id: "999755",
+    vivaSql: "SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_vinculo_oc' AND NOT t.tgisinternal) AS v",
+    down: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql",
+  },
 ];
 
 /**

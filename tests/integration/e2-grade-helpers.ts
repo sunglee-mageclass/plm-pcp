@@ -50,13 +50,20 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: null,
     guc: null,
   },
+  // T6 (correcao F1): o gatilho do vinculo produto-card (funcao nova + 2 gatilhos, nenhuma funcao redefinida). Por cima da 750: sai ANTES dela (LIFO).
+  "999755": {
+    mig: "supabase/migrations/20261231999755_e2_grade_vinculo_oc.sql",
+    down: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql",
+    drop: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql",
+    guc: "app.confirmo_apagar_e2_grade",
+  },
 };
 
 /** Ordem de cima para baixo da cadeia (a mais nova primeiro): quem vem por cima sai antes (LIFO). Cada tarefa da frente acrescenta a sua migration aqui. */
-export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"], "999740": ["999750"] };
+export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"], "999740": ["999750"], "999750": ["999755"] };
 
 /** As funcoes NOVAS de cada migration (para saber se ela esta no ar e se o `_down_drop` ja apagou). */
-const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)" };
+const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)", "999755": "public._grade_comprado_vinculo_trava()" };
 
 /**
  * T2-c5: o ciclo da migration de baixo (`_down_drop` da 710) recusa com a migration de cima no ar (as funcoes dela citam a base). Desfaz NESTA txn as sucessoras no ar
@@ -302,8 +309,25 @@ export async function aplicarAoModeloAposentado(c: Client): Promise<boolean> {
   return false;
 }
 
-/** Desfaz NESTA txn a 999750 (o `_down` devolve o texto de ANTES; nao ha `_down_drop`). LIFO: a 750 fica por cima da 740. No-op sem ela no ar. */
+/** md5 da funcao do gatilho da 999755 (`_grade_comprado_vinculo_trava`, NOVA: sem texto de ANTES) e o nome do gatilho nas 2 tabelas do produto. */
+export const MD5_755 = "eaf156992ee7aa51ca22dbe942c25817";
+export const SIG_755 = "public._grade_comprado_vinculo_trava()";
+
+/** A 999755 esta no ar NESTA txn? (o gatilho `trg_aac_e2_vinculo_oc` existe em alguma das 2 tabelas do produto) */
+export async function vinculoOcNoAr(c: Client): Promise<boolean> {
+  return (
+    await c.query("SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_vinculo_oc' AND NOT t.tgisinternal AND t.tgrelid IN ('public.produtos_acabados'::regclass, 'public.produtos_importados'::regclass)) AS v")
+  ).rows[0].v === true;
+}
+
+/** Desfaz NESTA txn a 999755 (o `_down` apaga os 2 gatilhos; a funcao fica inerte, o `_down_drop` e do ciclo). LIFO: a 755 fica por cima da 750. No-op sem ela no ar. */
+export async function desfazE2_755SePreciso(c: Client): Promise<void> {
+  if (await vinculoOcNoAr(c)) await aplicaE2(c, "999755", "down");
+}
+
+/** Desfaz NESTA txn a 999750 (o `_down` devolve o texto de ANTES; nao ha `_down_drop`). LIFO: a 750 fica por cima da 740 e a 755 por cima dela (sai primeiro). No-op sem ela no ar. */
 export async function desfazE2_750SePreciso(c: Client): Promise<void> {
+  await desfazE2_755SePreciso(c); // LIFO: a 999755 sai antes da 999750
   if (await aplicarAoModeloAposentado(c)) await aplicaE2(c, "999750", "down");
 }
 

@@ -3,7 +3,8 @@
  * Quem grava a grade (`modelo_grades`, as variantes do produto, os itens da OC) e quem chama `_e1_grade_gravar` e lido do TEXTO VIVO das funcoes (`pg_proc.prosrc`) e comparado com listas FIXAS,
  * uma por alvo, cada nome com a sua CLASSE da Sondagem do plano. Funcao nova fora da lista = o teste falha ("escritor novo: classifique e chame o espelho"); funcao `espelha` cujo texto nao cita
  * a funcao de espelho da classe = falha. Tambem fixa: os escritores de `modelos.origem` e o gatilho `trg_aac_e2_origem_oc` que os cobre; as funcoes aposentadas/de sistema; o dado do Plan. Tecido
- * (0 vagas ligadas a card comprado); o privilegio de escrita direta; e o desvio "desligar o produto do card, trocar a origem, religar" feito como `authenticated`.
+ * (0 vagas ligadas a card comprado); o privilegio de escrita direta; e o desvio "desligar o produto do card, trocar a origem, religar" feito como `authenticated`, que a 999755
+ * (gatilho `trg_aac_e2_vinculo_oc`, correcao F1) RECUSA (`vinculo_com_oc`): recusas, passes (nulo -> card, desligar sem OC, excluir o card), estado real sem OC, Lacrado, controle negativo e ciclo.
  * So leitura no catalogo + transacoes revertidas (BEGIN...ROLLBACK), copia local. O teste NUNCA aplica migration.
  *
  * Classes (as 6 do plano mais as que a Sondagem descreve em prosa):
@@ -18,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, withTx, um, ehBancoLocal, comoUsuario, USER_TESTE } from "./db";
-import { T, criaGrupo, criaOc, criaProduto, jwt, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, desfazE2_755SePreciso, idaVoltaE2, jwt, marcaCard, MD5_755, SIG_755, vinculoOcNoAr, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
@@ -230,6 +231,20 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): anti-drift dos escritores da grad
                           AND pg_get_triggerdef(t.oid) ~ 'BEFORE UPDATE OF origem ON public.modelos FOR EACH ROW WHEN \\(\\(old.origem IS DISTINCT FROM new.origem\\)\\)') AS ok`,
       );
       expect(g.ok, "trg_aac_e2_origem_oc: BEFORE UPDATE OF origem, FOR EACH ROW, WHEN origem muda, habilitado, ligado a _grade_comprado_origem_trava()").toBe(true);
+      // sistema (T6-F1): a funcao do gatilho do vinculo produto-card (999755) e os 2 gatilhos existem e nao gravam nenhum alvo
+      const v = await textoDe(c, "_grade_comprado_vinculo_trava()");
+      expect(v).toContain("vinculo_com_oc");
+      for (const rx of [RX_MODELO_GRADES, RX_VARIANTES, RX_ITENS_OC, RX_E1]) expect(new RegExp(rx, "i").test(v), `gatilho do vinculo nao pode gravar (${rx})`).toBe(false);
+      for (const tab of ["produtos_acabados", "produtos_importados"]) {
+        const t = await um<{ ok: boolean }>(
+          c,
+          `SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = ('public.' || $1)::regclass AND t.tgname = 'trg_aac_e2_vinculo_oc' AND NOT t.tgisinternal AND t.tgenabled = 'O'
+                            AND t.tgfoid = to_regprocedure($2) AND t.tgtype = 19
+                            AND pg_get_triggerdef(t.oid) ~ ('BEFORE UPDATE OF modelo_id ON public\\.' || $1 || ' FOR EACH ROW WHEN \\(\\(\\(old.modelo_id IS NOT NULL\\) AND \\(old.modelo_id IS DISTINCT FROM new.modelo_id\\)\\)\\)')) AS ok`,
+          [tab, SIG_755],
+        );
+        expect(t.ok, `trg_aac_e2_vinculo_oc em ${tab}: BEFORE UPDATE OF modelo_id, FOR EACH ROW, WHEN o card antigo existia e o vinculo muda, habilitado, ligado a _grade_comprado_vinculo_trava()`).toBe(true);
+      }
     });
   });
 
@@ -332,33 +347,183 @@ async function usuarioSoPlanejamento(c: Client): Promise<string> {
   return id;
 }
 
-describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): desvio do gatilho da origem (card com OC): desligar o produto, trocar a origem, religar, tudo como `authenticated`", () => {
+/** Outro card da mesma loja e da mesma origem do produto, sem produto (alvo de uma troca de card). */
+async function outroCard(c: Client, fam: Fam): Promise<string> {
+  return (await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, $3) RETURNING id", [T, `E2G outro card ${randomUUID().slice(0, 8)}`, fam === "pa" ? "revenda" : "importado"])).id;
+}
+const ligadoA = async (c: Client, fam: Fam, produto: string): Promise<string | null> => (await um<{ m: string | null }>(c, `SELECT modelo_id AS m FROM public.${tabPrd(fam)} WHERE id = $1`, [produto])).m;
+const origemDe = async (c: Client, card: string): Promise<string> => (await um<{ o: string }>(c, "SELECT origem AS o FROM public.modelos WHERE id = $1", [card])).o;
+/** Produto SEM card nem OC e (se `comOc`) com um item encomendado; fica logado o super admin. */
+async function semCard(c: Client, fam: Fam, comOc: boolean): Promise<CardProduto> {
+  await comoUsuario(c);
+  const grupo = await criaGrupo(c);
+  const p = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 }, semCard: true });
+  if (comOc) {
+    await jwt(c, null);
+    await criaOc(c, p, "encomendado", `OC-E2G-F1-${fam}`);
+    await comoUsuario(c);
+  }
+  return p;
+}
+
+describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1, 999755): o desvio 'desligar o produto, trocar a origem, religar' agora e RECUSADO `vinculo_com_oc` (tudo como `authenticated`)", () => {
   for (const fam of ["pa", "pi"] as const) {
     for (const quem of ["super_admin", "comum_so_planejamento"] as const) {
-      it(`${fam.toUpperCase()} / ${quem}: ACHADO ABERTO (parte b): unlink -> origem -> relink por UPDATE direto passa INTEIRO; o gatilho so cobre a troca com o produto ligado (este teste PINA o furo; quando a parte (b) fechar, troque as asserções do passo 2 e 3 para a recusa)`, async () => {
+      it(`${fam.toUpperCase()} / ${quem}: desligar o produto de um card com OC e recusado P0001 'vinculo_com_oc' (nada muda); trocar a origem segue recusada; trocar de card tambem; o desvio de 3 passos nao fecha`, async () => {
         await withTx(async (c) => {
           const uid = quem === "super_admin" ? USER_TESTE : await usuarioSoPlanejamento(c);
           const p = await montaComOc(c, fam, uid);
-          const origem0 = (await um<{ o: string }>(c, "SELECT origem AS o FROM public.modelos WHERE id = $1", [p.card])).o;
+          const outro = await outroCard(c, fam);
+          const origem0 = await origemDe(c, p.card!);
           const outra = origem0 === "interno" ? "revenda" : "interno";
-          // (0) CONTROLE: sem o desvio, com a OC o gatilho recusa a troca de origem (mesma sessao, mesmo usuario)
+          // (0) CONTROLE: a troca de origem direta segue recusada pelo gatilho do card
           const direto = await passoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1", [p.card, outra]);
-          expect(direto.erro?.message ?? "", `${quem}: controle - trocar a origem com a OC e recusado pelo gatilho`).toContain("origem_com_oc");
-          // (1) desliga o produto do card (so as colunas `modelo_id`/`mix_id` sao gravaveis por authenticated)
+          expect(direto.erro?.message ?? "", `${quem}: controle - trocar a origem com a OC e recusado pelo gatilho do card`).toContain("origem_com_oc");
+          // (1) desligar o produto: recusado, SEM efeito
           const unlink = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [p.produto]);
-          // (2) troca a origem: sem produto ligado o estado do card nao vem da OC e o gatilho deixa passar
+          expect({ code: unlink.erro?.code, message: unlink.erro?.message, n: unlink.n }, "desligar").toEqual({ code: "P0001", message: "vinculo_com_oc", n: 0 });
+          expect(await ligadoA(c, fam, p.produto), "o produto segue ligado ao card").toBe(p.card);
+          // (2) passos 2 e 3 do desvio: a origem NAO troca (o produto segue ligado) e o religar nem e preciso
           const troca = await passoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1", [p.card, outra]);
-          // (3) religa o produto
-          const relink = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = $2 WHERE id = $1`, [p.produto, p.card]);
-          const origemFim = (await um<{ o: string }>(c, "SELECT origem AS o FROM public.modelos WHERE id = $1", [p.card])).o;
-          const ligado = (await um<{ m: string | null }>(c, `SELECT modelo_id AS m FROM public.${tabPrd(fam)} WHERE id = $1`, [p.produto])).m;
-          const resumo = `unlink: ${unlink.erro?.message ?? `ok n=${unlink.n}`} | troca: ${troca.erro?.message ?? `ok n=${troca.n}`} | relink: ${relink.erro?.message ?? `ok n=${relink.n}`} | origem no fim: ${origemFim} (era ${origem0})`;
-          // o furo, como esta hoje: os 3 passos passam e o card com OC termina com a origem trocada e o produto religado
-          expect({ unlink: unlink.erro, n1: unlink.n, troca: troca.erro, n2: troca.n, relink: relink.erro, n3: relink.n }, resumo).toEqual({ unlink: null, n1: 1, troca: null, n2: 1, relink: null, n3: 1 });
-          expect(origemFim, resumo).toBe(outra);
-          expect(ligado, "o produto volta ligado ao mesmo card").toBe(p.card);
+          expect(troca.erro?.message ?? "", "trocar a origem depois do desligar recusado").toContain("origem_com_oc");
+          // (3) trocar o produto de card (A -> B) tambem e desligar o vinculo de A: recusado
+          const troca2 = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = $2 WHERE id = $1`, [p.produto, outro]);
+          expect({ code: troca2.erro?.code, message: troca2.erro?.message, n: troca2.n }, "trocar de card").toEqual({ code: "P0001", message: "vinculo_com_oc", n: 0 });
+          expect(await ligadoA(c, fam, p.produto), "segue no card de antes").toBe(p.card);
+          expect(await origemDe(c, p.card!), "a origem do card nao mudou").toBe(origem0);
         });
       });
     }
   }
+
+  for (const fam of ["pa", "pi"] as const) {
+    it(`${fam.toUpperCase()}: pedido RECEBIDO tambem recusa; produto em estado REAL por controle de qualidade confirmado SEM item de OC tambem recusa (criterio = estado <> 'livre', o da troca de origem)`, async () => {
+      await withTx(async (c) => {
+        await comoUsuario(c);
+        const grupo = await criaGrupo(c);
+        // (a) recebido
+        const a = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        await jwt(c, null);
+        await criaOc(c, a, "recebido", `OC-E2G-F1R-${fam}`);
+        await comoUsuario(c);
+        const ua = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [a.produto]);
+        expect(ua.erro?.message, "recebido").toBe("vinculo_com_oc");
+        // (b) real por CQ confirmado, sem OC (a semente da T3-n1): o estado e `real` e nao ha item
+        const b = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        await jwt(c, null);
+        await criaCq(c, b.card!, "confirmado");
+        const d = await um<{ e: string; item: string | null }>(c, "SELECT (public._grade_comprado_dono($1, $2) ->> 'estado') AS e, (public._grade_comprado_dono($1, $2) ->> 'item_id') AS item", [fam, b.produto]);
+        expect({ e: d.e, item: d.item }, "semente: estado real sem item de OC").toEqual({ e: "real", item: null });
+        await comoUsuario(c);
+        const ub = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [b.produto]);
+        expect(ub.erro?.message, "real por CQ confirmado sem OC").toBe("vinculo_com_oc");
+        expect(await ligadoA(c, fam, b.produto)).toBe(b.card);
+      });
+    });
+
+    it(`${fam.toUpperCase()}: PASSA - desligar o produto SEM OC; ligar produto sem card (nulo -> card) com e sem OC (UPDATE direto como a tela faz); excluir o card COM OC (o produto fica sem card, como hoje)`, async () => {
+      await withTx(async (c) => {
+        await comoUsuario(c);
+        const grupo = await criaGrupo(c);
+        // desligar sem OC (estado livre)
+        const l = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        const ul = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [l.produto]);
+        expect({ erro: ul.erro, n: ul.n }, "desligar sem OC passa").toEqual({ erro: null, n: 1 });
+        expect(await ligadoA(c, fam, l.produto)).toBeNull();
+        // nulo -> card SEM OC e COM OC (D1 = B: so recusa quem JA tinha card)
+        for (const comOc of [false, true]) {
+          const p = await semCard(c, fam, comOc);
+          const card = await outroCard(c, fam);
+          const r = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = $2 WHERE id = $1`, [p.produto, card]);
+          expect({ comOc, erro: r.erro, n: r.n }, "nulo -> card passa").toEqual({ comOc, erro: null, n: 1 });
+          expect(await ligadoA(c, fam, p.produto)).toBe(card);
+        }
+        // excluir o card cujo produto tem OC (D2): a FK solta o produto com o card ja apagado; o gatilho pula (comportamento de hoje)
+        const x = await montaComOc(c, fam, USER_TESTE);
+        const del = await passoAuth(c, "DELETE FROM public.modelos WHERE id = $1", [x.card]);
+        expect({ erro: del.erro, n: del.n }, "excluir o card com OC segue passando").toEqual({ erro: null, n: 1 });
+        expect(await ligadoA(c, fam, x.produto), "o produto fica sem card").toBeNull();
+        expect((await um<{ n: string }>(c, `SELECT count(*)::text AS n FROM public.${tabPrd(fam)} WHERE id = $1`, [x.produto])).n, "o produto continua existindo").toBe("1");
+      });
+    });
+
+    it(`${fam.toUpperCase()}: o botao 'Criar card em Planejamento' (criar_card_produto_*) SEGUE passando em produto COM item de OC (nulo -> card novo)`, async () => {
+      await withTx(async (c) => {
+        const p = await semCard(c, fam, true);
+        const rpc = fam === "pa" ? "criar_card_produto_acabado" : "criar_card_produto_importado";
+        const r = await passoAuth(c, `SELECT public.${rpc}($1)`, [p.produto]);
+        expect({ erro: r.erro, n: r.n }, "criar card com OC passa").toEqual({ erro: null, n: 1 });
+        expect(await ligadoA(c, fam, p.produto), "o produto ficou ligado ao card novo").not.toBeNull();
+      });
+    });
+
+    it(`${fam.toUpperCase()}: o Lacrado vence quando os dois valem (card lacrado + OC: desligar volta o codigo do Lacrado 'lacrado_grade_travada', nao 'vinculo_com_oc')`, async () => {
+      await withTx(async (c) => {
+        const p = await montaComOc(c, fam, USER_TESTE);
+        await jwt(c, null);
+        await marcaCard(c, p.card!, { lacrado: true });
+        await comoUsuario(c);
+        const u = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [p.produto]);
+        expect(u.erro?.message ?? "", "o Lacrado roda antes (aab < aac) e mantem o proprio codigo").toContain("lacrado_grade_travada");
+        expect(u.erro?.message ?? "").not.toContain("vinculo_com_oc");
+      });
+    });
+
+    it(`${fam.toUpperCase()}: CONTROLE NEGATIVO - sem a 999755 (o _down apaga os gatilhos) o mesmo desligar PASSA; com a ida de novo volta a recusa (a recusa e deste gatilho)`, async () => {
+      await withTx(async (c) => {
+        const p = await montaComOc(c, fam, USER_TESTE);
+        expect(await vinculoOcNoAr(c), "a 999755 esta no ar na copia").toBe(true);
+        await jwt(c, null);
+        await desfazE2_755SePreciso(c);
+        await comoUsuario(c);
+        expect(await vinculoOcNoAr(c), "o _down apagou os gatilhos").toBe(false);
+        const livre = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [p.produto]);
+        expect({ erro: livre.erro, n: livre.n }, "sem o gatilho o desligar passa").toEqual({ erro: null, n: 1 });
+        await c.query("UPDATE public." + tabPrd(fam) + " SET modelo_id = $2 WHERE id = $1", [p.produto, p.card]);
+        await jwt(c, null);
+        await aplicaE2(c, "999755", "ida");
+        await comoUsuario(c);
+        const de_novo = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [p.produto]);
+        expect(de_novo.erro?.message, "com a ida de novo recusa").toBe("vinculo_com_oc");
+      });
+    });
+  }
+
+  it("ESTRUTURA: ordem dos BEFORE UPDATE (Lacrado < nosso < colab_rev < pa/pi < integracao), funcao DEFINER com search_path fixo, md5 pinado, EXECUTE fechado para public/anon/authenticated; ciclo ida -> _down -> _down_drop -> ida (md5/ACL iguais)", async () => {
+    await withTx(async (c) => {
+      for (const tab of ["produtos_acabados", "produtos_importados"]) {
+        const nomes = (await c.query("SELECT t.tgname FROM pg_trigger t WHERE t.tgrelid = ('public.' || $1)::regclass AND NOT t.tgisinternal AND t.tgtype & 2 = 2 AND t.tgtype & 16 = 16 AND t.tgtype & 1 = 1 ORDER BY t.tgname", [tab])).rows.map((r) => r.tgname as string);
+        const i = nomes.indexOf("trg_aac_e2_vinculo_oc");
+        expect(i, `${tab}: gatilho presente`).toBeGreaterThan(-1);
+        expect(nomes.indexOf("trg_aab_lacrado_produto"), `${tab}: o Lacrado roda antes`).toBeLessThan(i);
+        expect(nomes.findIndex((n) => n.startsWith("trg_colab_rev_")), `${tab}: colab_rev depois`).toBeGreaterThan(i);
+        expect(nomes.indexOf("trg_zz_integracao_trava"), `${tab}: integracao por ultimo`).toBeGreaterThan(i);
+      }
+      const f = await um<{ md5: string; definer: boolean; cfg: string; pub: boolean; anon: boolean; auth: boolean; acl: string | null }>(
+        c,
+        `SELECT md5(pg_get_functiondef(p.oid)) AS md5, p.prosecdef AS definer, p.proconfig::text AS cfg, p.proacl::text AS acl,
+                has_function_privilege('public', p.oid, 'EXECUTE') AS pub, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth
+           FROM pg_proc p WHERE p.oid = to_regprocedure($1)`,
+        [SIG_755],
+      );
+      expect({ md5: f.md5, definer: f.definer, cfg: f.cfg, pub: f.pub, anon: f.anon, auth: f.auth }).toEqual({ md5: MD5_755, definer: true, cfg: "{search_path=public}", pub: false, anon: false, auth: false });
+      const acl0 = f.acl;
+      await jwt(c, null);
+      let semGuc: { code?: string; message: string } | null = null;
+      ({ semGuc } = await idaVoltaE2(c, "999755", {
+        depoisIda: async () => expect(await vinculoOcNoAr(c), "ida: gatilhos criados").toBe(true),
+        depoisDown: async () => {
+          expect(await vinculoOcNoAr(c), "_down: gatilhos apagados").toBe(false);
+          expect((await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SIG_755])).m, "_down: a funcao nova fica inerte").toBe(MD5_755);
+        },
+        depoisDrop: async () => expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure($1) IS NULL AS ok", [SIG_755])).ok, "_down_drop: funcao apagada").toBe(true),
+        depoisIdaDeNovo: async () => {
+          const r = await um<{ m: string; acl: string | null }>(c, "SELECT md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [SIG_755]);
+          expect({ m: r.m, acl: r.acl }, "ida de novo: md5 e ACL iguais").toEqual({ m: MD5_755, acl: acl0 });
+          expect(await vinculoOcNoAr(c), "ida de novo: gatilhos de volta").toBe(true);
+        },
+      }));
+      expect(semGuc?.message ?? "", "_down_drop sem o GUC recusa").toContain("confirme na mesma sessao");
+    });
+  });
 });
