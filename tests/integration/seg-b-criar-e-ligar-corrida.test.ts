@@ -77,6 +77,7 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
   let B: Client;
   let semMarcaAntes = true;
   const meus = { piProds: [] as string[] };
+  let piModulo: { mudou: boolean; valor: unknown } = { mudou: false, valor: null }; // a Cena liga produto_acabado e nao produto_importado: o caso 4 liga e devolve
   let seq = 0;
   /** Apaga o que so este arquivo cria (Importado: OCs, produtos); os cards entram em `priv.r.modelos` e saem na limpeza da Cena. ANTES da Cena (as FKs de grupo/empresa). */
   const limpaMeus = async (): Promise<void> => {
@@ -98,6 +99,11 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     const antes = await contaMarca(dono, cena.marca, Object.values(cena.u));
     semMarcaAntes = Object.values(antes).every((x) => x === 0);
     await cena.prepara(dono);
+    const modPi = (await dono.query(`SELECT modules->'produto_importado' AS v FROM public.tenant_config WHERE tenant_id = $1`, [T])).rows[0].v as unknown;
+    if (modPi !== true) {
+      piModulo = { mudou: true, valor: modPi };
+      await dono.query(`UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{"produto_importado": true}'::jsonb WHERE tenant_id = $1`, [T]);
+    }
     A = await conecta();
     B = await conecta();
     for (const c of [A, B]) await c.query("SET lock_timeout = '40s'");
@@ -115,6 +121,14 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
       if (dono) {
         await limpaMeus();
         await cena.limpa(dono);
+        if (piModulo.mudou) {
+          await dono.query(
+            piModulo.valor === null || piModulo.valor === undefined
+              ? `UPDATE public.tenant_config SET modules = modules - 'produto_importado' WHERE tenant_id = $1`
+              : `UPDATE public.tenant_config SET modules = modules || jsonb_build_object('produto_importado', $2::jsonb) WHERE tenant_id = $1`,
+            piModulo.valor === null || piModulo.valor === undefined ? [T] : [T, JSON.stringify(piModulo.valor)],
+          );
+        }
       }
     } finally {
       for (const c of [A, B, dono]) await c?.end().catch(() => {});
