@@ -67,6 +67,8 @@ describe.skipIf(!RODA)("E2 Tarefa 3 (I1): ordem unica de travas, 2 conexoes reai
       throw e;
     }
   }
+  /** Erros da limpeza (nunca engolidos): o teste COMMITA de verdade, entao sobra na copia = falha. Tenta TODOS os DELETE mesmo se um falhar e o `afterAll` falha com a lista. */
+  const errosLimpeza: string[] = [];
   async function limpa(s: Sem): Promise<void> {
     for (const q of [
       ["DELETE FROM public.cad WHERE id = $1", s.cad],
@@ -74,7 +76,22 @@ describe.skipIf(!RODA)("E2 Tarefa 3 (I1): ordem unica de travas, 2 conexoes reai
       ["DELETE FROM public.produtos_acabados WHERE id = $1", s.produto],
       ["DELETE FROM public.modelos WHERE id = $1", s.card],
       ["DELETE FROM public.grupos_produto WHERE id = $1", s.grupo],
-    ] as const) await admin.query(q[0], [q[1]]).catch(() => {});
+    ] as const) {
+      try {
+        await admin.query(q[0], [q[1]]);
+      } catch (e) {
+        errosLimpeza.push(`${q[0]} [${q[1]}]: ${(e as Error).message}`);
+      }
+    }
+    // a semente tem de ter sumido (um DELETE que nao apaga nada nao da erro)
+    for (const [tab, id] of [["cad", s.cad], ["produtos_acabados", s.produto], ["modelos", s.card], ["grupos_produto", s.grupo]] as const) {
+      try {
+        const n = (await um<{ n: number }>(admin, `SELECT count(*)::int AS n FROM public.${tab} WHERE id = $1`, [id])).n;
+        if (n !== 0) errosLimpeza.push(`sobrou em ${tab}: ${id}`);
+      } catch (e) {
+        errosLimpeza.push(`conferencia de ${tab} [${id}]: ${(e as Error).message}`);
+      }
+    }
   }
 
   beforeAll(async () => {
@@ -87,6 +104,7 @@ describe.skipIf(!RODA)("E2 Tarefa 3 (I1): ordem unica de travas, 2 conexoes reai
   });
   afterAll(async () => {
     if (admin) await admin.end().catch(() => {});
+    if (errosLimpeza.length) throw new Error(`a limpeza da semente (COMMIT real na copia local) falhou ou deixou sobra:\n${errosLimpeza.join("\n")}`);
   });
 
   for (const porta of ["salvar_modelo_bom", "salvar_card_planejamento"] as const) {
