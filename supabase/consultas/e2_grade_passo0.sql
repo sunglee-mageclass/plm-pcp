@@ -488,7 +488,7 @@ fm AS (
                  ('_imp_custo_landed(uuid)', '47744a97ff682fd3d0fc7faa640786e9'),
                  ('_integracao_campo_travado(uuid,text)', '798bcba30f1f75be96ae55079bc19767')) v(sig, h))
 SELECT '5a preco (resumo)' AS parte, o AS n, contagem, pa, pi, nota FROM (
-  SELECT 0 AS o, 'AUSENTE: a lista do acerto so existe depois da 999760 (as linhas 10-26 ficam em 0; a 1 e as 30-32 valem desde ja)' AS contagem, NULL::bigint AS pa, NULL::bigint AS pi, '' AS nota FROM ex WHERE NOT tem
+  SELECT 0 AS o, 'AUSENTE: a lista do acerto so existe depois da 999760 (as linhas 10-27 ficam em 0; a 1 e as 30-32 valem desde ja)' AS contagem, NULL::bigint AS pa, NULL::bigint AS pi, '' AS nota FROM ex WHERE NOT tem
 UNION ALL
   SELECT 1, 'funcoes da conta de preco com o MESMO texto da copia local (de 4)', n_igual, NULL::bigint, CASE WHEN n_igual = 4 THEN 'ok' ELSE 'PARE: a conta da parte 5 foi escrita sobre o texto da copia local; releia _pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed e _integracao_campo_travado em producao e ajuste a conta' END FROM fm
 UNION ALL
