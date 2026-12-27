@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
-import { withTx, um, RODA_SEGB, comoUsuario, exigeParticaoRealtimeHoje } from "./seg-b-helpers";
+import { withTx, um, RODA_SEGB, comoUsuarioRls, exigeParticaoRealtimeHoje } from "./seg-b-helpers";
 import { aplicarArquivo } from "./mig-txn";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -73,7 +73,7 @@ async function semeia(c: Client, topico: string, ext = "broadcast"): Promise<str
 /** Quantas linhas (0 ou 1) a pessoa `uid` ENXERGA da linha-modelo do `topico`, com a conexão no `topico` (papel authenticated + claims + realtime.topic). */
 async function le(c: Client, uid: string, topico: string): Promise<number> {
   const id = await semeia(c, topico);
-  return comoUsuario(c, uid, async () => {
+  return comoUsuarioRls(c, uid, async () => {
     await c.query(`SELECT set_config('realtime.topic', $1, true)`, [topico]);
     return (await c.query(`SELECT count(*)::int AS n FROM realtime.messages WHERE id = $1`, [id])).rows[0].n as number;
   });
@@ -82,7 +82,7 @@ async function le(c: Client, uid: string, topico: string): Promise<number> {
 /** Tenta INSERT em realtime.messages como a pessoa, com a conexão no `topico`: 'ok' ou 'recusado' (42501, violação de RLS); qualquer outro erro sobe. */
 async function insere(c: Client, uid: string, topico: string, ext = "presence"): Promise<"ok" | "recusado"> {
   try {
-    await comoUsuario(c, uid, async () => {
+    await comoUsuarioRls(c, uid, async () => {
       await c.query(`SELECT set_config('realtime.topic', $1, true)`, [topico]);
       const r = await c.query(`INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, $2, true)`, [topico, ext]);
       if (r.rowCount !== 1) throw new Error("INSERT sem linha afetada");
@@ -94,7 +94,7 @@ async function insere(c: Client, uid: string, topico: string, ext = "presence"):
   }
 }
 
-/** Como o papel `anon` (só a chave pública do site, sem login): claims `{role:'anon'}` + SET LOCAL ROLE anon, dentro de um SAVEPOINT. (O `comoUsuario` do helper fixa `authenticated`.) */
+/** Como o papel `anon` (só a chave pública do site, sem login): claims `{role:'anon'}` + SET LOCAL ROLE anon, dentro de um SAVEPOINT. (O `comoUsuarioRls` do helper fixa `authenticated`.) */
 async function comoAnon<R>(c: Client, fn: () => Promise<R>): Promise<R> {
   const antes = (await c.query(`SELECT coalesce(current_setting('request.jwt.claims', true), '') AS v`)).rows[0].v as string;
   await c.query("SAVEPOINT segb_anon");
@@ -135,7 +135,7 @@ async function semSub<R>(c: Client, fn: () => Promise<R>): Promise<R> {
 type Nome = { user_id: string; nome: string };
 /** `colab_nomes(ids)` como a pessoa `uid`; devolve as linhas (ordenadas por user_id). */
 const nomes = (c: Client, uid: string, ids: string[]): Promise<Nome[]> =>
-  comoUsuario(c, uid, async () => (await c.query(`SELECT * FROM public.colab_nomes($1::uuid[])`, [ids])).rows as Nome[]);
+  comoUsuarioRls(c, uid, async () => (await c.query(`SELECT * FROM public.colab_nomes($1::uuid[])`, [ids])).rows as Nome[]);
 /** O erro (código + mensagem) de uma chamada que deve falhar; passou = lança. */
 async function erroDe(c: Client, uid: string | null, ids: string[]): Promise<{ code: string; message: string }> {
   const chama = async () => {
@@ -143,7 +143,7 @@ async function erroDe(c: Client, uid: string | null, ids: string[]): Promise<{ c
   };
   try {
     if (uid === null) await comoAnon(c, chama);
-    else await comoUsuario(c, uid, chama);
+    else await comoUsuarioRls(c, uid, chama);
   } catch (e: any) {
     return { code: e.code, message: String(e.message) };
   }
@@ -230,7 +230,7 @@ describe.skipIf(!RODA_SEGB)("seg-b T9 (999805): presença privada por loja", () 
       }
       // sem tópico na conexão (GUC vazio): nada é lido, nem pelo dono da loja
       const id = await semeia(c, `t:${X}:controle`);
-      const semTopico = await comoUsuario(c, U.x1, async () => {
+      const semTopico = await comoUsuarioRls(c, U.x1, async () => {
         await c.query(`SELECT set_config('realtime.topic', '', true)`);
         return (await c.query(`SELECT count(*)::int AS n FROM realtime.messages WHERE id = $1`, [id])).rows[0].n as number;
       });
@@ -293,7 +293,7 @@ describe.skipIf(!RODA_SEGB)("seg-b T9 (999805): presença privada por loja", () 
       );
       expect(f).toEqual({ w_anon: false, w_auth: true, n_anon: false, n_auth: false, n_public: false, w_public: false });
       // na prática: authenticated chamando o núcleo direto = 42501
-      const e = await comoUsuario(c, U.x1, async () => {
+      const e = await comoUsuarioRls(c, U.x1, async () => {
         await c.query("SAVEPOINT segb_nucleo");
         try {
           await c.query(`SELECT * FROM public._colab_nomes_core($1::uuid[])`, [[U.x1]]);
@@ -337,7 +337,7 @@ describe.skipIf(!RODA_SEGB)("seg-b T9 (999805): colab_nomes — o nome pelo banc
       expect(porId(await nomes(c, U.y1, [U.x1, U.y1, U.sup, U.xadm]))).toEqual({ [U.y1]: NOMES.y1, [U.sup]: NOMES.sup });
       // lista vazia e nula: nenhuma linha, sem erro
       expect(await nomes(c, U.x1, [])).toEqual([]);
-      expect((await comoUsuario(c, U.x1, async () => (await c.query(`SELECT * FROM public.colab_nomes(NULL)`)).rows)).length).toBe(0);
+      expect((await comoUsuarioRls(c, U.x1, async () => (await c.query(`SELECT * FROM public.colab_nomes(NULL)`)).rows)).length).toBe(0);
     });
   });
 

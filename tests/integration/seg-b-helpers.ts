@@ -15,9 +15,9 @@ export const RODA_SEGB = hasDb && ehBancoLocal();
 /**
  * Roda `fn` como o papel `authenticated` do PostgREST, com o JWT de `userId` (RLS vale, `auth.uid()` = userId).
  * Dentro de um SAVEPOINT: se `fn` lançar (ex.: 42501), a txn do teste continua usável e papel e claims voltam ao que eram.
- * (O `comoUsuario` de db.ts só põe o JWT e segue como `postgres`, onde a RLS não vale; este é o da parte (b): nome do plano, importe só um dos dois sem alias.)
+ * (O `comoUsuario` de db.ts, de outra assinatura, só põe o JWT e segue como `postgres`, onde a RLS não vale; este é o `comoUsuarioRls` da parte (b), com nome próprio para ninguém importar um no lugar do outro.)
  */
-export async function comoUsuario<R>(c: Client, userId: string, fn: () => Promise<R>): Promise<R> {
+export async function comoUsuarioRls<R>(c: Client, userId: string, fn: () => Promise<R>): Promise<R> {
   const antes = (await c.query("SELECT coalesce(current_setting('request.jwt.claims', true), '') AS v")).rows[0].v as string;
   await c.query("SAVEPOINT segb_como");
   try {
@@ -130,6 +130,8 @@ export async function legadoSemTravaDeLoja(c: Client, tabela: string, opts: { es
       EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_ins';
       EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_upd';
     END IF; END $$`);
+  // PRESSUPOSTO: "voltar ao modo adiado" so e igual ao estado de antes porque, hoje, TODA restricao adiavel do banco e INITIALLY DEFERRED (18 na copia de 27/dez, 0 DEFERRABLE INITIALLY IMMEDIATE em qualquer schema).
+  // Se um dia nascer uma DEFERRABLE INITIALLY IMMEDIATE, este comando a deixa ADIADA no resto do teste (o ROLLBACK do fim a esconde): trocar por SET CONSTRAINTS ALL IMMEDIATE (mais rigido) ou por um SET CONSTRAINTS nominal.
   if (opts.esvaziaAdiados) await c.query("SET CONSTRAINTS ALL DEFERRED");
 }
 

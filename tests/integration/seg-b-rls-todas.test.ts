@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
-import { withTx, um, RODA_SEGB, comoUsuario, usuariosComunsDeDuasLojas, type UsuarioComum } from "./seg-b-helpers";
+import { withTx, um, RODA_SEGB, comoUsuarioRls, usuariosComunsDeDuasLojas, type UsuarioComum } from "./seg-b-helpers";
 import { aplicarArquivo } from "./mig-txn";
 
 const MIG = "supabase/migrations/20261231999800_seg_b_rls_bkp.sql";
@@ -25,7 +25,7 @@ type R = { ok: true; n: number } | { ok: false; code: string };
 /** Tenta `sql` como o usuário comum `uid` (authenticated). n = count(*) do SELECT ou linhas afetadas do UPDATE/DELETE. */
 async function tentar(c: Client, uid: string, sql: string): Promise<R> {
   try {
-    return await comoUsuario(c, uid, async () => {
+    return await comoUsuarioRls(c, uid, async () => {
       const leitura = /^\s*SELECT/i.test(sql);
       // UPDATE/DELETE de prova rodam dentro de um savepoint desfeito: o que um usuário apagaria não esconde o furo do usuário seguinte
       if (!leitura) await c.query("SAVEPOINT segb_op");
@@ -77,6 +77,9 @@ const contar = async (c: Client, t: string) => Number((await um<{ n: string }>(c
 /** Os dois usuários comuns (lojas diferentes) não leem, não apagam e não mudam nada em NENHUMA `_bkp_%`; o dono (postgres) segue vendo tudo. */
 async function confereBkpsFechadas(c: Client, usuarios: UsuarioComum[]): Promise<{ tabelas: number; comLinhas: number }> {
   const lista = await bkps(c); // "se existir": a FAXINA agendada pode apagar todas as _bkp_ reais; lista vazia nao e furo (quem chama decide pular)
+  // contagem INDEPENDENTE do filtro (sem LIKE nem escape): se o filtro de bkps() quebrar e devolver 0, o caso vivo nao pode virar "pulado" achando que a faxina limpou tudo
+  const reais = Number((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND left(relname, 5) = '_bkp_'`)).n);
+  expect(lista.length, `o filtro de _bkp_ achou ${lista.length} tabela(s), mas a copia tem ${reais} (contagem sem LIKE): filtro quebrado, nao e faxina`).toBe(reais);
   const furos: string[] = [];
   let comLinhas = 0;
   for (const t of lista) {

@@ -8,7 +8,7 @@
 // SÓ na cópia local; tudo em BEGIN…ROLLBACK (a 999802 é aplicada DENTRO da transação quando ainda não está viva; nunca \i).
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
-import { withTx, um, RODA_SEGB, comoUsuario, SEGB802_MD5, SEGB802_DOWN, md5Segb802, desfazSegB802SePreciso, segB802Viva } from "./seg-b-helpers";
+import { withTx, um, RODA_SEGB, comoUsuarioRls, SEGB802_MD5, SEGB802_DOWN, md5Segb802, desfazSegB802SePreciso, segB802Viva } from "./seg-b-helpers";
 import { TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 
@@ -115,7 +115,7 @@ describe.skipIf(!RODA_SEGB)("Tarefa 3 (999802): markup e REF leem cadastro só d
       const p = await palco(c);
       await aplicarArquivo(c, DOWN_801);
       await ida(c);
-      await comoUsuario(c, p.comumA, async () => {
+      await comoUsuarioRls(c, p.comumA, async () => {
         await c.query(`UPDATE public.modelos SET linha_id = $2 WHERE id = $1`, [p.cardA, p.b.linha]);
       });
       expect(await mk(c, p.cardA)).toBeNull();

@@ -21,7 +21,7 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from "@supaba
 import { createHmac, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { dbUrl, ehBancoLocal } from "./db";
-import { comoUsuario, exigeParticaoRealtimeHoje, withTx } from "./seg-b-helpers";
+import { comoUsuarioRls, exigeParticaoRealtimeHoje, withTx } from "./seg-b-helpers";
 import { REALTIME_INVALIDATION_TABLES } from "@/lib/realtime-invalidation-map";
 import {
   opcoesCanalDados, opcoesCanalPresenca, resolverTopico, topicoDaLoja, topicoGlobal,
@@ -156,6 +156,8 @@ const vistos = (o: Ouvinte) => new Set([...o.vistas]);
 const temKey = (o: Ouvinte, de: Ouvinte) => o.vistas.has(de.key);
 const entrou = (o: Ouvinte) => o.jaEntrou;
 const negado = (o: Ouvinte) => !o.jaEntrou && o.status === "CHANNEL_ERROR";
+/** Recusado PELA POLICY (a mensagem do CHANNEL_ERROR e a de autorizacao), nao por erro de servidor, topico malformado ou queda: so este vale como "a policy negou" em P3/P4 (o P2 confere a mesma mensagem). */
+const negadoPelaPolicy = (o: Ouvinte) => negado(o) && /Unauthorized|permission/i.test(o.erro ?? "");
 
 // ---------- a ÚNICA gravação comitada ----------
 async function gravacaoNeutra(cardId: string, tenantId: string): Promise<void> {
@@ -215,7 +217,7 @@ beforeAll(async () => {
 
   // controle do palco: o usuário de X LÊ o card (RLS de `modelos`); o de Y lê 0 (sem isso, "Y não recebeu" não prova nada).
   await withTx(async (c) => {
-    const lerCard = async (uid: string) => comoUsuario(c, uid, async () => (await c.query("SELECT count(*)::int AS n FROM public.modelos WHERE id = $1", [palco.card])).rows[0].n as number);
+    const lerCard = async (uid: string) => comoUsuarioRls(c, uid, async () => (await c.query("SELECT count(*)::int AS n FROM public.modelos WHERE id = $1", [palco.card])).rows[0].n as number);
     expect(await lerCard(palco.x1)).toBe(1);
     expect(await lerCard(palco.x2)).toBe(1);
     expect(await lerCard(palco.y1)).toBe(0);
@@ -366,7 +368,7 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
     const anon = await abrir({ rotulo: "anon em global", topico: tg, privado: true, jwt: null });
     expect(entrou(sX) && entrou(x1)).toBe(true);
     expect(entrou(sG1) && entrou(sG2)).toBe(true);
-    for (const o of [comum, adm, y, anon]) expect(negado(o), `${o.rotulo}: ${o.status} ${o.erro}`).toBe(true);
+    for (const o of [comum, adm, y, anon]) expect(negadoPelaPolicy(o), `${o.rotulo}: ${o.status} ${o.erro}`).toBe(true);
     await dorme(1500);
     expect(sX.vistas.has(x1.key) && x1.vistas.has(sX.key), "super admin e x1 se veem em X").toBe(true);
     expect(sG1.vistas.has(sG2.key) && sG2.vistas.has(sG1.key), "controle: 2 super admins se veem no global").toBe(true);
@@ -389,7 +391,7 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
       ["tt:<X>:canal", `tt:${palco.X}:${s}`],
     ];
     const tentativas = await Promise.all(forjados.map(([rot, topico]) => abrir({ rotulo: rot, topico, privado: true, jwt: token(palco.x1), userId: palco.x1 })));
-    tentativas.forEach((o, i) => expect(negado(o), `${forjados[i][0]}: ${o.status} ${o.erro}`).toBe(true));
+    tentativas.forEach((o, i) => expect(negadoPelaPolicy(o), `${forjados[i][0]}: ${o.status} ${o.erro}`).toBe(true));
     // controle positivo: o mesmo usuario entra no formato certo da propria loja
     const ok = await abrir({ rotulo: "x1 em t:<X>:canal", topico: topicoDaLoja(palco.X, s), privado: true, jwt: token(palco.x1), userId: palco.x1 });
     expect(entrou(ok)).toBe(true);
@@ -398,7 +400,7 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
     expect(entrou(yLegitimo), `${yLegitimo.status} ${yLegitimo.erro}`).toBe(true);
     // t:<nil>: nem o usuario de Y entra (so super admin atravessa qualquer loja)
     const yNil = await abrir({ rotulo: "y1 em t:<nil>", topico: `t:${NIL}:${s}`, privado: true, jwt: token(palco.y1), userId: palco.y1 });
-    expect(negado(yNil)).toBe(true);
+    expect(negadoPelaPolicy(yNil), `y1 em t:<nil>: ${yNil.status} ${yNil.erro}`).toBe(true);
     // (a loja INATIVA de verdade nao e provada aqui: exigiria comitar `ativo=false`, fora da excecao; ela esta provada na Tarefa 9, em transacao revertida.)
   }, 120_000);
 

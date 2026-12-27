@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
-import { withTx, um, RODA_SEGB, comoUsuario } from "./seg-b-helpers";
+import { withTx, um, RODA_SEGB, comoUsuarioRls } from "./seg-b-helpers";
 import { TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 
@@ -130,7 +130,7 @@ type Res = { ok: true } | { ok: false; code: string; msg: string };
 /** Roda `fn` como o usuário `uid` (papel authenticated, RLS valendo, num savepoint); devolve o erro em vez de lançar. */
 async function como(c: Client, uid: string, fn: () => Promise<unknown>): Promise<Res> {
   try {
-    const r: any = await comoUsuario(c, uid, fn);
+    const r: any = await comoUsuarioRls(c, uid, fn);
     // UPDATE/DELETE que a RLS esconde "passam" com 0 linhas: isso não é um passe de verdade
     if (r && /^(UPDATE|DELETE)$/.test(String(r.command)) && r.rowCount === 0) return { ok: false, code: "0ROWS", msg: "0 linhas afetadas (RLS)" };
     return { ok: true };
