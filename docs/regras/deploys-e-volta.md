@@ -156,6 +156,8 @@ Cada `_down` abaixo guarda o md5 da função que a E2 trocou ("texto inesperado 
 | `20261231997500_obrig_importar_integracao_down`, `20261221170000_fechamento_fix_revisao_down` | `importar_produto_linha` |
 | `20261231700000_explosao_baixa_ao_salvar_down` (e `_down_drop`), `20261231998000_obrig_envio_down`, `20261231998700_obrig_envio_reprovado_down` | `salvar_explosao` |
 | `20261105100000_urg_r13_oc_itens_down` | `_vincular_oc_p_acabado_core` (md5 `68df0a09…`; o `_down_drop` dele não fixa essa função) |
+| `20261101160000_seg_s3c_gates_ficha_down` | `salvar_modelo_bom` (a guarda aceita o ANTES da S3c e o DEPOIS dela `42d05bcf…`, que é o texto de HOJE em produção; a 999730 troca). Fixa só o texto de hoje: já recusa com as partes (a)/(c) |
+| `20261101190000_seg_s3d_gates_planejamento_down` | os 4 wrappers `salvar_produto_acabado`/`_importado` (2 assinaturas cada: DEPOIS da S3d `b5c221a6…`, `0c49981e…`, `6fa4c5ee…`, `22232a0b…`) e `salvar_grade_revenda` (`c994305f…`); a 999720 e a 999730 trocam. Mesmo caso: fixa o texto de hoje e já recusa com as partes (a)/(c) |
 
 Conferido e NÃO afeta: o `20261231450000_explosao_semente_vazia_liga_down` guarda só `_explosao_semente_vazia()` (a E2 não a toca; o ledger o citava junto do 430000) e o `20261019300000_custo_previsto_servidor_down` não cita o `_aplicar_sim_no_modelo_core` — a pinagem dele (md5 `8cf90aad…`) está na IDA `20261019300000_custo_previsto_servidor.sql:82`, como dependência: refazer essa ida só com a E2 desfeita.
 
