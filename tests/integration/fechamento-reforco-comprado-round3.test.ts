@@ -178,10 +178,15 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
       const { produto, modelo } = await importadoComCard(c);
       await fechaPreco(c, modelo, "varejo"); // só preço; custo aberto (senão seria custo_fechado)
       // variante nova (peso/qtd entram no custo → preço derivado muda). Reenvia a MESMA etapa p/ nao disparar por etapas.
-      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
+      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`).
+      // O total (10) vai na SEMENTE, nao no `dados`: `qtd_total` tambem e entrada de custo (v_muda_custo ja nasceria true com 0 -> 10 e a
+      // comparacao de variantes nunca seria alcancada). Com `dados` vazio so a VARIANTE nova pode causar a recusa (revisao I-1).
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_importados SET qtd_total = 10 WHERE id = $1`, [produto]);
+      });
       const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
       const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
-      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
       expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
     });
   });
@@ -232,9 +237,15 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
       const { produto, modelo } = await importadoComCard(c);
       await fechaCusto(c, modelo); // só o custo fechado — preços abertos
       // Salvar amplo com uma variante nova; o custo fechado barra a edicao inteira ANTES de mutar
-      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
+      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`).
+      // Total (10) na SEMENTE e `dados` vazio; reenvia a MESMA etapa (com `'[]'` a etapa da semente seria apagada e o custo mudaria por etapas,
+      // nao pela variante) — assim so a VARIANTE nova pode causar a recusa (mesmo padrao do CASO 1d, revisao I-1).
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_importados SET qtd_total = 10 WHERE id = $1`, [produto]);
+      });
       const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
-      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, '[]'::jsonb)`, [produto, variantes]));
+      const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
       expect(e.code).toBe("42501");
       expect(e.msg).toBe("custo_fechado");
       expect(e.msg).toMatch(/^[\x20-\x7e]*$/);
