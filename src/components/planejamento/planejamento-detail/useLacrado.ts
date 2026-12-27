@@ -38,6 +38,11 @@ export function useLacrado(modeloId: string | null) {
       // E2: a grade do card acompanha a OC ao reabrir o lacre (e o card relê a dela); se o espelho foi recusado só nele, o aviso diz (o lacre reabriu do mesmo jeito).
       void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
       void qc.invalidateQueries({ queryKey: ["plan-comprado-produto", modeloId] });
+      if (acao === "reabrir") {
+        // A grade do PRODUTO também muda (a OC chega a ele): as listas do Produto Acabado e do Importado releem.
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
+        void qc.invalidateQueries({ queryKey: ["produtos-importados"] });
+      }
       const aviso = acao === "reabrir" ? avisoGradeOcDoRetorno(retorno) : null;
       if (aviso) toast.warning(aviso, { duration: 12000 });
     },

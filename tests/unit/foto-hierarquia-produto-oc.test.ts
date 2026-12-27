@@ -162,14 +162,15 @@ describe("Fonte — o que não dá para renderizar: embeds com as 4 colunas, map
       expect(s).toMatch(/foto_url/);
       for (const col of ["fotos_modelo", "croqui_url", "desenho_tecnico_url", "fotos_referencia"]) expect(s, col).toContain(col);
     }
-    expect(q).toMatch(/produto:produto_acabado_id\(ref, foto_url, modelo:modelo_id\(/);
+    // E2 (Task 12): entre a `foto_url` e o `modelo` o embed passou a trazer a grade do produto (qtd_total, proporção, cores); o que este teste mede segue igual: `ref, foto_url` primeiro e o `modelo` com as 4 colunas de foto.
+    expect(q).toMatch(/produto:produto_acabado_id\(ref, foto_url, .*modelo:modelo_id\(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia,/);
     // o ponteiro do cabeçalho continua fora (r13-sem-ponteiro-cabecalho): nenhum embed a partir do produto para a OC
     expect(q + pk).not.toMatch(/ocs:ocs_p_acabado\(/);
   });
   it("OC de PI: embed da tela da OC traz foto_url + as 4 colunas do modelo; o picker também (e lê o produto + o modelo)", () => {
     const q = ler("src/components/oc-p-importado/queries.ts");
     const pk = ler("src/components/oc-p-importado/ProdutoImportadoPicker.tsx");
-    expect(q).toMatch(/produto:produto_importado_id\(ref, foto_url, modelo:modelo_id\(/);
+    expect(q).toMatch(/produto:produto_importado_id\(ref, foto_url, .*modelo:modelo_id\(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia,/);
     for (const s of [q, pk]) for (const col of ["fotos_modelo", "croqui_url", "desenho_tecnico_url", "fotos_referencia"]) expect(s, col).toContain(col);
     expect(pk).toMatch(/modelo:modelo_id\(/);
     expect(q + pk).not.toMatch(/ocs:ocs_importado\(/);

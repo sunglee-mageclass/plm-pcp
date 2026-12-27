@@ -116,8 +116,8 @@ export function mesclarOcItens(o: {
     for (const c of conflitosDaGrade) conflitos.push({ ...c, path: `item:${fonte.id}:${c.path}` });
     if (fonte.status !== fr.status) statusMudou = true;
     if (lv.lacre.lacrado !== fr.lacre.lacrado || lv.lacre.porNome !== fr.lacre.porNome) lacreMudou = true;
-    // status/REF/foto/lacre: SEMPRE do servidor.
-    let item: ItemOcPa = { ...fonte, grade: mg.valor as unknown as GradeDetalhe, status: fr.status, produtoRef: fr.produtoRef, fotoPath: fr.fotoPath, lacre: fr.lacre };
+    // status/REF/foto/lacre/custo fechado/grade do produto: SEMPRE do servidor (os avisos de custo fechado e do peso acompanham o que o servidor tem agora).
+    let item: ItemOcPa = { ...fonte, grade: mg.valor as unknown as GradeDetalhe, status: fr.status, produtoRef: fr.produtoRef, fotoPath: fr.fotoPath, lacre: fr.lacre, custoFechado: fr.custoFechado, produtoGrade: fr.produtoGrade };
     if (lacrou) {
       pedidaDevolvidaIds.push(fonte.id);
       // Item JÁ RECEBIDO: cor, apelido, peso, quantidade por cor e proporção seguem livres (o banco só trava a pedida e a quantidade); só elas voltam.

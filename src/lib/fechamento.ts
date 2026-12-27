@@ -210,18 +210,24 @@ export function passaFiltroFechamento(selecionados: readonly string[], row: Reco
 
 // ── E2: a grade da OC ao reabrir o custo (e o Lacrado) ────────────────────────────────────────────────────────────────────────────────────────────────────────
 // `reabrir_custo` e `reabrir_lacrado` nunca falham por causa da grade da OC: o custo/lacre reabre e o retorno traz `grade_oc: {aplicou, pulou?, motivo?}` (migration 20261231999740).
-// `aplicou: false` com `motivo` = o espelho foi recusado só nele (o `motivo` vem SÓ com o código, ex.: `loja_diferente`, sem ':'); a tela avisa em vez de deixar a grade velha em silêncio.
+// SÓ o `motivo` quer dizer "o espelho foi recusado" (o `motivo` vem SÓ com o código, ex.: `loja_diferente`, sem ':'; o servidor só grava evento na Auditoria quando ele existe). `aplicou` quer dizer
+// "mudou alguma coisa": `{aplicou:false, pulou:null}` é o caso comum de produto e card que já estavam iguais à OC, e nesse caso a tela fica em silêncio.
 export type GradeOcRetorno = { aplicou?: boolean | null; pulou?: string | null; motivo?: string | null };
 /** O retorno das RPCs de reabrir: os pares do card (custo) e/ou o lacre, mais a grade da OC. */
 export type RetornoComGradeOc = { grade_oc?: GradeOcRetorno | null };
 export const TEXTO_GRADE_OC_NAO_APLICADA = "A grade da OC não pôde ser aplicada; ajuste pela OC.";
+/** `pulou:'lacrado'` (sem motivo): o card está lacrado e o servidor deixa a grade da OC para quando o Lacrado for reaberto. */
+export const TEXTO_GRADE_OC_CARD_LACRADO = "O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.";
 
-/** O aviso quando a grade da OC não foi aplicada (`aplicou === false`); `null` = nada a avisar (aplicou, ou nem havia OC). Motivo sem tradução → o texto genérico. */
+/**
+ * O aviso quando a grade da OC foi recusada: avisa SÓ quando o retorno traz `motivo` (texto traduzido; sem tradução → o genérico) ou `pulou:'lacrado'` (texto próprio).
+ * `aplicou:false` sem motivo e `pulou:null` = nada mudou ou nem havia OC: `null` (silêncio). Motivo sem tradução → o texto genérico.
+ */
 export function avisoGradeOcDoRetorno(r: RetornoComGradeOc | null | undefined): string | null {
   const g = r?.grade_oc;
-  if (!g || g.aplicou !== false) return null;
+  if (!g) return null;
   const motivo = (g.motivo ?? "").trim();
-  if (!motivo) return TEXTO_GRADE_OC_NAO_APLICADA;
+  if (!motivo) return g.pulou === "lacrado" ? TEXTO_GRADE_OC_CARD_LACRADO : null;
   if (motivo === "loja_diferente") return TEXTO_GRADE_OUTRA_LOJA;
   const tradutorP0001 = mensagemGradeComprado("P0001", motivo);
   if (tradutorP0001) return tradutorP0001;

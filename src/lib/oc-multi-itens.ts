@@ -187,6 +187,13 @@ export function aplicarTotalDaCor<T extends ItemEditavel>(item: T, ordem: number
   return { ...item, grade, variantes, qtd_total };
 }
 
+/**
+ * O item NÃO tem proporção utilizável (fora Acessórios, que é só {UN: total}): sem nenhum peso positivo não há como repartir um total (`aplicarTotalDaCor` devolve o item igual).
+ * A tela desabilita o "Total por cor" e mostra `TEXTO_SEM_PROPORCAO` em vez de deixar um campo que não faz nada.
+ */
+export const itemSemProporcao = (item: { grade_proporcao: Record<string, number> }, acessorio: boolean): boolean =>
+  !acessorio && Object.keys(refazerLinhaPeloTotal(false, item.grade_proporcao, 1)).length === 0;
+
 /** "Usar sugestão": a cor passa a ter a linha da proporção para o MESMO total que já tem. */
 export const usarSugestaoDaCor = <T extends ItemEditavel>(item: T, ordem: number, acessorio: boolean): T =>
   aplicarTotalDaCor(item, ordem, pedidaDaVariante(item.grade, ordem), acessorio);

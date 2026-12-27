@@ -52,6 +52,8 @@ const { OcPaDialog } = await import("@/components/oc-p-acabado/OcPaDialog");
 const oc = await import("@/lib/oc-multi-itens");
 const fech = await import("@/lib/fechamento");
 const gc = await import("@/lib/grade-comprado");
+const { useFechamento } = await import("@/components/planejamento/planejamento-detail/useFechamento");
+const { useLacrado } = await import("@/components/planejamento/planejamento-detail/useLacrado");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 
 // ── utilitários ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -198,6 +200,19 @@ describe("E2 — a OC confere a proporção da pedida por cor", () => {
     await digitar(campo("item:A:variante:1:peso")!, "3");
     expect(porId("aviso-peso-nao-muda")?.textContent).toBe(oc.TEXTO_PESO_NAO_MUDA_PELA_OC);
   });
+  it("item SEM proporção: o 'Total por cor' fica desabilitado e o texto 'Defina a proporção…' aparece (com proporção, o campo segue editável e sem o texto)", async () => {
+    dados.tabelas.ocs_p_acabado = ocBase([itemRow("A", "Vestido Midi", 1, { grade_proporcao: {} }), itemRow("B", "Blusa Lia", 2)]);
+    await montar();
+    await abrir("Vestido Midi"); await abrir("Blusa Lia");
+    const totalA = document.querySelector<HTMLInputElement>('[data-testid="total-cor-1"]')!;
+    expect(totalA.disabled).toBe(true);
+    expect(totalA.getAttribute("title")).toBe(gc.TEXTO_SEM_PROPORCAO);
+    const avisos = document.querySelectorAll('[data-testid="aviso-sem-proporcao"]');
+    expect(avisos).toHaveLength(1);                                     // só o item sem proporção mostra
+    expect(avisos[0].textContent).toBe(gc.TEXTO_SEM_PROPORCAO);
+    const totais = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="total-cor-1"]'));
+    expect(totais.map((t) => t.disabled)).toEqual([true, true, false, false]); // a grade tem 2 desenhos por item (tabela e celular): o do item A, sem proporção, desabilitado; o do item B, com proporção, editável
+  });
   it("as recusas grade_fora_proporcao e integracao_travado: variantes chegam traduzidas", async () => {
     dados.tabelas.ocs_p_acabado = ocBase(dois());
     await montar();
@@ -237,14 +252,84 @@ describe("E2 — regras puras da OC (oc-multi-itens) e o aviso do reabrir", () =
     expect(oc.conferirProporcaoDoItem(sem, null, false).foraDaProporcao[0].esperado).toEqual({});
     expect(oc.aplicarTotalDaCor(sem, 1, 9, false)).toBe(sem); // sem proporção não há como repartir
   });
-  it("avisoGradeOcDoRetorno: motivo traduzido, loja_diferente à parte, sem tradução = texto genérico, aplicou = nada", () => {
+  it("avisoGradeOcDoRetorno: só o motivo avisa (traduzido; loja_diferente à parte; sem tradução = genérico); lacrado tem texto próprio; aplicou/nada mudou = silêncio", () => {
     expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, motivo: "loja_diferente" } })).toBe("Este item é de outra loja e não pode ser usado aqui.");
     expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, motivo: "grade_fora_proporcao" } })).toContain("Verifique a proporção.");
     expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, motivo: "integracao_travado" } })).toContain("Integração");
     expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, motivo: "sobra_nao_confirmada" } })).toBe("A grade da OC não pôde ser aplicada; ajuste pela OC.");
-    expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, pulou: "lacrado" } })).toBe("A grade da OC não pôde ser aplicada; ajuste pela OC.");
+    expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, pulou: "lacrado" } })).toBe("O card está lacrado: a grade da OC só chega ao produto quando o Lacrado for reaberto.");
+    // Silêncio: só o `motivo` quer dizer "recusado". `aplicou:false` sem motivo = nada mudou (produto e card já iguais à OC); `pulou:null` = nem havia o que aplicar.
+    expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, pulou: null } })).toBeNull();
+    expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false } })).toBeNull();
+    expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: false, motivo: "   " } })).toBeNull();
     expect(fech.avisoGradeOcDoRetorno({ grade_oc: { aplicou: true } })).toBeNull();
     expect(fech.avisoGradeOcDoRetorno({})).toBeNull();
     expect(fech.avisoGradeOcDoRetorno(null)).toBeNull();
+  });
+});
+
+describe("E2 — itemSemProporcao (regra pura do 'Total por cor')", () => {
+  it("sem nenhum peso positivo = sem proporção; Acessórios (UN) nunca precisa de proporção", () => {
+    expect(oc.itemSemProporcao({ grade_proporcao: {} }, false)).toBe(true);
+    expect(oc.itemSemProporcao({ grade_proporcao: { "36|PP": 0, "38|P": 0 } }, false)).toBe(true);
+    expect(oc.itemSemProporcao({ grade_proporcao: { "36|PP": 1, "38|P": 0 } }, false)).toBe(false);
+    expect(oc.itemSemProporcao({ grade_proporcao: {} }, true)).toBe(false);
+  });
+});
+
+// Reabrir custo / reabrir Lacrado: o aviso da grade da OC só sai com `motivo` (ou `pulou:'lacrado'`), e as listas do Produto Acabado e do Importado releem (a grade do produto muda).
+describe("E2 — useFechamento e useLacrado: avisos e invalidações do reabrir", () => {
+  type Mut = { mutate: (v: any) => void };
+  let mut: Mut | null = null;
+  async function montarHook(qual: "fechamento" | "lacrado") {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const Sonda = () => { mut = (qual === "fechamento" ? useFechamento("m1") : useLacrado("m1")) as unknown as Mut; return null; };
+    host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+    await act(async () => { root!.render(createElement(QueryClientProvider, { client: qc }, createElement(Sonda))); });
+    return qc;
+  }
+  const chavesDe = (qc: InstanceType<typeof QueryClient>) => (vi.spyOn(qc, "invalidateQueries") as any);
+  const chaves = (spy: any) => spy.mock.calls.map((x: any[]) => JSON.stringify(x[0]?.queryKey));
+  const dispara = async (v: unknown, retorno: unknown) => {
+    rpcMock.mockImplementationOnce(async () => ({ data: retorno, error: null }));
+    await act(async () => { mut!.mutate(v); });
+    await tick(20);
+  };
+
+  it("reabrir custo: invalida as listas do produto e a grade do card; só avisa com `motivo` (ou lacrado); aplicou/nada mudou = silêncio", async () => {
+    const qc = await montarHook("fechamento");
+    const spy = chavesDe(qc);
+    await dispara({ tipo: "reabrir_custo" }, { custo: { em: null, por_nome: null }, grade_oc: { aplicou: false, pulou: null } });
+    for (const k of [["produtos-acabados"], ["produtos-importados"], ["modelo-grades-revenda", "m1"], ["plan-comprado-produto", "m1"]]) expect(chaves(spy)).toContain(JSON.stringify(k));
+    expect(toastMock.warning).not.toHaveBeenCalled();                    // `aplicou:false` sem motivo = produto e card já iguais à OC
+    await dispara({ tipo: "reabrir_custo" }, { grade_oc: { aplicou: true } });
+    expect(toastMock.warning).not.toHaveBeenCalled();
+    await dispara({ tipo: "reabrir_custo" }, { grade_oc: { aplicou: false, motivo: "grade_fora_proporcao" } });
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    expect(String(toastMock.warning.mock.calls[0][0])).toContain("Verifique a proporção.");
+    await dispara({ tipo: "reabrir_custo" }, { grade_oc: { aplicou: false, pulou: "lacrado" } });
+    expect(toastMock.warning).toHaveBeenCalledTimes(2);
+    expect(String(toastMock.warning.mock.calls[1][0])).toBe(fech.TEXTO_GRADE_OC_CARD_LACRADO);
+  });
+  it("fechar custo não relê as listas do produto (a grade do produto não muda)", async () => {
+    const qc = await montarHook("fechamento");
+    const spy = chavesDe(qc);
+    await dispara({ tipo: "fechar_custo" }, { custo: { em: "2026-12-01T10:00:00Z", por_nome: "Ana" } });
+    expect(chaves(spy)).not.toContain(JSON.stringify(["produtos-acabados"]));
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+  it("reabrir Lacrado: invalida as listas do produto e a grade do card, e avisa só com `motivo`; fechar não relê as listas do produto", async () => {
+    const qc = await montarHook("lacrado");
+    const spy = chavesDe(qc);
+    await dispara({ acao: "reabrir", rev: 3 }, { lacrado: false, em: null, por_nome: null, grade_oc: { aplicou: false, pulou: null } });
+    for (const k of [["produtos-acabados"], ["produtos-importados"], ["modelo-grades-revenda", "m1"], ["plan-comprado-produto", "m1"]]) expect(chaves(spy)).toContain(JSON.stringify(k));
+    expect(toastMock.warning).not.toHaveBeenCalled();
+    await dispara({ acao: "reabrir", rev: 3 }, { lacrado: false, grade_oc: { aplicou: false, motivo: "loja_diferente" } });
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    expect(String(toastMock.warning.mock.calls[0][0])).toBe("Este item é de outra loja e não pode ser usado aqui.");
+    spy.mockClear();
+    await dispara({ acao: "fechar", rev: 3 }, { lacrado: true, em: "2026-12-01T10:00:00Z", por_nome: "Ana", grade_oc: { aplicou: false, motivo: "loja_diferente" } });
+    expect(chaves(spy)).not.toContain(JSON.stringify(["produtos-acabados"]));
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);                  // fechar nunca mostra o aviso da grade da OC
   });
 });

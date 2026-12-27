@@ -240,3 +240,24 @@ describe("resolverConflitoLinha", () => {
     expect(r.limparToque).toBe(false);
   });
 });
+
+// E2 (Task 12, correção 1 · M-1): depois de uma mesclagem, o custo fechado do card e a grade do PRODUTO valem o que o servidor tem AGORA (os avisos de custo fechado e do peso
+// dependem deles; o rascunho nunca os edita). O que a pessoa digitou na grade continua dela.
+describe("mesclagem — custoFechado e produtoGrade vêm SEMPRE do servidor", () => {
+  it("outra pessoa fechou o custo e mudou o produto com a tela aberta: o item mesclado adota os dois e mantém a minha célula", () => {
+    const produtoNovo = { qtd_total: 12, grade_proporcao: { "36|PP": 1, "38|P": 1 }, variantes: [{ ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 2, qtd: 12 }] };
+    const meuA = { ...A0, grade: grade(9, 5) };
+    const deleA: typeof A0 = { ...A0, custoFechado: true, produtoGrade: produtoNovo };
+    expect(A0.custoFechado).toBe(false);
+    const r = merge({ live: [meuA, B0], fresh: [deleA, B0], celulas: set(pathCelula("A")) });
+    const a = r.items.find((i) => i.id === "A")!;
+    expect(a.custoFechado).toBe(true);
+    expect(a.produtoGrade).toEqual(produtoNovo);
+    expect(a.grade["1"]["36|PP"].pedida).toBe(9);          // a minha célula segue minha
+  });
+  it("e o contrário: o custo foi reaberto no servidor, o aviso deixa de valer", () => {
+    const fechadoNaMinhaTela: typeof A0 = { ...A0, custoFechado: true, grade: grade(9, 5) };
+    const r = merge({ live: [fechadoNaMinhaTela, B0], fresh: [A0, B0], celulas: set(pathCelula("A")) });
+    expect(r.items.find((i) => i.id === "A")!.custoFechado).toBe(false);
+  });
+});

@@ -30,10 +30,10 @@ import {
   mensagemErro,
   textoExplosaoEsvaziarEnviado,
 } from "@/lib/erro-mensagem";
-import { varianteLabel } from "@/lib/variante";
+import { corApelidoLabel, varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
 import { TEXTO_EXPLOSAO_DIFERE_CARD } from "@/lib/grade-comprado";
-import { chaveDaGrade, gradeDifereDoCard, gradesCanonicas, linhasDaDiferenca } from "@/components/producao/explosao/grade-card";
+import { TEXTO_EXPLOSAO_NAO_CONFERIU_CARD, chaveDaGrade, gradeDifereDoCard, gradesCanonicas, linhasDaDiferenca } from "@/components/producao/explosao/grade-card";
 import { ROTULO_BAIXA_DIFERENTE, baixaDiferenteDoCad, linhasBaixaDiferente, situacaoExplosao } from "@/lib/explosao";
 import {
   avisosDaSituacao,
@@ -1061,16 +1061,23 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       const pa = modelo?.origem === "revenda";
       const mg = await supabase.from("modelo_grades").select("variante_numero, grades").eq("modelo_id", modeloId);
       if (mg.error) throw mg.error;
-      const prod = await (supabase as any).from(pa ? "produtos_acabados" : "produtos_importados").select("id").eq("modelo_id", modeloId);
+      // As cores do produto vêm na MESMA leitura (`variante_numero` = `ordem`): só dão NOME à cor na janela de confirmação; sem elas a janela diz "Cor <n>" (nunca muda o que se confere).
+      const prod = await (supabase as any).from(pa ? "produtos_acabados" : "produtos_importados")
+        .select(`id, variantes:${pa ? "produto_acabado_variantes" : "produto_importado_variantes"}(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))`).eq("modelo_id", modeloId);
       if (prod.error) throw prod.error;
-      const produtoId = ((prod.data ?? []) as Array<{ id: string }>)[0]?.id ?? null;
+      const produto = ((prod.data ?? []) as Array<{ id: string; variantes?: Array<{ ordem: number; cor?: { nome?: string | null } | null; apelido?: { nome?: string | null } | null }> | null }>)[0] ?? null;
+      const produtoId = produto?.id ?? null;
+      const nomes: Record<string, string> = {};
+      for (const v of produto?.variantes ?? []) {
+        if (v.cor?.nome || v.apelido?.nome) nomes[String(v.ordem)] = corApelidoLabel(v.cor?.nome, v.apelido?.nome);
+      }
       let recebido = false;
       if (produtoId) {
         const it = await (supabase as any).from(pa ? "ocs_p_acabado_itens" : "ocs_importado_itens").select("status").eq(pa ? "produto_acabado_id" : "produto_importado_id", produtoId);
         if (it.error) throw it.error;
         recebido = ((it.data ?? []) as Array<{ status?: string | null }>).some((r) => r.status === "recebido");
       }
-      return { temProduto: !!produtoId, recebido, card: gradesCanonicas(mg.data as any[], "grades") };
+      return { temProduto: !!produtoId, recebido, card: gradesCanonicas(mg.data as any[], "grades"), nomes };
     },
   });
   const planejadaDaExplosao = useMemo(() => gradesCanonicas(cadGrades as any[], "grades_planejadas"), [cadGrades]);
@@ -1078,7 +1085,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const explosaoGradeDifere = jaEnviado && origemComprada && gradeCardPronta && gradeCard!.temProduto && !gradeCard!.recebido && !situacaoProduto!.cqPre
     && gradeDifereDoCard(planejadaDaExplosao, gradeCard!.card);
   const gradeCardNaoConferiu = jaEnviado && origemComprada && !gradeCardPronta && (gradeCardErro || situacaoErro || cadGradesIsErr);
-  const linhasGradeDiferente = useMemo(() => (explosaoGradeDifere ? linhasDaDiferenca(planejadaDaExplosao, gradeCard!.card) : []), [explosaoGradeDifere, planejadaDaExplosao, gradeCard]);
+  const linhasGradeDiferente = useMemo(() => (explosaoGradeDifere ? linhasDaDiferenca(planejadaDaExplosao, gradeCard!.card, (n) => gradeCard!.nomes?.[n]) : []), [explosaoGradeDifere, planejadaDaExplosao, gradeCard]);
 
   // Salvar com mudança de estoque: só confirma com a situação lida, nenhuma linha vazia depois do Salvar, algo para baixar (ou revenda) e alguma mudança de fato.
   // E2: só a grade pode diferir (o banco conta isso como "mudou"): a janela abre e o Confirmar manda `_enviar:true` — sem isso o banco recusaria `explosao_muda_baixa` e a pessoa ficaria em laço.
@@ -1900,10 +1907,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                       const mostrada = chaveDaGrade(gradeCard!.card);
                       void (async () => {
                         const r = await relerGradeCard();
-                        if (r.isError || !r.data || chaveDaGrade(r.data.card) !== mostrada) {
+                        // Leitura que falhou NÃO é "a grade mudou": o texto diz que não conferiu (nada foi mandado; a janela segue aberta para tentar de novo).
+                        const naoConferiu = r.isError || !r.data;
+                        if (naoConferiu || chaveDaGrade(r.data!.card) !== mostrada) {
                           enviandoRef.current = false;
                           salvandoRef.current = false;
-                          toast.warning("A grade do card mudou enquanto esta janela estava aberta. Confira a diferença e confirme de novo.");
+                          toast.warning(naoConferiu ? TEXTO_EXPLOSAO_NAO_CONFERIU_CARD : "A grade do card mudou enquanto esta janela estava aberta. Confira a diferença e confirme de novo.");
                           return;
                         }
                         setConfirmEnviarOpen(false);

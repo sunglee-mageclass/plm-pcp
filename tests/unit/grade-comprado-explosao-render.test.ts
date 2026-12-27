@@ -177,11 +177,13 @@ const abrirJanelaDeSalvar = async (rotulo: string) => {
 
 
 const aviso = () => document.querySelector<HTMLElement>('[data-testid="aviso-explosao-difere-card"]');
-const comprado = (origem: "revenda" | "importado" | "interno", cardP: number, extra: { recebido?: boolean } = {}) => {
+// `variante_numero` começa em 0 nos dados reais (é a `ordem` da cor do produto): a janela mostra a cor 0 como "Cor 1" (ou pelo nome da cor), nunca "Cor 0".
+const comprado = (origem: "revenda" | "importado" | "interno", cardP: number, extra: { recebido?: boolean; variantes?: unknown[] } = {}) => {
   FAKE.linhas.modelos[0].origem = origem;
-  FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 1, grades: { P: cardP } }];
+  FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 0, grades: { P: cardP } }];
+  FAKE.linhas.cad_grades[0].variante_numero = 0;
   const pa = origem === "revenda";
-  FAKE.linhas[pa ? "produtos_acabados" : "produtos_importados"] = [{ id: "p1", modelo_id: "m1" }];
+  FAKE.linhas[pa ? "produtos_acabados" : "produtos_importados"] = [{ id: "p1", modelo_id: "m1", ...(extra.variantes ? { variantes: extra.variantes } : {}) }];
   FAKE.linhas[pa ? "ocs_p_acabado_itens" : "ocs_importado_itens"] = [{ id: "i1", [pa ? "produto_acabado_id" : "produto_importado_id"]: "p1", status: extra.recebido ? "recebido" : "encomendado" }];
   (globalThis as any).__gradeDifere = cardP !== 100;
 };
@@ -197,7 +199,8 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     await clicar(salvarBtn().find((b) => !b.disabled)!);
     await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
     expect(textoDialogo()).toContain("Isto muda a baixa de estoque");
-    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");   // variante_numero 0 → "Cor 1"
+    expect(textoDialogo()).not.toContain("Cor 0");
     expect(rpcs("salvar_explosao")).toHaveLength(0);                     // antes do Confirmar nada foi mandado
     await clicar(confirmarSalvar()!);
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
@@ -233,5 +236,53 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     await aguardar(() => (texto().includes("Não foi possível conferir se a grade planejada está igual à do card.")), "aviso de leitura sem conferir", 5000);
     expect(aviso()).toBeNull();
     expect(salvarBtn()).toHaveLength(0);
+  });
+  it("a janela mostra o NOME da cor do produto (cor − apelido) quando ele vem na leitura", async () => {
+    comprado("revenda", 80, { variantes: [{ ordem: 0, cor: { nome: "Preto" }, apelido: { nome: "Fosco" } }] });
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    expect(textoDialogo()).toContain("Preto - Fosco: P 100 → P 80");
+    expect(textoDialogo()).not.toContain("Cor 0");
+    expect(textoDialogo()).not.toContain("Cor 1:");
+  });
+  it("o card mudou enquanto a janela estava aberta: avisa, NÃO manda nada, mostra a diferença nova e só o próximo Confirmar manda `_enviar: true`", async () => {
+    comprado("revenda", 80);
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    // Outra pessoa muda a grade do card com a janela aberta (80 → 60).
+    FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 0, grades: { P: 60 } }];
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que o card mudou", 3000);
+    expect(String(toastMock.warning.mock.calls[0][0])).toContain("A grade do card mudou enquanto esta janela estava aberta.");
+    expect(gravacoes()).toHaveLength(0);                                  // nada foi mandado
+    await aguardar(() => textoDialogo().includes("Cor 1: P 100 → P 60"), "a janela mostra a diferença nova", 3000);
+    await clicar(confirmarSalvar()!);                                      // agora a pessoa viu a diferença nova
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+  });
+  it("a releitura do card FALHA ao confirmar: diz que não conferiu (não 'a grade mudou'), não manda nada e deixa tentar de novo", async () => {
+    comprado("revenda", 80);
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    (FAKE as any).falhar("modelo_grades", 1);
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que não conferiu", 3000);
+    expect(String(toastMock.warning.mock.calls[0][0])).toBe("Não foi possível conferir a grade do card.");
+    expect(String(toastMock.warning.mock.calls[0][0])).not.toContain("mudou");
+    expect(gravacoes()).toHaveLength(0);
+    expect(dialogo()).not.toBeNull();                                      // a janela segue aberta
+    await clicar(confirmarSalvar()!);                                      // leitura voltou: o Confirmar passa
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
   });
 });

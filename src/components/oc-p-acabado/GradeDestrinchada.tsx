@@ -15,6 +15,8 @@ export type ConferenciaGrade = {
   porOrdem: (ordem: number) => { ok: boolean; esperado: Record<string, number> } | undefined;
   onUsarSugestao: (ordem: number) => void;
   onTotal: (ordem: number, total: number) => void;
+  /** O item não tem proporção utilizável (`itemSemProporcao`): o "Total por cor" fica desabilitado e `TEXTO_SEM_PROPORCAO` aparece, em vez de um campo que não faz nada. */
+  semProporcao?: boolean;
 };
 
 // Grade cor×tamanho editável (§N) — variantes em linha (via `MatrizGradeResponsiva`,
@@ -63,7 +65,11 @@ export function GradeDestrinchada({
   const algumaFora = !!conf && variantes.some((v) => fora(v.ordem));
   const somaDaCor = (ordem: number) => tamanhos.reduce((s, t) => s + (Number(cel(ordem, t)[campo]) || 0), 0);
 
+  // Sem proporção: o texto fica visível acima da grade (a cor marcada fora da proporção já o traz ao lado dela; aí não repete).
+  const semProporcao = conf?.semProporcao === true;
   return (
+    <>
+    {semProporcao && !algumaFora && <p data-testid="aviso-sem-proporcao" className="mb-1 text-xs text-muted-foreground">{TEXTO_SEM_PROPORCAO}</p>}
     <MatrizGradeResponsiva
       tamanhos={tamanhos}
       variantes={mrVariantes}
@@ -74,6 +80,8 @@ export function GradeDestrinchada({
             integer
             aria-label={`Total da cor ${num}`}
             data-testid={`total-cor-${num}`}
+            disabled={semProporcao}
+            title={semProporcao ? TEXTO_SEM_PROPORCAO : undefined}
             className="h-8 max-md:h-11 w-full border-0 text-center font-semibold"
             value={somaDaCor(num)}
             onChange={(e) => conf.onTotal(num, Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
@@ -111,5 +119,6 @@ export function GradeDestrinchada({
         />
       )}
     />
+    </>
   );
 }

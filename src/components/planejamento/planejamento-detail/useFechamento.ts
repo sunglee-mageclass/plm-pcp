@@ -32,6 +32,9 @@ export function useFechamento(modeloId: string | null) {
         // E2: reabrir o custo leva a grade do pedido (OC) ao produto e ao card: a grade do card relê; se o espelho foi recusado só nele, o aviso diz (o custo reabriu do mesmo jeito).
         void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
         void qc.invalidateQueries({ queryKey: ["plan-comprado-produto", modeloId] });
+        // A grade do PRODUTO também muda (a OC chega a ele): as listas do Produto Acabado e do Importado releem.
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
+        void qc.invalidateQueries({ queryKey: ["produtos-importados"] });
         const aviso = avisoGradeOcDoRetorno(retorno);
         if (aviso) toast.warning(aviso, { duration: 12000 });
       }

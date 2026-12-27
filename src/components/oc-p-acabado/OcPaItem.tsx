@@ -10,7 +10,7 @@ import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { varianteLabel } from "@/lib/variante";
 import { MOTIVO_LACRADO_VARIANTE_NAO_SAI, textoPedidoLacrado } from "@/lib/lacrado";
 import { pedidaDaVariante } from "@/lib/lacrado-oc";
-import { TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_PESO_NAO_MUDA_PELA_OC, aplicarTotalDaCor, ocDifereDoProdutoComCustoFechado, pesoNaoMudaPelaOc, usarSugestaoDaCor, type ConferenciaItem } from "@/lib/oc-multi-itens";
+import { TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_PESO_NAO_MUDA_PELA_OC, aplicarTotalDaCor, itemSemProporcao, ocDifereDoProdutoComCustoFechado, pesoNaoMudaPelaOc, usarSugestaoDaCor, type ConferenciaItem } from "@/lib/oc-multi-itens";
 import { GradeDestrinchada, type ConferenciaGrade } from "./GradeDestrinchada";
 import { OcPaRecebimento, type ColaboradorOpt } from "./OcPaRecebimento";
 import { totaisDoItem, type ItemOcPa } from "./itens";
@@ -126,6 +126,7 @@ export function OcPaItem({
         porOrdem: (ordem) => conferencia.cores.find((c) => c.ordem === ordem),
         onUsarSugestao: (ordem) => onItemChange((it) => usarSugestaoDaCor(it, ordem, acessorioDe(it))),
         onTotal: (ordem, total) => onItemChange((it) => aplicarTotalDaCor(it, ordem, total, acessorioDe(it))),
+        semProporcao: itemSemProporcao(item, acessorioDe(item)),
       }
     : undefined;
   const ocDifereDoProduto = ocDifereDoProdutoComCustoFechado({ ...item, produtoId: item.produto_acabado_id });
