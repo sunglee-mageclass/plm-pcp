@@ -146,3 +146,57 @@ Limpeza: `DROP DATABASE segb_ensaio WITH (FORCE)`; a lista de bancos (`pg_databa
 2. **Não rodei `seg-b-realtime-e2e`** (depende do serviço Realtime do container, ligado ao banco da cópia, não ao ensaio). A P2b/P1c continuam sendo conferências do roteiro.
 3. Decisão do coordenador: depois de uma volta só de `_down` o Passo 0 dá PARE (MISTO); a ida de novo sobre o FREIO funciona, então reaplicar exige o coordenador passar por cima do PARE. Se preferir, dá para reconhecer o FREIO como situação própria.
 4. Pré-requisito do Passo 0: roda depois das partes (a), (c) e (d) (os md5 das dependências são do estado pós-E2).
+
+---
+
+## Rodada 1 (27/dez, Sonnet; brief `task-14-fix-1-brief.md`; revisão `task-14-review.md`)
+
+**Status: DONE_WITH_CONCERNS.** Arquivos: `supabase/consultas/seg_b_passo0.sql`, `docs/regras/deploys-e-volta.md`, este relatório. Só leitura na cópia local (`PGOPTIONS='-c default_transaction_read_only=on'`, sessão confirmada `on`); nenhum banco de ensaio, nenhuma migration/`_down` aplicada, nada em produção, nunca `/tmp/dburl.txt` nem `~/.sistrama`.
+
+### I-1 (classe de erro, não só as linhas 145/147)
+- **Modo da rodada** `-v momento=antes|janela` (molde do `momento` da E2). **Sem a variável vale `janela`** (o rígido, igual ao comportamento anterior); decisão minha, contrária ao precedente da E2 (lá, sem variável = indulgente): se o kit esquecer a variável, falha fechado. Outro valor (inclusive vazio) = linha de modo com PARE.
+- Rodada **antes** (produção de hoje, sem a E2): dependência AUSENTE = INFO; os 2 `_salvar_produto_*_core` no texto de hoje (`dfe00a46…`/`cdab2753…`, o ANTES da `999720`, cabeçalho dela e `e2_grade_passo0.sql` md5_pre_e = NULL) = INFO; **texto desconhecido continua PARE**; `_seg_exige_pagina` (S3a, existe em produção) continua rígida. O veredito da rodada antes começa por `OK (rodada ANTES, so informativa; NAO libera a ida…` — distinto do `OK:` da janela.
+- Parte 6: `_grade_comprado_dono` só por `query_to_xml` guardada por `to_regprocedure` (sem a função = "n/d", nunca ERROR). Sem chamada estática de função da E2 em lugar nenhum do script.
+- **Varredura da classe** (grep em `supabase/migrations/2026123199[5-9]*`, `20261231[7-9]*` e antigas): `_audit_acao` (8 args) vem da `20261231610000` (Deploy B, já em produção); nenhuma FK/coluna nova nas 6 tabelas dos 40 pares nas migrations do Deploy E (só comentários e `mural_pedidos_troca`, outra tabela); `trg_pa/pi_*_tenant` vêm de migrations antigas (20260811…); `modelos.origem` de `20260702180000`. As 3 funções da 999802 têm em produção o texto ANTES (a `999700` preserva `fn_modelo_ref_auto` INTOCADA em `6d68b20b`). **Só os 7 pinos de dependência e a parte 6 dependiam do Deploy E.**
+- Guarda contra o silêncio: linha com item/valor/estado NULO conta como PARE (o `count … FILTER (estado='PARE')` ignora NULL).
+- Doc: modos, comando com captura `saida=$(…); rc=$?`, e o kit exige `rc = 0` E a última linha `- | VEREDITO | OK:` terminando em `| OK` (PARE também sai com rc 0).
+
+### Menores
+- M-1 `to_regnamespace('realtime')` nas 2 linhas; provado com o esquema renomeado (rc 0, PARE-RT, sem ERROR).
+- M-2 nova linha parte 3 por tabela: UPDATE de tabela ou de `modelo_id` dado por papel ≠ dono = **ALERTA** (como sugeriu a revisão; não PARE: a chave é o último passo e falha fechada).
+- M-3 `search_path` com `realtime` = PARE-RT (provado com `-c search_path=public,realtime`).
+- M-4 `chave` com `viva` (as 2), `algum` e `meia`; ANTES exige nenhuma revogada, DEPOIS exige não-meia; meia chave ganha linha PARE própria.
+- M-5 / M-6 / M-3 da T13: doc corrigido (`seg-s5`/`seg-s1` vermelhos herdados do ledger; só a `200000` e o `_down` da S5 conferem ACL, grep 0 em `190000`/`210000`; `20261027130000` e `20261027140000` (IDAS, guardas de md5 de `fn_modelo_ref_auto`) acrescentadas à lista de idas que refazem só com a 999802 desfeita).
+
+### 999808 (T15, já commitada: `042ff3f6`, `ad383bd2`)
+- **Divergência registrada:** brief e ledger dizem `ocs_p_importado_itens`; a tabela real é `ocs_importado_itens` (a migration e o Passo 0 usam essa).
+- Pino md5 `07c57006…` (DEPOIS) em `fn_b`; o texto de FREIO (`b3dfd7ac…`) dá PARE como o das outras. Linha própria "SITUACAO da 999808", FORA da conta de 801..807: pela metade / gatilho de outra função / presente sem as 801..807 = PARE; ausente com as 801..807 aplicadas = OK com `; FALTA a 999808` no veredito (decisão minha para o coordenador apertar se quiser).
+- Doc: ida `… 999807 → 999808 → … → SITE`; volta `999808_down → 999807_down → …`; FREIO inclui a 808; `_down_drop` da 808 não cita `_grade_comprado_*`/`_obrig_*` (grep 0 nos 3 arquivos): LIFO simples, antes do da 807.
+
+### Provas (cópia local, só leitura; saídas em `…/scratchpad/out/`)
+| caso | rc | última linha (resumo) |
+|---|---|---|
+| cópia, `janela` | 0 | `OK: (b) JA APLICADA (alertas=0, avisos=0); 999808 aplicada` |
+| cópia, `antes` | 0 | `OK (rodada ANTES, so informativa; NAO libera a ida…): situacao=DEPOIS; … alertas=0 …; 999808 aplicada` |
+| cópia, sem variável | 0 | igual à janela |
+| `momento=xyz` e `momento=` | 0 | `PARE … modo da rodada` |
+| produção-sem-E2 simulada (nomes de 4 dependências trocados por inexistentes + os 2 `_core` no "texto de hoje"), `antes` | 0 | `OK (rodada ANTES …) … dependencias ainda ausentes ou no texto de hoje (INFO)=6` |
+| idem, `janela` | 0 | `PARE … dependencia: …_gcd_inexistente…; …_salvar_produto_*_core` (as 6 nomeadas) |
+| idem, `antes`, texto de `_core` desconhecido | 0 | `PARE … _salvar_produto_acabado_core` |
+| esquema `realtime` inexistente, `janela` e `antes` | 0 | sem ERROR; 7xx = PARE-RT/n/a (veredito PARE só porque a cópia, já em DEPOIS, perde as policies 805 → MISTO: artefato) |
+| meia chave (só uma tabela olhando `modelo_id`) | 0 | `PARE … chave 999890 … PELA METADE` |
+| grant por outro papel (ramo exercitado trocando a coluna e o sentido do grantor) | 0 | 2 linhas ALERTA (alertas=2), veredito `OK` |
+| `search_path=public,realtime` | 0 | `PARE-RT … search_path` |
+| 808 ausente (nomes trocados), `janela`/`antes` | 0 | `OK: … JA APLICADA …; FALTA a 999808` / `OK (rodada ANTES …; FALTA a 999808` |
+| 808 pela metade (só a função renomeada) | 0 | `PARE … SITUACAO da 999808` (PARCIAL 2 de 3) |
+| situação forçada ANTES + 808 ausente | 0 | `OK: PONTO DE PARTIDA CERTO …` / `OK (rodada ANTES …)` |
+| situação forçada ANTES + 808 presente | 0 | `PARE … SITUACAO da 999808` |
+| linha com valor NULO injetada | 0 | `PARE … 1 linha(s) com item, valor ou estado nulo` |
+Build `npm run build` rc 0; `npx tsc --noEmit | grep TS2304` vazio. Arquivo SQL 100% ASCII.
+
+### Preocupações
+1. **Nunca rodei contra produção** (proibido). "Produção sem a E2" foi simulada por troca de nomes em cópias do script rodadas na cópia local; a rodada antes real só vale se o texto de produção de `_seg_exige_pagina` e das 3 funções da 999802 for o do cabeçalho (senão dá PARE, que é o desejado dias antes).
+2. `-v momento=antes` na produção de hoje também depende de a tabela `ocs_importado_itens`/`modelos.origem` etc. existirem (existem, migrations antigas). A parte 6 mostra "n/d" para "produtos em estado real sem OC" até a E2: o número só vale na janela.
+3. O veredito da janela fica `OK` (não PARE) com "FALTA a 999808" se as 801..807 estiverem aplicadas sem a 808: escolha minha, fácil de apertar (trocar `e808` para PARE nesse caso).
+4. Não rodei vitest (nenhum teste lê esses 2 arquivos); `seg-s1`/`seg-s5` não reexecutados (vermelhos herdados, só o texto do doc mudou).
+5. O ensaio de ciclo da T14 (segb_ensaio) foi feito antes da 999808 existir; o ciclo da 808 está no teste dela (`seg-b-item-recebido.test.ts`), não no ensaio completo da (b).

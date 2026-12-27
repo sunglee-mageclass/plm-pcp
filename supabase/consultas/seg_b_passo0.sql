@@ -1,8 +1,13 @@
 -- seg_b_passo0.sql - PASSO 0 SO-LEITURA da parte (b) SEGURANCA do Deploy E (migrations 20261231999800 .. 20261231999890).
--- Rodar em PRODUCAO (e na copia local) ANTES da ida da 999800: uma vez dias antes, para levar os numeros ao dono, e DE NOVO logo antes da 999800 (depois das partes (a), (c) e (d)).
+-- Rodar em PRODUCAO (e na copia local) ANTES da ida da 999800, em 2 RODADAS (variavel psql  momento , no molde do e2_grade_passo0.sql):
+--   -v momento=antes   dias antes, SEM o Deploy E em producao: para levar os numeros ao dono. As dependencias que so nascem nas partes (a)/(c)/(d) e na E2 (_grade_comprado_*, _obrig_*) saem INFO se AUSENTES;
+--                      os 2 _salvar_produto_*_core tambem saem INFO no texto de producao de hoje. Texto desconhecido continua PARE. O veredito comeca por "OK (rodada ANTES" e NUNCA libera a ida.
+--   -v momento=janela  logo antes da 999800, com (a), (c) e (d) JA aplicadas: valem todos os pinos (dependencia ausente ou com outro texto = PARE). E o que vale SEM a variavel (o rigido).
+--   Qualquer outro valor = PARE. A ida so segue com o veredito "OK: ..." (com dois pontos) da rodada janela E codigo de saida 0 do psql.
 -- COMO RODAR (so SELECT; o cinto de seguranca e a sessao somente-leitura; NUNCA CREATE FUNCTION, CREATE TABLE nem tabela temporaria):
---   PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/consultas/seg_b_passo0.sql "$URL_DO_BANCO" | tail -1
---   ($URL_DO_BANCO vem do kit; nunca escreva endereco, usuario ou senha aqui.) A ULTIMA LINHA e sempre o VEREDITO (o script desliga o rodape "(N rows)").
+--   saida=$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -v momento=janela -P pager=off -f supabase/consultas/seg_b_passo0.sql "$URL_DO_BANCO"); rc=$?
+--   O kit exige rc = 0 (num pipe com tail o codigo seria o do tail: por isso a captura) E a ULTIMA linha, printf '%s\n' "$saida" | tail -1, comecando por "- | VEREDITO | OK" e terminando em "| OK".
+--   ($URL_DO_BANCO vem do kit; nunca escreva endereco, usuario ou senha aqui.) A ULTIMA LINHA e sempre o VEREDITO (o script desliga o rodape "(N rows)"). Erro de SQL = sem veredito e rc diferente de 0.
 -- Saida: uma tabela so, colunas  parte | item | valor | estado.  estado:
 --   PARE      trava da ida (a migration recusaria ou ha estado inesperado): nada de ida, leve o texto ao coordenador/dono.
 --   PARE-RT   idem, mas SO para a 999805 e o site da presenca (o resto da (b) segue; decisao do coordenador).
@@ -13,15 +18,19 @@
 --   1  tabelas de public SEM RLS (fora do prefixo _bkp_ = PARE: a 999800 recusaria) e TODAS as _bkp_ (dono e grants; PARE se o papel do kit nao pode mexer ou o grant foi dado por outro papel: a pos-condicao
 --      segb800_bkp_com_grant abortaria a ida). Sequencias _bkp_*_id_seq so informativas (decisao: sem REVOKE).
 --   2  modelos, parcelas e modelo_servico_mo: RLS, FORCE e o texto de cada policy. modelo_servico_mo COM policy = a copia derivou: AVISO e NAO publicar a frase nova de seguranca.md.
---   3  relacl e attacl de produtos_acabados/produtos_importados: qual dos 2 formatos (so GRANT de coluna, ou GRANT de tabela) a chave 999890 vai encontrar.
+--   3  relacl e attacl de produtos_acabados/produtos_importados: qual dos 2 formatos (so GRANT de coluna, ou GRANT de tabela) a chave 999890 vai encontrar; ALERTA se o UPDATE (de tabela ou de modelo_id) foi dado por
+--      OUTRO papel que nao o dono (a chave revoga so o do dono e a segb890_pos recusaria).
 --   4  linhas que apontam para cadastro de OUTRA loja ou de loja nula nos 40 pares (6 tabelas; gerados de pg_constraint como a 999801 faz; IS DISTINCT FROM, nunca <>). Qualquer numero > 0 = PARE (a 999801
 --      recusaria). Pares diferentes de 40 = PARE. As 6 colunas com gatilho proprio entram a parte, so informativas.
---   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE); funcoes da propria (b) (md5 de prosrc).
+--   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE; ausente = PARE na janela e INFO na rodada antes);
+--      funcoes da propria (b) (md5 de prosrc), a da 999808 inclusive (o texto de FREIO da volta, so com _down, tambem da PARE).
 --   6  informativas: cards com produto em OC (hoje excluiveis), produtos em OC sem card, produtos ligados a card Interno em QUALQUER estado (> 0 = ALERTA: passam a nao entrar em pedido; a linha antiga nao e
 --      revalidada), produtos em estado real sem OC (passam a nao excluir).
---   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY e LOCK TABLE, apply_rls, private_only, search_path, versao do Postgres.
+--   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY e LOCK TABLE, apply_rls, private_only, search_path (com realtime nele = PARE-RT:
+--      o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria), versao do Postgres.
 --   8  aplicacao pela metade: gatilhos/funcoes/policies das 6 migrations 801..807 e a chave 999890. Situacao: ANTES (nada da (b) existe: ponto de partida certo), DEPOIS (tudo existe: ida ja feita) ou MISTO (= PARE; inclui FREIO
---      pos-volta e chave viva sem o resto).
+--      pos-volta, chave viva sem o resto e chave PELA METADE, so uma das 2 tabelas revogada). A 999808 (gatilho trg_aae_item_recebido_produto em ocs_p_acabado_itens e ocs_importado_itens + fn_seg_item_recebido_produto)
+--      fica FORA dessa conta e tem linha propria: pela metade, gatilho ligado a outra funcao ou presente sem as 801..807 = PARE; ausente com as 801..807 ja aplicadas = so informa "falta a 999808" (nao e PARE).
 --   9  Storage (so leitura, informativo): buckets publicos e policies de storage.objects.
 -- O script NUNCA referencia objeto de realtime/_realtime/storage por nome fixo no SQL: usa to_regclass + has_table_privilege e query_to_xml, para dizer "PARE-RT" em vez de morrer se faltar algo.
 -- Os md5 abaixo vem das migrations (cabecalhos e pos-condicoes) e das dependencias fixadas em tests/integration/e2-grade-helpers.ts, obrig-5b-md5.ts e e2_grade_passo0.sql.
@@ -31,12 +40,20 @@
 \pset fieldsep ' | '
 \pset footer off
 \pset null '(nulo)'
+-- momento: sem -v momento=... vale 'janela' (o rigido)
+\if :{?momento}
+\else
+\set momento janela
+\endif
 
 WITH
 papeis AS (
   SELECT (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AS auth, (SELECT oid FROM pg_roles WHERE rolname = 'anon') AS anon,
          (SELECT oid FROM pg_roles WHERE rolname = current_user) AS eu,
          coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) AS eu_super
+),
+modo AS (
+  SELECT :'momento'::text AS m, (:'momento'::text = 'antes') AS antes, (:'momento'::text = 'janela') AS janela
 ),
 -- ===== 1. tabelas sem RLS e _bkp_ =====
 sem_rls AS (
@@ -70,7 +87,11 @@ prod_acl AS (
                      FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL AND a.attname IN ('modelo_id', 'mix_id')), 'nenhuma') AS attacl,
          EXISTS (SELECT 1 FROM aclexplode(c.relacl) y, papeis p WHERE y.privilege_type = 'UPDATE' AND y.grantee IN (0, p.auth, p.anon)) AS upd_tabela,
          (SELECT count(*) FROM pg_attribute a, papeis p WHERE a.attrelid = c.oid AND a.attname = 'modelo_id' AND a.attacl IS NOT NULL
-             AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) y WHERE y.privilege_type = 'UPDATE' AND y.grantee IN (0, p.auth, p.anon))) AS upd_coluna_modelo
+             AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) y WHERE y.privilege_type = 'UPDATE' AND y.grantee IN (0, p.auth, p.anon))) AS upd_coluna_modelo,
+         -- UPDATE (de tabela ou de modelo_id) dado por um papel que NAO e o dono: o REVOKE da 999890 (rodado pelo dono) nao o tira
+         (EXISTS (SELECT 1 FROM aclexplode(c.relacl) y, papeis p WHERE y.privilege_type = 'UPDATE' AND y.grantee IN (0, p.auth, p.anon) AND y.grantor <> c.relowner)
+          OR EXISTS (SELECT 1 FROM pg_attribute a, papeis p WHERE a.attrelid = c.oid AND a.attname = 'modelo_id' AND a.attacl IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) y WHERE y.privilege_type = 'UPDATE' AND y.grantee IN (0, p.auth, p.anon) AND y.grantor <> c.relowner))) AS upd_de_outro
     FROM unnest(ARRAY['produtos_acabados', 'produtos_importados']) AS x(n)
     LEFT JOIN pg_class c ON c.oid = to_regclass('public.' || x.n)
 ),
@@ -101,17 +122,19 @@ fn_802_v AS (
   SELECT f.sig, f.antes, f.depois, md5(pg_get_functiondef(to_regprocedure(f.sig))) AS vivo FROM fn_802 f
 ),
 dep AS (
+  -- (assinatura, md5 esperado na janela, md5 do texto de PRODUCAO DE HOJE quando a funcao ja existe e e DIFERENTE; NULL = nasce nas partes (a)/(c)/(d)/E2 ou nao muda)
+  -- hoje: os 2 _salvar_produto_*_core sao o ANTES da 999720 (cabecalho da 999720; e2_grade_passo0.sql md5_pre_e = NULL).
   SELECT * FROM (VALUES
-    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c'),
-    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba'),
-    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442'),
-    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535'),
-    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8'),
-    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42'),
-    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285')) AS t(sig, esperado)
+    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c', NULL),
+    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba', NULL),
+    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442', 'dfe00a468a421b75e84a3c7f092fff24'),
+    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535', 'cdab275333f699b98b7a1380ce780a6e'),
+    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', NULL),
+    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42', NULL),
+    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285', NULL)) AS t(sig, esperado, hoje)
 ),
 dep_v AS (
-  SELECT d.sig, d.esperado, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
+  SELECT d.sig, d.esperado, d.hoje, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
 ),
 -- as funcoes da propria (b) (md5 de prosrc, como as pos-condicoes); aceita so o texto DEPOIS
 fn_b AS (
@@ -122,7 +145,8 @@ fn_b AS (
     ('804', 'public.fn_seg_oc_card_interno()', 'ec88802f51426f5c940fd26fee9b268b'),
     ('804', 'public.criar_produto_no_card(text,uuid,jsonb)', 'e1bae0436ea2872059ecbd121cf9b579'),
     ('804', 'public._criar_produto_no_card_core(text,uuid,jsonb)', 'c7e94617eff3fae7c9b6f48a7089212a'),
-    ('807', 'public.fn_seg_produto_grade_real()', 'bc6964dd039f2d673cf9b0ae9f215930')) AS t(mig, sig, esperado)
+    ('807', 'public.fn_seg_produto_grade_real()', 'bc6964dd039f2d673cf9b0ae9f215930'),
+    ('808', 'public.fn_seg_item_recebido_produto()', '07c570067198b3d116ffb0aa3eb5dcbd')) AS t(mig, sig, esperado)
 ),
 fn_b_v AS (
   SELECT f.mig, f.sig, f.esperado, (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = to_regprocedure(f.sig)) AS vivo FROM fn_b f
@@ -142,10 +166,11 @@ inf AS (
       + (SELECT count(*) FROM public.produtos_importados p WHERE p.modelo_id IS NULL AND EXISTS (SELECT 1 FROM public.ocs_importado_itens i WHERE i.produto_importado_id = p.id)) AS prod_oc_sem_card,
     (SELECT count(*) FROM public.produtos_acabados p JOIN public.modelos m ON m.id = p.modelo_id AND m.tenant_id = p.tenant_id WHERE m.origem = 'interno') AS pa_interno,
     (SELECT count(*) FROM public.produtos_importados p JOIN public.modelos m ON m.id = p.modelo_id AND m.tenant_id = p.tenant_id WHERE m.origem = 'interno') AS pi_interno,
-    (SELECT count(*) FROM public.produtos_acabados p WHERE public._grade_comprado_dono('pa', p.id) ->> 'estado' = 'real'
-        AND NOT EXISTS (SELECT 1 FROM public.ocs_p_acabado_itens i WHERE i.produto_acabado_id = p.id)) AS pa_real_sem_oc,
-    (SELECT count(*) FROM public.produtos_importados p WHERE public._grade_comprado_dono('pi', p.id) ->> 'estado' = 'real'
-        AND NOT EXISTS (SELECT 1 FROM public.ocs_importado_itens i WHERE i.produto_importado_id = p.id)) AS pi_real_sem_oc
+    -- _grade_comprado_dono nasce na E2 (999710): chamada so por query_to_xml, guardada por to_regprocedure (sem a funcao o valor e NULL = "n/d", nunca ERROR)
+    (SELECT CASE WHEN to_regprocedure('public._grade_comprado_dono(text,uuid)') IS NULL THEN NULL
+                 ELSE (xpath('/row/n/text()', query_to_xml('SELECT count(*)::text AS n FROM public.produtos_acabados p WHERE public._grade_comprado_dono(''pa'', p.id) ->> ''estado'' = ''real'' AND NOT EXISTS (SELECT 1 FROM public.ocs_p_acabado_itens i WHERE i.produto_acabado_id = p.id)', false, true, '')))[1]::text::bigint END) AS pa_real_sem_oc,
+    (SELECT CASE WHEN to_regprocedure('public._grade_comprado_dono(text,uuid)') IS NULL THEN NULL
+                 ELSE (xpath('/row/n/text()', query_to_xml('SELECT count(*)::text AS n FROM public.produtos_importados p WHERE public._grade_comprado_dono(''pi'', p.id) ->> ''estado'' = ''real'' AND NOT EXISTS (SELECT 1 FROM public.ocs_importado_itens i WHERE i.produto_importado_id = p.id)', false, true, '')))[1]::text::bigint END) AS pi_real_sem_oc
 ),
 -- ===== 7. Realtime =====
 rt AS (
@@ -157,7 +182,7 @@ rt_v AS (
          (SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = r.msg) AS rls,
          (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = r.msg) AS dono,
          (SELECT c.relowner FROM pg_class c WHERE c.oid = r.msg) AS dono_oid,
-         (SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid WHERE c.relnamespace = 'realtime'::regnamespace) AS pol_esquema,
+         (SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid WHERE c.relnamespace = to_regnamespace('realtime')) AS pol_esquema,
          (SELECT count(*) FROM pg_policy p WHERE p.polrelid = r.msg) AS pol_msg,
          (SELECT string_agg(p.polname::text, ', ' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = r.msg AND p.polname NOT IN ('segb_canal_loja_sel', 'segb_canal_loja_ins')) AS pol_estranhas,
          (SELECT count(*) FROM pg_policy p WHERE p.polrelid = r.msg AND p.polname IN ('segb_canal_loja_sel', 'segb_canal_loja_ins')) AS pol_minhas,
@@ -165,7 +190,7 @@ rt_v AS (
               THEN (xpath('/row/v/text()', query_to_xml('SELECT max(version)::text AS v FROM realtime.schema_migrations', false, true, '')))[1]::text END AS versao,
          CASE WHEN r.tn IS NOT NULL AND has_table_privilege(current_user, r.tn, 'SELECT')
               THEN (xpath('/row/v/text()', query_to_xml('SELECT string_agg(DISTINCT private_only::text, '','') AS v FROM _realtime.tenants', false, true, '')))[1]::text END AS private_only,
-         (SELECT string_agg(md5(pg_get_functiondef(p.oid)), ',') FROM pg_proc p WHERE p.pronamespace = 'realtime'::regnamespace AND p.proname = 'apply_rls') AS md5_apply_rls,
+         (SELECT string_agg(md5(pg_get_functiondef(p.oid)), ',') FROM pg_proc p WHERE p.pronamespace = to_regnamespace('realtime') AND p.proname = 'apply_rls') AS md5_apply_rls,
          -- tabela e particoes (inclui particoes por heranca)
          (SELECT count(*) FROM pg_class c WHERE c.oid = r.msg OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = r.msg)) AS n_tabelas_msg,
          (SELECT count(*) FROM pg_class c WHERE (c.oid = r.msg OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = r.msg))
@@ -209,12 +234,40 @@ mod_estado AS (
     FROM marc m GROUP BY m.mod
 ),
 chave AS (
-  SELECT NOT (has_column_privilege('authenticated', 'public.produtos_acabados', 'modelo_id', 'UPDATE') OR has_column_privilege('authenticated', 'public.produtos_importados', 'modelo_id', 'UPDATE')) AS viva
+  -- viva = UPDATE de modelo_id revogado nas DUAS tabelas; algum = em pelo menos uma; meia = em UMA so (a segb804_chave_viva recusa ate com uma so)
+  SELECT x.pa_rev, x.pi_rev, (x.pa_rev AND x.pi_rev) AS viva, (x.pa_rev OR x.pi_rev) AS algum, (x.pa_rev <> x.pi_rev) AS meia
+    FROM (SELECT coalesce(NOT has_column_privilege('authenticated', to_regclass('public.produtos_acabados'), 'modelo_id', 'UPDATE'), false) AS pa_rev,
+                 coalesce(NOT has_column_privilege('authenticated', to_regclass('public.produtos_importados'), 'modelo_id', 'UPDATE'), false) AS pi_rev) x
 ),
 situacao AS (
-  SELECT CASE WHEN (SELECT count(*) FROM mod_estado WHERE estado = 'ausente') = (SELECT count(*) FROM mod_estado) AND NOT (SELECT viva FROM chave) THEN 'ANTES'
-              WHEN (SELECT count(*) FROM mod_estado WHERE estado = 'completo') = (SELECT count(*) FROM mod_estado) AND (SELECT count(*) FROM marc WHERE de_outro) = 0 THEN 'DEPOIS'
+  SELECT CASE WHEN (SELECT count(*) FROM mod_estado WHERE estado = 'ausente') = (SELECT count(*) FROM mod_estado) AND NOT (SELECT algum FROM chave) THEN 'ANTES'
+              WHEN (SELECT count(*) FROM mod_estado WHERE estado = 'completo') = (SELECT count(*) FROM mod_estado) AND (SELECT count(*) FROM marc WHERE de_outro) = 0 AND NOT (SELECT meia FROM chave) THEN 'DEPOIS'
               ELSE 'MISTO' END AS s
+),
+-- 999808 (item de OC recebido nao se desliga do produto): FORA da conta de 801..807; funcao + gatilho nas 2 tabelas de itens (a de importado e ocs_importado_itens)
+m808 AS (
+  SELECT (SELECT count(*) FROM (VALUES ('ocs_p_acabado_itens'), ('ocs_importado_itens')) AS t(tab)
+           WHERE EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgrelid = to_regclass('public.' || t.tab) AND x.tgname = 'trg_aae_item_recebido_produto' AND NOT x.tgisinternal)) AS gat,
+         (SELECT count(*) FROM (VALUES ('ocs_p_acabado_itens'), ('ocs_importado_itens')) AS t(tab)
+           WHERE EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgrelid = to_regclass('public.' || t.tab) AND x.tgname = 'trg_aae_item_recebido_produto' AND NOT x.tgisinternal
+                           AND x.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_seg_item_recebido_produto()'))) AS de_outro,
+         (to_regprocedure('public.fn_seg_item_recebido_produto()') IS NOT NULL) AS tem_fn
+),
+v808 AS (
+  SELECT e.presentes, e.de_outro, e.estado, sit.s AS sit,
+         CASE WHEN e.estado = 'PARCIAL' OR e.de_outro > 0 OR (e.presentes > 0 AND sit.s <> 'DEPOIS') THEN 'PARE' ELSE 'OK' END AS e808,
+         CASE WHEN e.estado = 'PARCIAL' THEN 'PARCIAL (' || e.presentes || ' de 3 objetos: funcao + 2 gatilhos): a 999808 foi aplicada pela metade'
+              WHEN e.de_outro > 0 THEN 'gatilho trg_aae_item_recebido_produto ligado a OUTRA funcao (a migration recusaria)'
+              WHEN e.estado = 'completo' AND sit.s = 'DEPOIS' THEN 'completa (funcao + 2 gatilhos)'
+              WHEN e.estado = 'completo' THEN 'presente com a (b) 801..807 incompleta (situacao ' || sit.s || ')'
+              WHEN sit.s = 'DEPOIS' THEN 'AINDA NAO APLICADA (as 801..807 ja estao): falta a ida da 999808'
+              ELSE 'ausente (normal antes da ida)' END AS txt,
+         CASE WHEN e.estado = 'completo' THEN '; 999808 aplicada'
+              WHEN e.estado = 'ausente' AND sit.s = 'DEPOIS' THEN '; FALTA a 999808 (ainda nao aplicada)'
+              ELSE '' END AS suf
+    FROM (SELECT m.gat + CASE WHEN m.tem_fn THEN 1 ELSE 0 END AS presentes, m.de_outro,
+                 CASE WHEN m.gat + CASE WHEN m.tem_fn THEN 1 ELSE 0 END = 0 THEN 'ausente' WHEN m.gat = 2 AND m.tem_fn THEN 'completo' ELSE 'PARCIAL' END AS estado
+            FROM m808 m) e, situacao sit
 ),
 -- ===== 9. Storage =====
 sto AS (
@@ -232,6 +285,8 @@ sto_v AS (
 linhas AS (
   -- 1 sem RLS
   SELECT 100 AS ord, '1' AS parte, 'tabelas de public sem RLS' AS item, count(*)::text AS valor, CASE WHEN count(*) FILTER (WHERE n NOT LIKE '\_bkp\_%') > 0 THEN 'PARE' WHEN count(*) = 0 THEN 'OK' ELSE 'INFO' END AS estado FROM sem_rls
+  UNION ALL SELECT 1, '-', 'modo da rodada (-v momento=)', m || CASE WHEN antes THEN ' (dias antes: so informativa, NAO libera a ida)' WHEN janela THEN ' (logo antes da ida)' ELSE ' (INVALIDO: so aceita antes ou janela)' END,
+         CASE WHEN antes OR janela THEN 'INFO' ELSE 'PARE' END FROM modo
   UNION ALL SELECT 101, '1', 'sem RLS: ' || n, format('~%s linhas; dono=%s; authenticated=%s; anon=%s', CASE WHEN est < 0 THEN 'n/d' ELSE est::text END, dono, g_auth, g_anon),
          CASE WHEN n LIKE '\_bkp\_%' THEN 'INFO' ELSE 'PARE' END FROM sem_rls
   UNION ALL SELECT 110, '1', 'tabelas _bkp_ (todas)', count(*)::text || ' (sem RLS: ' || count(*) FILTER (WHERE NOT rls) || ')', 'INFO' FROM bkp
@@ -251,6 +306,9 @@ linhas AS (
   -- 3 ACL dos produtos
   UNION ALL SELECT 300, '3', 'ACL ' || n, CASE WHEN oid IS NULL THEN 'AUSENTE' ELSE format('formato=%s; relacl=%s; attacl(modelo_id/mix_id)=%s', CASE WHEN upd_tabela THEN 'GRANT DE TABELA (UPDATE na tabela inteira)' WHEN upd_coluna_modelo > 0 THEN 'SO GRANT DE COLUNA' ELSE 'SEM UPDATE de modelo_id (chave ja viva?)' END, relacl, attacl) END,
          CASE WHEN oid IS NULL THEN 'PARE' ELSE 'INFO' END FROM prod_acl
+  UNION ALL SELECT 301, '3', 'ACL ' || n || ': UPDATE (de tabela ou de modelo_id) dado por OUTRO papel que nao o dono (a chave 999890 so revoga o do dono)',
+         CASE WHEN oid IS NULL THEN 'n/a' WHEN upd_de_outro THEN 'SIM: a segb890_pos recusaria; tire esse grant (como o papel que o deu) antes da chave' ELSE 'nao' END,
+         CASE WHEN oid IS NOT NULL AND upd_de_outro THEN 'ALERTA' ELSE 'OK' END FROM prod_acl
   -- 4 pares de loja
   UNION ALL SELECT 400, '4', 'pares de loja verificados (esperado 40, fora as 6 proprias)', (SELECT count(*) FROM pares WHERE NOT propria)::text || ' (FK que nao aponta para id: ' || (SELECT count(*) FROM pares WHERE nao_id) || '; as 6 proprias: ' || (SELECT count(*) FROM pares WHERE propria) || ')',
          CASE WHEN (SELECT count(*) FROM pares WHERE NOT propria) <> 40 OR (SELECT count(*) FROM pares WHERE nao_id) > 0 OR (SELECT count(*) FROM pares WHERE propria) <> 6 THEN 'PARE' ELSE 'OK' END
@@ -266,8 +324,14 @@ linhas AS (
   -- 5 md5
   UNION ALL SELECT 500, '5', '999802: ' || sig, CASE WHEN vivo IS NULL THEN 'AUSENTE' WHEN vivo = antes THEN 'ANTES (' || left(vivo, 8) || ')' WHEN vivo = depois THEN 'DEPOIS (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ')' END,
          CASE WHEN vivo IS NULL OR (vivo <> antes AND vivo <> depois) THEN 'PARE' ELSE 'OK' END FROM fn_802_v
-  UNION ALL SELECT 510, '5', 'dependencia: ' || sig, CASE WHEN vivo IS NULL THEN 'AUSENTE' WHEN vivo = esperado THEN 'igual ao esperado (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ', esperado ' || esperado || ')' END,
-         CASE WHEN vivo IS NULL OR vivo <> esperado THEN 'PARE' ELSE 'OK' END FROM dep_v
+  UNION ALL SELECT 510, '5', 'dependencia: ' || sig,
+         CASE WHEN vivo IS NULL THEN 'AUSENTE' || CASE WHEN (SELECT antes FROM modo) THEN ' (rodada ANTES: nasce na E2 ou nas partes (a)/(c)/(d); normal)' ELSE '' END
+              WHEN vivo = esperado THEN 'igual ao esperado (' || left(vivo, 8) || ')'
+              WHEN vivo = hoje THEN 'texto de producao de hoje (' || left(vivo, 8) || '); a E2 ainda nao entrou (esperado ' || left(esperado, 8) || ')'
+              ELSE 'OUTRO (' || vivo || ', esperado ' || esperado || ')' END,
+         CASE WHEN vivo = esperado THEN 'OK'
+              WHEN (SELECT antes FROM modo) AND (vivo IS NULL OR vivo = hoje) THEN 'INFO'
+              ELSE 'PARE' END FROM dep_v
   UNION ALL SELECT 520, '5', 'funcao da (b) ' || mig || ': ' || sig, CASE WHEN vivo IS NULL THEN 'ausente (normal antes da ida)' WHEN vivo = esperado THEN 'DEPOIS (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ') = FREIO ou outra frente' END,
          CASE WHEN vivo IS NOT NULL AND vivo <> esperado THEN 'PARE' ELSE 'OK' END FROM fn_b_v
   UNION ALL SELECT 530, '5', 'pre-requisito: ' || sig, CASE WHEN to_regprocedure(sig) IS NULL THEN 'AUSENTE' ELSE 'existe' END, CASE WHEN to_regprocedure(sig) IS NULL THEN 'PARE' ELSE 'OK' END FROM pre_dep
@@ -277,7 +341,9 @@ linhas AS (
   UNION ALL SELECT 600, '6', 'cards com produto em OC (hoje excluiveis; passam a recusar com card_com_oc)', cards_com_oc::text, 'INFO' FROM inf
   UNION ALL SELECT 601, '6', 'produtos em OC sem card', prod_oc_sem_card::text, 'INFO' FROM inf
   UNION ALL SELECT 602, '6', 'produtos ligados a card de origem INTERNO em qualquer estado (PA / PI)', pa_interno || ' / ' || pi_interno || ' (passam a nao entrar em pedido; a linha antiga nao e revalidada)', CASE WHEN pa_interno + pi_interno > 0 THEN 'ALERTA' ELSE 'OK' END FROM inf
-  UNION ALL SELECT 603, '6', 'produtos em estado real sem OC (PA / PI; passam a nao excluir)', pa_real_sem_oc || ' / ' || pi_real_sem_oc, CASE WHEN pa_real_sem_oc + pi_real_sem_oc > 0 THEN 'INFO' ELSE 'OK' END FROM inf
+  UNION ALL SELECT 603, '6', 'produtos em estado real sem OC (PA / PI; passam a nao excluir)',
+         CASE WHEN pa_real_sem_oc IS NULL OR pi_real_sem_oc IS NULL THEN 'n/d (_grade_comprado_dono ainda nao existe: nasce na E2; medir de novo na rodada janela)' ELSE pa_real_sem_oc || ' / ' || pi_real_sem_oc END,
+         CASE WHEN pa_real_sem_oc IS NULL OR pi_real_sem_oc IS NULL THEN 'INFO' WHEN pa_real_sem_oc + pi_real_sem_oc > 0 THEN 'INFO' ELSE 'OK' END FROM inf
   -- 7 Realtime
   UNION ALL SELECT 700, '7', 'realtime.messages existe', CASE WHEN msg IS NULL THEN 'NAO' ELSE 'sim' END, CASE WHEN msg IS NULL THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 701, '7', 'realtime.messages com RLS ligada', coalesce(rls::text, 'n/a'), CASE WHEN msg IS NULL OR rls IS NOT TRUE THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
@@ -291,16 +357,22 @@ linhas AS (
   UNION ALL SELECT 708, '7', 'papel do kit pode LOCK TABLE (UPDATE/DELETE/TRUNCATE) na tabela e nas particoes', n_tabelas_lock || ' de ' || n_tabelas_msg, CASE WHEN msg IS NULL OR n_tabelas_lock < n_tabelas_msg THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 709, '7', 'md5 de realtime.apply_rls', coalesce(md5_apply_rls, 'ausente') || ' (copia local: 0335e7b08cfc7e9a188c598586510d32)', CASE WHEN md5_apply_rls IS DISTINCT FROM '0335e7b08cfc7e9a188c598586510d32' THEN 'ALERTA' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 710, '7', 'private_only de _realtime.tenants', coalesce(private_only, 'nao legivel'), 'INFO' FROM rt_v
-  UNION ALL SELECT 711, '7', 'versao do Postgres / search_path do papel do kit', current_setting('server_version') || ' / ' || current_setting('search_path') || ' (a ida compara o texto exato da policy)', 'INFO'
+  UNION ALL SELECT 711, '7', 'versao do Postgres / search_path do papel do kit',
+         current_setting('server_version') || ' / ' || current_setting('search_path')
+           || CASE WHEN 'realtime' = ANY (current_schemas(false)) THEN ' (realtime no search_path: o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria; tire-o do search_path do papel do kit)' ELSE ' (a ida compara o texto exato da policy)' END,
+         CASE WHEN 'realtime' = ANY (current_schemas(false)) THEN 'PARE-RT' ELSE 'INFO' END
   UNION ALL SELECT 712, '7', 'esquema realtime: USAGE de anon / authenticated (conferir tambem no painel: realtime e _realtime FORA da API exposta)', has_schema_privilege('anon', 'realtime', 'USAGE')::text || ' / ' || has_schema_privilege('authenticated', 'realtime', 'USAGE')::text, 'INFO'
     WHERE EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'realtime')
   -- 8 aplicacao pela metade
   UNION ALL SELECT 800, '8', 'modulo ' || mod, format('%s de %s objetos presentes (%s)', presentes, total, estado), 'INFO' FROM mod_estado
   UNION ALL SELECT 801, '8', 'gatilho de outra frente com o nome da (b): ' || mod || ' ' || obj, 'existe com outra funcao (a migration recusaria)', 'PARE' FROM marc WHERE de_outro
-  UNION ALL SELECT 802, '8', 'chave 999890 (UPDATE de modelo_id revogado de authenticated)', CASE WHEN (SELECT viva FROM chave) THEN 'VIVA' ELSE 'desligada' END, 'INFO'
+  UNION ALL SELECT 802, '8', 'chave 999890 (UPDATE de modelo_id revogado de authenticated)',
+         CASE WHEN (SELECT meia FROM chave) THEN 'PELA METADE (revogado so em ' || CASE WHEN (SELECT pa_rev FROM chave) THEN 'produtos_acabados' ELSE 'produtos_importados' END || '): a segb804_chave_viva recusaria' WHEN (SELECT viva FROM chave) THEN 'VIVA' ELSE 'desligada' END,
+         CASE WHEN (SELECT meia FROM chave) THEN 'PARE' ELSE 'INFO' END
   UNION ALL SELECT 803, '8', 'SITUACAO da (b)', s || CASE s WHEN 'ANTES' THEN ' (nada da (b) existe: ponto de partida certo para a 999800)' WHEN 'DEPOIS' THEN ' (as 6 migrations 801..807 ja estao; chave ' || CASE WHEN (SELECT viva FROM chave) THEN 'viva' ELSE 'ainda nao' END || ')'
-                    ELSE ' (aplicacao pela metade, FREIO pos-volta ou chave viva sem o resto: olhe a lista acima antes de qualquer ida)' END,
+                    ELSE ' (aplicacao pela metade, FREIO pos-volta, chave viva ou pela metade sem o resto: olhe a lista acima antes de qualquer ida)' END,
          CASE s WHEN 'MISTO' THEN 'PARE' ELSE 'OK' END FROM situacao
+  UNION ALL SELECT 804, '8', 'SITUACAO da 999808 (item de OC recebido nao se desliga do produto; fora da conta de 801..807)', txt, e808 FROM v808
   -- 9 Storage
   UNION ALL SELECT 900, '9', 'storage: buckets publicos / total de buckets', coalesce(publicos, 'nao legivel') || ' / ' || coalesce(total, '?'), 'INFO' FROM sto_v
   UNION ALL SELECT 901, '9', 'storage.objects: policies (' || pl.cmd || ')', pl.policyname || ' para ' || array_to_string(pl.roles, ','), 'INFO' FROM pg_policies pl WHERE pl.schemaname = 'storage' AND pl.tablename = 'objects'
@@ -308,6 +380,9 @@ linhas AS (
 fim AS (
   SELECT count(*) FILTER (WHERE estado = 'PARE') AS n_pare, count(*) FILTER (WHERE estado = 'PARE-RT') AS n_rt, count(*) FILTER (WHERE estado = 'ALERTA') AS n_alerta,
          count(*) FILTER (WHERE estado = 'AVISO') AS n_aviso,
+         count(*) FILTER (WHERE parte = '5' AND item LIKE 'dependencia:%' AND estado = 'INFO') AS n_dep_info,
+         -- linha com item, valor ou estado NULO nao entra em nenhuma contagem de cima: defeito do script, trata como PARE
+         count(*) FILTER (WHERE item IS NULL OR valor IS NULL OR estado IS NULL) AS n_nulo,
          string_agg(item, '; ' ORDER BY ord, item) FILTER (WHERE estado = 'PARE') AS quais_pare,
          string_agg(item, '; ' ORDER BY ord, item) FILTER (WHERE estado = 'PARE-RT') AS quais_rt
     FROM linhas
@@ -318,10 +393,12 @@ SELECT parte, item, valor, estado FROM (
   SELECT 9998, '-', 'resumo', format('PARE=%s; PARE-RT=%s; ALERTA=%s; AVISO=%s; situacao=%s', n_pare, n_rt, n_alerta, n_aviso, (SELECT s FROM situacao)), 'INFO' FROM fim
   UNION ALL
   SELECT 9999, '-', 'VEREDITO',
-         CASE WHEN n_pare > 0 THEN 'PARE (nada de ida): ' || quais_pare
+         CASE WHEN n_pare > 0 OR n_nulo > 0 THEN 'PARE (nada de ida): ' || coalesce(quais_pare, '') || CASE WHEN n_nulo > 0 THEN ' [' || n_nulo || ' linha(s) com item, valor ou estado nulo: defeito do script]' ELSE '' END
               WHEN n_rt > 0 THEN 'PARE SO PARA A 999805 E O SITE DA PRESENCA (o resto da (b) segue; decisao do coordenador): ' || quais_rt
-              WHEN (SELECT s FROM situacao) = 'DEPOIS' THEN 'OK: (b) JA APLICADA (alertas=' || n_alerta || ', avisos=' || n_aviso || ')'
+              WHEN (SELECT antes FROM modo) THEN 'OK (rodada ANTES, so informativa; NAO libera a ida: repetir com -v momento=janela logo antes da 999800): situacao=' || (SELECT s FROM situacao)
+                   || '; dependencias ainda ausentes ou no texto de hoje (INFO)=' || n_dep_info || '; alertas=' || n_alerta || ' para levar ao dono; avisos=' || n_aviso || (SELECT suf FROM v808)
+              WHEN (SELECT s FROM situacao) = 'DEPOIS' THEN 'OK: (b) JA APLICADA (alertas=' || n_alerta || ', avisos=' || n_aviso || ')' || (SELECT suf FROM v808)
               ELSE 'OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=' || n_alerta || ' para levar ao dono, avisos=' || n_aviso || ')' END,
-         CASE WHEN n_pare > 0 THEN 'PARE' WHEN n_rt > 0 THEN 'PARE-RT' ELSE 'OK' END
+         CASE WHEN n_pare > 0 OR n_nulo > 0 THEN 'PARE' WHEN n_rt > 0 THEN 'PARE-RT' ELSE 'OK' END
     FROM fim
 ) z ORDER BY ord, item;
