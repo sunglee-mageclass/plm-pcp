@@ -6,7 +6,7 @@
 
 ### 1. 999800 — `REVOKE ALL` em toda `_bkp_%` (`supabase/migrations/20261231999800_seg_b_rls_bkp.sql`, `_down`)
 - O laço agora varre TODA `_bkp_%` de `public` (`relkind IN ('r','p')`), não só as sem RLS (a 999800 já estava viva na cópia): liga a RLS se faltar **e** faz `REVOKE ALL ON TABLE … FROM PUBLIC, anon, authenticated` quando há grant direto desses três (checado por `aclexplode`). `service_role` e o dono não perdem nada.
-- **Por que condicional:** a 1ª versão (REVOKE sempre) regravava a linha de `pg_class` das 29 tabelas mesmo sem efeito; 3 execuções simultâneas do teste deram `canceling statement due to lock timeout` (medi: 2 de 3 falharam). Com o `IF com_grant`, 3 simultâneas = 8/8 nas 3. Em produção a ida roda uma vez; o ganho é idempotência sem efeito colateral.
+- **Por que condicional:** a 1ª versão (REVOKE sempre) regravava a linha de `pg_class` das 29 tabelas mesmo sem efeito; 3 execuções simultâneas do teste (EXCEÇÃO deliberada à regra "um por vez", só para provar a contenção) deram `canceling statement due to lock timeout` (medi: 2 de 3 falharam). Com o `IF com_grant`, 3 simultâneas = 8/8 nas 3. Em produção a ida roda uma vez; o ganho é idempotência sem efeito colateral.
 - Pós-condição nova: `RAISE 'segb800_bkp_com_grant: <lista>'` (P0001) se sobrar `_bkp_` com grant direto de PUBLIC/anon/authenticated. Já havia `segb800_tabela_sem_rls`. Tudo-ou-nada (BEGIN…COMMIT).
 - Cabeçalho e `_down` (só comentário) atualizados: a volta não devolve grants.
 - Reaplicada na cópia local 2× por `psql -v ON_ERROR_STOP=1 -f` (ok). Antes: `_bkp_msm_dup_20261113` tinha `authenticated=arwd`; depois: só `postgres` e `service_role`. 29 de 29 `_bkp_` com RLS.
@@ -31,7 +31,7 @@ RED → GREEN:
 - `seg-b-rls-todas`: RED `Tests 1 failed | 7 passed (8)` — `AssertionError: depois, authenticated: expected { ok: true, n: -1 } to deeply equal { ok: false, code: '42501' }`. GREEN `8 passed (8)` (e 3 execuções simultâneas 8/8 cada, depois do `IF com_grant`).
 - `seg-b-loja-fk-drift`: RED `1 failed | 3 passed` (`expected [] to deeply equal [ StringContaining… ]`, helper ainda vazio). GREEN `4 passed (4)`.
 - `armario-variantes-filtros`: antes `3 failed | 1 passed` (`loja_diferente: ano_id`) → `4 passed (4)`.
-- `seg-b-loja-fk` (não mexi; conferência): `24 passed (24)` com a máquina calma. Uma vez deu `22/24` enquanto o `npm run build` (2m24s) rodava junto — atribuo à carga; não repeti sob carga.
+- `seg-b-loja-fk` (não mexi; conferência): `24 passed (24)` com a máquina calma. Uma vez deu `22/24` enquanto o `npm run build` (2m24s) rodava junto: mensagem NÃO capturada; `24/24` na repetição com a máquina calma (não afirmo a causa).
 
 Continuam vermelhos por motivo HERDADO (outra frente), mensagens:
 - `categoria-card-produto` `34/36` (era 34/36): (1) md5 `expected [ …(8) ] to include '56b6973824abe1deced20d8b023d5442'` (pino de `salvar_produto_*`); (2) o caso `backfill` ANDOU além do `loja_diferente` e agora cai em `o backfill deixa 1 registro de edição por produto (o gatilho não duplica): … "Editou Produto Acabado \"P137 Produto\"" … expected 2 to be 1` (auditoria global 630000, nada a ver com loja: o mesmo erro aparece com os gatilhos de loja desligados também em `produtos_acabados` e `produtos_importados`, teste temporário apagado).
@@ -43,3 +43,12 @@ Build/portão: `npm run build` ok (`✓ built in 2m24s`, com mudanças não comm
 ## Fora do escopo (só registro)
 - Sequências das `_bkp_*` (ex.: `_bkp_consumo_limpeza_20261220_id_seq`, `_bkp_p137_backfill_id_seq`) ainda têm `anon=w`/`authenticated=w` (UPDATE = `setval`). Só altera o contador do backup; não está no brief. Vale uma linha na Tarefa 13/faxina.
 - `e2-grade-produto-card.test.ts` mantém a cópia local de `legadoSemTravaDeLoja`.
+
+## Adendo (conferências pedidas na revisão do conselheiro, mesmo dia)
+- **tsc**: `npx tsc --noEmit > arquivo` → `exit=0`, 0 linhas de saída (antes eu tinha filtrado por `grep` sem ver o status; `timeout` não existe neste Mac). Também depois do ajuste abaixo: exit 0, 0 linhas. Nenhum processo meu ficou em segundo plano.
+- **Caminho "se existir" rodado de verdade** (cópia temporária do teste, já apagada, que dá `DROP TABLE` em toda `public._bkp_%` dentro da transação): o caso vivo saiu `↓ skipped` e o resto `7 passed | 1 skipped (8)`; as 29 `_bkp_` continuam na cópia (rollback).
+- **Eventos adiados pendentes (`ALTER TABLE … DISABLE TRIGGER`)**: `modelos` tem 2 gatilhos de constraint adiados (`trg_e1_proporcao_marca`, só `UPDATE OF proporcoes`; `trg_zz_obrig_zz_posicao_fim`, UPDATE de `ordem_criacao_enviada`/`status_planejamento`/`lancado`/`origem`). Em psql (BEGIN…ROLLBACK): `UPDATE … status_planejamento` seguido do `ALTER TABLE` dá `cannot ALTER TABLE "modelos" because it has pending trigger events`; com `SET CONSTRAINTS ALL IMMEDIATE` antes passa. O `semeia()` do `exportar-dados` faz esse UPDATE (l.63), então o site dele agora usa `{ esvaziaAdiados: true }` (efeito: depois da chamada os constraints adiados voltam a `DEFERRED`; o resto do caso só lê). `integracao-9` e `armario`: nenhum UPDATE anterior nessas colunas (grep), ficam sem a opção. Os dois casos escondidos (`integracao-9` (e), `exportar-dados` taxonomia) seguem sem rodar por erro herdado; a prova é só por psql.
+- **Dúvidas para o coordenador**
+  1. Além do brief: REVOKE condicional + nova recusa `segb800_bkp_com_grant`. Se em produção alguma `_bkp_` tiver dono diferente de quem aplica a migration, o `REVOKE`/`ENABLE RLS` já falham alto; se o REVOKE "funcionar" mas sobrar grant (grant feito por outro papel com grant option), a pós-condição aborta a ida inteira. Manter ou trocar por aviso?
+  2. Passo 0 da Tarefa 14 (produção, só leitura): `SELECT c.relname, pg_get_userbyid(c.relowner) AS dono, c.relrowsecurity, c.relacl FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') AND c.relname LIKE '\_bkp\_%' ORDER BY 1;` — conferir dono = quem roda o kit e quem tem grant para PUBLIC/anon/authenticated.
+  3. Sequências `_bkp_*_id_seq` com `anon=w`/`authenticated=w` (setval): mesma linha do Passo 0 / faxina.
