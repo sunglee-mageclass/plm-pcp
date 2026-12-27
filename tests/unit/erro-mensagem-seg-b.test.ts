@@ -78,3 +78,18 @@ describe("40P01 do 'Fazer pedido' e do Salvar da OC: conflito de travas", () => 
     expect(wizard).toContain('mensagemErro(e, "Não foi possível criar os pedidos.")');
   });
 });
+
+describe("item_recebido_produto (Deploy E b, 999808) — item de OC já recebido não se desliga do produto", () => {
+  const FRASE = "Este item da OC já foi recebido e não pode ser desligado do produto.";
+  it("P0001 item_recebido_produto → a frase em português, sem o código cru", () => {
+    expect(mensagemErro(P0001("item_recebido_produto"))).toBe(FRASE);
+    expect(mensagemErro({ error: { code: "P0001", message: "item_recebido_produto" } })).toBe(FRASE);
+    expect(mensagemErro(P0001("item_recebido_produto"))).not.toMatch(/item_recebido_produto/);
+  });
+  it("a tabela inesperada do gatilho não vira essa frase (código diferente)", () => {
+    expect(mensagemErro(P0001("item_recebido_produto_tabela: gatilho em tabela inesperada (x)"))).not.toBe(FRASE);
+  });
+  it("a recusa velha do Salvar da OC (item_recebido_nao_sai) continua com o texto dela", () => {
+    expect(mensagemErro(P0001("item_recebido_nao_sai: ha produto recebido que nao pode ser tirado"))).toMatch(/não pode ser tirado/);
+  });
+});

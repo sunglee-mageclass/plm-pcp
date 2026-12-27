@@ -74,8 +74,13 @@ describe("Manual × segurança (b) — Produto Acabado e Importado: card Interno
     });
     it(`${nome}: grade real tem 2 casos (OC: desvincular; só CQ: desmarcar a confirmação) e não manda desfazer o recebimento`, () => {
       const a = ajuda(tela, "variantes-grade", "grade_com_oc");
-      // Caso 1: produto em OC (encomendada ou recebida) → a recusa de sempre, «Desvincule a OC».
-      expect(a).toMatch(/Produto em pedido de compra, encomendado ou já recebido: é preciso desvincular a OC antes de excluir/);
+      // Caso 1: produto em OC ainda encomendada → a recusa de sempre, «Desvincule a OC»; já recebida → não se desliga (999808).
+      expect(a).toMatch(/Produto em pedido de compra ainda encomendado: é preciso desvincular a OC antes de excluir/);
+      // 999808 (Tarefa 15): depois de recebido o item não se desliga mais do produto; o Manual não manda mais desvincular o que já foi recebido.
+      expect(a).toContain("depois de recebido, o item não se desliga mais do produto");
+      expect(a).toContain("Este item da OC já foi recebido e não pode ser desligado do produto.");
+      expect(a).not.toMatch(/encomendado ou já recebido: é preciso desvincular/);
+      expect(a).not.toMatch(/enquanto estiver ligado a essa OC/);
       expect(a).toContain("“Desvincule a OC X antes de excluir.”");
       expect(a).toContain(`o que já foi recebido não sai: a tela da OC avisa “${TEXTO_ITEM_RECEBIDO_NAO_SAI}”`);
       // Caso 2: CQ confirmado e sem OC → a frase nova e o caminho real da tela do CQ.

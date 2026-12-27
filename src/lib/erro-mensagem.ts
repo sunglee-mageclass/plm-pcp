@@ -1007,6 +1007,8 @@ export const TEXTO_VINCULO_ORIGEM = "A origem do card não combina com este tipo
 export const TEXTO_VINCULO_ORIGEM_INTERNO = "Produto que está em pedido de compra não pode ser ligado a um card de origem Interno.";
 export const TEXTO_OC_CARD_INTERNO =
   "Este produto está ligado a um card de origem Interno e não entra em pedido de compra. Mude a origem do card para Revenda ou Importado e tente de novo.";
+// Deploy E (b), Tarefa 15 (20261231999808): item de OC JA RECEBIDO nao se desliga do produto (`Desvincular OC`, trocar o produto do item): `P0001 item_recebido_produto` (ASCII, sem nome nem HINT).
+export const TEXTO_ITEM_RECEBIDO_PRODUTO = "Este item da OC já foi recebido e não pode ser desligado do produto.";
 export const TEXTO_CRIAR_PRODUTO_FAMILIA = "Tipo de produto não reconhecido. Recarregue a tela e tente de novo.";
 export const TEXTO_GRADE_APLICAR_APOSENTADO =
   "O \"Aplicar ao modelo\" não existe mais: a grade do produto e a do card agora acompanham uma à outra a cada Salvar.";
@@ -1086,6 +1088,8 @@ export function mensagemGradeComprado(code: string, msg: string): string | null 
       return TEXTO_VINCULO_ORIGEM_INTERNO;
     case "oc_card_interno":
       return TEXTO_OC_CARD_INTERNO;
+    case "item_recebido_produto":
+      return TEXTO_ITEM_RECEBIDO_PRODUTO;
     case "criar_produto_familia":
       return TEXTO_CRIAR_PRODUTO_FAMILIA;
     default:
