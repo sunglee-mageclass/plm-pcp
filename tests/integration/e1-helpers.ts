@@ -32,6 +32,8 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
+import { voltaLossgDepoisDe } from "./lossg-helpers";
 import { E1_MD5 as E1_MD5_GERADO } from "./e1-dados";
 import { OBRIG_5B } from "./obrig-5b-md5";
 
@@ -310,6 +312,20 @@ export async function voltaE1SePreciso(c: Client, ate?: string): Promise<void> {
         await voltaAudgSePreciso(c);
       }
       mexeu = true;
+      // LIFO: a 999720 (Deploy E, grade E2) redefine `importar_produto_linha` POR CIMA da 997500 e o `_down` da 997500 pina o texto de ANTES (obrig9975_down); a cadeia E2 sai antes. No-op sem ela no ar.
+      if (m.id === "997500") await desfazE2SePreciso(c);
+      // LIFO: o `_down` da 430000 recusa com a chave `_explosao_semente_vazia()` LIGADA (a 450000 por cima, no ar na cópia desde 19/dez); os blocos da LOSS por cima dela saem antes. No-op sem eles vivos.
+      if (m.id === "430000") {
+        // as 2 `_down` (450000 e 440000) PARAM com dado da cópia (aviamento de CAD cortado com 0 digitado) sem a confirmação de SESSÃO, de propósito; aqui a txn do teste é desfeita no fim (o SET de sessão volta junto)
+        await c.query("SET app.confirmo_baixa_voltar_450000 = 'sim'");
+        await c.query("SET app.confirmo_baixa_voltar_440000 = 'sim'");
+        try {
+          await voltaLossgDepoisDe(c, "430000");
+        } finally {
+          await c.query("RESET app.confirmo_baixa_voltar_450000");
+          await c.query("RESET app.confirmo_baixa_voltar_440000");
+        }
+      }
       await aplicarArquivo(c, m.down);
     }
   } finally {
