@@ -1,14 +1,18 @@
 // Deploy E (b) segurança — quais cards têm produto (Acabado/Importado) em PEDIDO DE COMPRA (OC encomendada ou recebida). O banco recusa excluir esse card (`42501 card_com_oc`);
 // as telas do Excluir (Sheet, lista, Plan. Tecido) usam esta leitura para NÃO oferecer o que o banco recusaria e dizer o motivo ("OC nº <n>").
-// Fonte: RPC `cards_com_oc(uuid[])` (login obrigatório; só cards da loja; no máximo 2.000 ids por chamada — aqui em blocos). "Tem OC" = o id está em `porId` (o nº pode vir vazio).
+// Fonte: RPC `cards_com_oc(uuid[])` (login obrigatório; só cards da loja; no máximo 2.000 ids por chamada — aqui em blocos de 1.000, abaixo do teto de 1.000 linhas por resposta do PostgREST). "Tem OC" = o id está em `porId` (o nº pode vir vazio).
+// Quem lê: UMA leitura por tela (Plan. Tecido: `PlanTecidoSheet`, por prop ao `ModelCard`; lista: `criacao.planejamento`; Sheet: o card aberto) — nunca uma consulta por card.
 // ⚠️ Leitura que falha NUNCA vira "sem OC": o erro SOBE (a consulta fica em erro) e `pronto` só é verdade com a leitura inteira em dia.
 import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 
-/** Limite do banco por chamada (`P0001 cards_com_oc_muitos` acima disto). */
-export const TAMANHO_BLOCO_CARDS_COM_OC = 2000;
+/**
+ * Ids por chamada. O banco aceita até 2.000 (`P0001 cards_com_oc_muitos` acima disto), mas a resposta tem uma linha por card COM OC e o PostgREST corta em 1.000 linhas SEM erro:
+ * com 1.000 ids a resposta nunca passa do teto (no máximo 1 linha por id), então nenhum card com OC some do mapa como se estivesse "sem OC".
+ */
+export const TAMANHO_BLOCO_CARDS_COM_OC = 1000;
 
 type RespostaBloco = { data: unknown; error: unknown };
 type ChamarBloco = (bloco: string[]) => PromiseLike<RespostaBloco>;
@@ -16,7 +20,7 @@ type ChamarBloco = (bloco: string[]) => PromiseLike<RespostaBloco>;
 const chamarRpc: ChamarBloco = (bloco) => supabase.rpc("cards_com_oc" as any, { _modelo_ids: bloco } as any) as unknown as PromiseLike<RespostaBloco>;
 
 /**
- * Lê os pedidos de compra dos cards, em blocos de até 2.000 ids: `modelo_id → nº da OC` (`""` = há OC sem número). Um bloco com erro, ou uma resposta que não é lista, LANÇA —
+ * Lê os pedidos de compra dos cards, em blocos de até 1.000 ids: `modelo_id → nº da OC` (`""` = há OC sem número). Um bloco com erro, ou uma resposta que não é lista, LANÇA —
  * nunca devolve um mapa parcial como se os outros cards não tivessem OC. `chamar` só existe para o teste.
  */
 export async function buscarCardsComOc(ids: readonly string[], chamar: ChamarBloco = chamarRpc): Promise<Map<string, string>> {

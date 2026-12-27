@@ -98,7 +98,7 @@ import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
 import { LacradoBotao } from "@/components/planejamento/planejamento-detail/LacradoBotao";
-import { aoRecusarCardComOc, ehRecusaCardComOc, motivoExcluirTravado, portaoConferenciaOc } from "@/lib/lacrado-excluir";
+import { aoRecusarCardComOc, ehRecusaCardComOc, motivoExcluirTravado, portaoConferenciaOc, textoCardComOc } from "@/lib/lacrado-excluir";
 import { useCardsComOc } from "@/hooks/useCardsComOc";
 import { useLacrado } from "@/components/planejamento/planejamento-detail/useLacrado";
 import {
@@ -3030,6 +3030,10 @@ function PlanejamentoDetailConteudo({
             <AlertDialogHeader>
               <AlertDialogTitle>Excluir modelo?</AlertDialogTitle>
               <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
+              {/* A leitura dos pedidos de compra chegou com o diálogo já aberto e trouxe OC: o Excluir desabilita e a frase do dono explica (o banco recusaria de qualquer jeito). */}
+              {ocDoCard !== null && (
+                <p role="status" data-testid="aviso-excluir-card-com-oc" className="text-sm text-amber-800 dark:text-amber-200">{textoCardComOc(ocDoCard)}</p>
+              )}
               {/* Pedidos de compra ainda não conferidos (carregando ou erro de leitura): não oferece o Excluir às cegas. */}
               {portaoOc.aviso && (
                 <p role="status" data-testid="aviso-excluir-card-oc" className="text-sm text-amber-800 dark:text-amber-200">
@@ -3040,7 +3044,7 @@ function PlanejamentoDetailConteudo({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" disabled={del.isPending || !portaoOc.liberado} onClick={(e) => { if (!portaoOc.liberado) { e.preventDefault(); return; } del.mutate(); }}>Excluir</AlertDialogAction>
+              <AlertDialogAction variant="destructive" disabled={del.isPending || !portaoOc.liberado || ocDoCard !== null} onClick={(e) => { if (!portaoOc.liberado || ocDoCard !== null) { e.preventDefault(); return; } del.mutate(); }}>Excluir</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

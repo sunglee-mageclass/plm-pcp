@@ -1975,6 +1975,9 @@ describe("Task 24 — RENDER real: CustoSection (preço travado)", () => {
   });
 });
 
+// Deploy E (b): a leitura dos pedidos de compra chega ao `ModelCard` por PROP (`cardsComOc`, uma só no `PlanTecidoSheet`); não é o assunto destes renders: sem OC e em dia.
+const SEM_OC_EM_DIA = { porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined };
+
 describe("Task 24 — RENDER real: ModelCard (selo + Limpar slot travado)", () => {
   // `vi.resetModules()` + `vi.doMock` LOCAL (escopado a este describe, via import dinâmico DEPOIS do mock) —
   // mesma técnica já usada pelo teste "Fix round 1 (m2/M-1)" acima, pra não interceptar o import dinâmico
@@ -2003,7 +2006,7 @@ describe("Task 24 — RENDER real: ModelCard (selo + Limpar slot travado)", () =
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const el = createElement(QueryClientProvider, { client: qc },
-      createElement(ModelCard, { slot, onChange: () => {} } as any));
+      createElement(ModelCard, { slot, onChange: () => {}, cardsComOc: SEM_OC_EM_DIA } as any));
     return montar(el);
   }
   it("estado null: sem SeloIntegracao; 'Limpar slot' habilitado (slot é vaga, sem modelo_id)", async () => {
@@ -2037,7 +2040,7 @@ describe("Task 24 — RENDER real: ModelCard (selo + Limpar slot travado)", () =
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const el = createElement(QueryClientProvider, { client: qc },
-      createElement(ModelCard, { slot: vagaSlot(), onChange: () => {} } as any));
+      createElement(ModelCard, { slot: vagaSlot(), onChange: () => {}, cardsComOc: SEM_OC_EM_DIA } as any));
     const { container, unmount } = montar(el);
     const maisAcoes = container.querySelector('[aria-label="Mais ações"]') as HTMLElement;
     act(() => { maisAcoes.dispatchEvent(new MouseEvent("click", { bubbles: true })); });

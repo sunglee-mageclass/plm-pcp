@@ -180,13 +180,13 @@ vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
 
 import { buscarCardsComOc, TAMANHO_BLOCO_CARDS_COM_OC, useCardsComOc } from "@/hooks/useCardsComOc";
 
-describe("buscarCardsComOc — blocos de até 2.000; erro SOBE", () => {
-  it("o bloco é 2.000 (limite do banco)", () => expect(TAMANHO_BLOCO_CARDS_COM_OC).toBe(2000));
-  it("5.000 ids = 3 chamadas (2.000 + 2.000 + 1.000) e o mapa junta tudo", async () => {
+describe("buscarCardsComOc — blocos de até 1.000; erro SOBE", () => {
+  it("o bloco é 1.000 (o PostgREST corta a resposta em 1.000 linhas sem erro; o banco aceitaria 2.000)", () => expect(TAMANHO_BLOCO_CARDS_COM_OC).toBe(1000));
+  it("5.000 ids = 5 chamadas de 1.000 e o mapa junta tudo", async () => {
     const todos = Array.from({ length: 5000 }, (_, i) => `id${String(i).padStart(4, "0")}`);
     const chamar = vi.fn(async (bloco: string[]) => ({ data: bloco.filter((x) => x.endsWith("7")).map((x) => ({ modelo_id: x, oc_numero: `OC-${x}` })), error: null }));
     const m = await buscarCardsComOc(todos, chamar);
-    expect(chamar.mock.calls.map((c) => c[0].length)).toEqual([2000, 2000, 1000]);
+    expect(chamar.mock.calls.map((c) => c[0].length)).toEqual([1000, 1000, 1000, 1000, 1000]);
     expect(m.size).toBe(500);
     expect(m.get("id0007")).toBe("OC-id0007");
   });
@@ -312,7 +312,10 @@ describe("o Sheet do Planejamento (âncoras de fonte)", () => {
     const bloco = fonte.slice(i, fonte.indexOf("</AlertDialog>", i));
     expect(bloco).toContain("portaoOc.aviso");
     expect(bloco).toContain("cardsComOc.recarregar()");
-    expect(bloco).toMatch(/disabled=\{del\.isPending \|\| !portaoOc\.liberado\}/);
+    // M-2: a leitura que chega COM OC depois do diálogo aberto também trava o botão e mostra a frase do dono
+    expect(bloco).toMatch(/disabled=\{del\.isPending \|\| !portaoOc\.liberado \|\| ocDoCard !== null\}/);
+    expect(bloco).toMatch(/\{ocDoCard !== null && \(\s*<p role="status" data-testid="aviso-excluir-card-com-oc"[^>]*>\{textoCardComOc\(ocDoCard\)\}<\/p>/);
+    expect(bloco).toMatch(/if \(!portaoOc\.liberado \|\| ocDoCard !== null\) \{ e\.preventDefault\(\); return; \}/);
   });
   it("a recusa `card_com_oc` relê o pedido de compra e o card", () => {
     const i = fonte.indexOf("const del = useMutation({");
@@ -343,6 +346,10 @@ describe("a lista do Planejamento (âncoras de fonte)", () => {
     expect(fonte).toContain("portaoOc.tentarDeNovo");
     expect(fonte).toContain("cardsComOc.recarregar()");
   });
+  it("M-1: o aviso do lote também sai VISÍVEL (role=status), no desktop e no celular, e some quando a leitura está em dia", () => {
+    const ocorrencias = fonte.match(/\{portaoOc\.aviso && <span role="status" data-testid="aviso-lote-oc"[^>]*>\{portaoOc\.aviso\}<\/span>\}/g) ?? [];
+    expect(ocorrencias.length).toBe(2);
+  });
   it("o diálogo (que o Excluir de UM card também abre) só oferece Excluir com a leitura em dia", () => {
     const i = fonte.indexOf("<AlertDialog open={confirmBulkDel}");
     const bloco = fonte.slice(i, fonte.indexOf("</AlertDialog>", i));
@@ -354,12 +361,18 @@ describe("a lista do Planejamento (âncoras de fonte)", () => {
     expect(fonte).toMatch(/fechado: m\.lacrado === true, comOc: cardsComOc\.porId\.get\(m\.id\) \?\? null \}\)\}/);
     expect((fonte.match(/onClick=\{onExcluir\} disabled=\{!!excluirTravado\} title=\{excluirTravado \?\? undefined\}/g) ?? []).length).toBe(2);
   });
+  it("M-1: o motivo do Excluir de cada card (compacto e cheio) também sai num 'i' ao lado do botão desabilitado", () => {
+    expect((fonte.match(/\{excluirTravado && <InfoHover ariaLabel="Por que não exclui" className="mr-1">\{excluirTravado\}<\/InfoHover>\}/g) ?? []).length).toBe(2);
+  });
 });
 
 describe("o Plan. Tecido — ModelCard (âncoras de fonte)", () => {
   const fonte = ler("src/components/plan-tecido/ModelCard.tsx");
-  it("lê o pedido de compra do card do slot e põe a OC entre o Lacrado e a OC de tecido no motivo do 'Limpar slot'", () => {
-    expect(fonte).toContain("const cardsComOc = useCardsComOc(slot.modelo_id ? [slot.modelo_id] : []);");
+  it("NÃO lê o pedido de compra por conta própria (nada de 1 RPC por card): recebe a leitura por prop OBRIGATÓRIA e põe a OC entre o Lacrado e a OC de tecido no motivo do 'Limpar slot'", () => {
+    expect(fonte).not.toMatch(/useCardsComOc\(/);
+    expect(fonte).not.toMatch(/import \{[^}]*useCardsComOc[^}]*\} from/);
+    expect(fonte).toContain('import type { CardsComOc } from "@/hooks/useCardsComOc";');
+    expect(fonte).toMatch(/\n  cardsComOc: CardsComOc;\n\}\) \{/); // sem `?`: obrigatória
     const i = fonte.indexOf("const motivoNaoVirarVaga");
     const bloco = fonte.slice(i, fonte.indexOf(": null;", i));
     expect(bloco.indexOf("gradeLacrada ?")).toBeGreaterThan(-1);
@@ -376,6 +389,30 @@ describe("o Plan. Tecido — ModelCard (âncoras de fonte)", () => {
     const bloco = fonte.slice(i, fonte.indexOf("</AlertDialog>", i));
     expect(bloco).toContain("portaoOc.aviso");
     expect(bloco).toContain("cardsComOc.recarregar()");
-    expect(bloco).toMatch(/disabled=\{virarVaga\.isPending \|\| gradeLacrada \|\| !portaoOc\.liberado\}/);
+    // M-2: a leitura que chega COM OC depois do diálogo aberto também trava o botão e mostra a frase do dono
+    expect(bloco).toMatch(/disabled=\{virarVaga\.isPending \|\| gradeLacrada \|\| !portaoOc\.liberado \|\| ocDoCard !== null\}/);
+    expect(bloco).toMatch(/if \(gradeLacrada \|\| !portaoOc\.liberado \|\| ocDoCard !== null\) return;/);
+    expect(bloco).toMatch(/\{slot\.modelo_id && ocDoCard !== null && \([\s\S]*?<p role="status" data-testid="aviso-excluir-card-com-oc"[^>]*>\{textoCardComOc\(ocDoCard\)\}<\/p>/);
+  });
+  it("M-1: o motivo do 'Limpar slot' desabilitado também sai num 'i' ao lado do botão", () => {
+    expect(fonte).toMatch(/\{bloqueado && motivoTitulo && <InfoHover ariaLabel="Por que não limpa o slot" className="mr-1">\{motivoTitulo\}<\/InfoHover>\}/);
+  });
+});
+
+describe("o Plan. Tecido — PlanTecidoSheet: UMA leitura para a tela inteira (I-1, âncoras de fonte)", () => {
+  const fonte = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
+  it("lê uma vez, com os ids dos SLOTS da árvore (únicos e ordenados) — não os de `modeloIdsDb`", () => {
+    expect((fonte.match(/useCardsComOc\(/g) ?? []).length).toBe(1);
+    expect(fonte).toContain("const cardsComOc = useCardsComOc(idsCardsDaArvore);");
+    const i = fonte.indexOf("const idsCardsDaArvore = useMemo(");
+    const bloco = fonte.slice(i, fonte.indexOf("}, [arvore]);", i));
+    expect(bloco).toContain("for (const sub of arvore?.subcolecoes ?? []) for (const ln of sub.linhas) for (const sl of ln.slots) if (sl.modelo_id) ids.add(sl.modelo_id);");
+    expect(bloco).toContain("return [...ids].sort();");
+    expect(bloco).not.toContain("modeloIdsDb");
+    expect(fonte).not.toMatch(/useCardsComOc\(modeloIdsDb\)/);
+  });
+  it("entrega o resultado a cada ModelCard pela prop `cardsComOc`", () => {
+    const i = fonte.indexOf("<ModelCard key=");
+    expect(fonte.slice(i, i + 3500)).toContain("cardsComOc={cardsComOc}");
   });
 });

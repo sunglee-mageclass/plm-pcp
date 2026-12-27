@@ -20,7 +20,7 @@ vi.mock("@/integrations/supabase/client", () => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/hooks/useIntegracaoEstado", () => ({ useIntegracaoEstado: () => null, useIntegracaoEstados: () => ({}) }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
-vi.mock("@/hooks/useCardsComOc", () => ({ useCardsComOc: () => ({ porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }) })); // o pedido de compra do card (Deploy E b) não é o assunto deste teste: sem OC e em dia
+const SEM_OC_EM_DIA = { porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }; // a leitura dos pedidos de compra (Deploy E b) chega ao card por PROP; não é o assunto deste teste: sem OC e em dia
 
 const slot = (): PtSlot => ({
   id: "s1", slot_index: 0, modelo_id: "m1", nome: "VESTIDO X", ref: "VX1", proporcoes: null, tamanho_tipo: "letra",
@@ -37,7 +37,7 @@ function renderCard(props: Record<string, unknown>) {
   document.body.appendChild(container);
   const root: Root = createRoot(container);
   act(() => {
-    root.render(createElement(QueryClientProvider, { client: qc }, createElement(ModelCard, { onChange: () => {}, slot: slot(), colecaoId: "c1", open: true, onToggleOpen: () => {}, tamanhos: [], ...props } as any)));
+    root.render(createElement(QueryClientProvider, { client: qc }, createElement(ModelCard, { onChange: () => {}, cardsComOc: SEM_OC_EM_DIA, slot: slot(), colecaoId: "c1", open: true, onToggleOpen: () => {}, tamanhos: [], ...props } as any)));
   });
   desmontar.push(() => { act(() => { root.unmount(); }); container.remove(); });
   return container;

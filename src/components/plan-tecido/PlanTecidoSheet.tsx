@@ -68,6 +68,7 @@ import { lerKanbanAutoConfig, type ModeloKanban } from "@/lib/kanban-auto";
 import { modeloKanbanDoEmbed } from "@/lib/kanban-card-selo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useLossPadrao } from "@/hooks/useLossPadrao";
+import { useCardsComOc } from "@/hooks/useCardsComOc";
 import { lossInicial } from "@/lib/loss-qtd";
 import { materiaisComAplicado } from "@/lib/plan-tecido/aplicar-em-massa";
 import type { KanbanDoCard } from "@/components/plan-tecido/ModelCard";
@@ -798,6 +799,15 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
   // IDs dos modelos reais do plano → base das buscas por-modelo (MO por serviço etc.).
   const modeloIdsDb = useMemo(() => [...new Set(((modelosDb ?? []) as any[]).map((m) => m.id as string))].sort(), [modelosDb]);
+  // Deploy E (b) segurança: pedidos de compra (OC) dos cards — UMA leitura para a tela inteira (cada `ModelCard` recebe o resultado por prop; nada de uma consulta por card). Os ids saem dos SLOTS da árvore
+  // (únicos, ordenados), NÃO de `modeloIdsDb`: a árvore pode ligar um card criado agora por outra pessoa que `modelosDb` ainda não conhece (C-050/C-051) e ele ficaria "sem OC" com a leitura em dia. Se a árvore
+  // ganha ou perde um card a chave muda e, sem `keepPreviousData`, `pronto` volta a falso até a nova leitura (o "Apagar e voltar para vaga" trava, o lado seguro). Erro de leitura = travado + "Tentar de novo".
+  const idsCardsDaArvore = useMemo(() => {
+    const ids = new Set<string>();
+    for (const sub of arvore?.subcolecoes ?? []) for (const ln of sub.linhas) for (const sl of ln.slots) if (sl.modelo_id) ids.add(sl.modelo_id);
+    return [...ids].sort();
+  }, [arvore]);
+  const cardsComOc = useCardsComOc(idsCardsDaArvore);
   // versão do modelo (Planejamento de Produto) → badge no card p/ ver repetição (item 14)
   const versaoMap = useMemo(() => Object.fromEntries(((modelosDb ?? []) as any[]).map((m) => [m.id as string, Number(m.versao) || null])) as Record<string, number | null>, [modelosDb]);
   // origem do modelo (`interno`|`revenda`) → badge "Revenda" no card + esconde controles de
@@ -2447,6 +2457,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               avisoSkuTamanho={avisoSkuTamanhoDe(slot)}
               estadoUi={{ baseSlot: baseDoSlotMemo(slot), nomeDe: nomeDeUsuario, fmtData: fmtDataSobra }}
               lossPadrao={lossPadrao}
+              cardsComOc={cardsComOc}
               paleta={paleta} tamanhos={tamanhos} ocsAplicadas={ocsAplicadas}
               slotOcIds={slot.id ? (slotOcMap[slot.id] ?? []) : []}
               vinculos={slot.modelo_id ? (vinculosMap[slot.modelo_id] ?? []) : []}

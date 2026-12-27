@@ -16,7 +16,8 @@ import { motivoTravado, rotuloTravado } from "@/lib/plan-tecido/salvar-cards";
 import { textoGradeLacrada, type Lacre } from "@/lib/lacrado";
 import { DICA_EXCLUIR_CARD_LACRADO, ehRecusaExcluirCardLacrado } from "@/lib/lacrado-telas";
 import { aoRecusarCardComOc, ehRecusaCardComOc, portaoConferenciaOc, textoCardComOc } from "@/lib/lacrado-excluir";
-import { useCardsComOc } from "@/hooks/useCardsComOc";
+import type { CardsComOc } from "@/hooks/useCardsComOc";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { CorDist } from "./DistribuicaoTabelas";
@@ -234,6 +235,7 @@ export function ModelCard({
   onStatus,
   estadoUi,
   lossPadrao,
+  cardsComOc,
 }: {
   slot: PtSlot;
   onChange: (s: PtSlot) => void;
@@ -309,6 +311,11 @@ export function ModelCard({
   estadoUi?: EstadoCorUi;
   /** loss-geral T9 — % Loss padrão da loja (lido uma vez pela Sheet): "+ tecido"/"+ forro" criam o material com ele. Ausente = 0 (como antes). */
   lossPadrao?: number;
+  /**
+   * Deploy E (b) segurança — pedidos de compra (OC) dos cards, lidos UMA vez no `PlanTecidoSheet` (ids = os `modelo_id` dos slots da árvore) e entregues a cada card: nunca uma consulta por card.
+   * OBRIGATÓRIA: sem ela o card não sabe se o produto está em OC. `pronto: false` (carregando) e `erro: true` travam o "Apagar e voltar para vaga"; "sem OC" só vale com `pronto` e o id fora de `porId`.
+   */
+  cardsComOc: CardsComOc;
 }) {
   const qc = useQueryClient();
   const [openLocal, setOpenLocal] = useState(defaultOpen ?? false);
@@ -484,8 +491,7 @@ export function ModelCard({
   const estadoIntegracao = useIntegracaoEstado(slot.modelo_id);
   const travaIntegracao = colunasTravadas(estadoIntegracao);
   // Deploy E (b): card cujo produto (Acabado/Importado) está em pedido de compra NÃO vira vaga (o banco recusa `card_com_oc`). `ocDoCard` = nº da OC (`""` = há OC sem número; `null` = sem OC), só vale com a
-  // leitura em dia: carregando ou com erro, o diálogo de apagar fica travado (`portaoOc`) — a leitura que falha nunca vira "sem OC". Uma consulta por card (chave por id, uma só RPC pequena).
-  const cardsComOc = useCardsComOc(slot.modelo_id ? [slot.modelo_id] : []);
+  // leitura em dia: carregando ou com erro, o diálogo de apagar fica travado (`portaoOc`) — a leitura que falha nunca vira "sem OC". A leitura vem POR PROP (uma só no `PlanTecidoSheet`), não deste card.
   const ocDoCard = slot.modelo_id ? (cardsComOc.porId.get(slot.modelo_id) ?? null) : null;
   const portaoOc = portaoConferenciaOc(cardsComOc);
 
@@ -787,11 +793,15 @@ export function ModelCard({
                     </span>
                   </PopoverTrigger>
                   <PopoverContent align="end" className="w-52 p-1" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" disabled={bloqueado || virarVaga.isPending} onClick={() => setConfirmLimpar(true)}
-                      title={motivoTitulo}
-                      className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40">
-                      <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
-                    </button>
+                    {/* O motivo do botão desabilitado também sai num "i" ao lado (como o Excluir do Sheet): botão desabilitado não recebe foco por teclado e `title` não aparece no toque. */}
+                    <div className="flex items-center gap-1">
+                      <button type="button" disabled={bloqueado || virarVaga.isPending} onClick={() => setConfirmLimpar(true)}
+                        title={motivoTitulo}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40">
+                        <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
+                      </button>
+                      {bloqueado && motivoTitulo && <InfoHover ariaLabel="Por que não limpa o slot" className="mr-1">{motivoTitulo}</InfoHover>}
+                    </div>
                   </PopoverContent>
                 </Popover>
                 );
@@ -1170,6 +1180,10 @@ export function ModelCard({
                 ? "Isto APAGA o modelo deste card em definitivo — BOM, grade, SKU, custos e vínculos de OC são perdidos. A vaga vazia volta para a lista, na mesma posição. Não dá para desfazer."
                 : "Zera os dados deste slot (tecidos, categoria, família, custos, nome…). A vaga continua na lista, vazia, na mesma posição. A limpeza é aplicada ao salvar o plano."}
             </AlertDialogDescription>
+            {slot.modelo_id && ocDoCard !== null && (
+              // A leitura dos pedidos de compra chegou com o diálogo já aberto e trouxe OC: o botão de apagar desabilita e a frase do dono explica (o banco recusaria de qualquer jeito).
+              <p role="status" data-testid="aviso-excluir-card-com-oc" className="text-xs text-amber-800 dark:text-amber-200">{textoCardComOc(ocDoCard)}</p>
+            )}
             {slot.modelo_id && portaoOc.aviso && (
               // Pedidos de compra ainda não conferidos (carregando ou erro de leitura): não oferece o apagar às cegas.
               <p role="status" data-testid="aviso-excluir-card-oc" className="text-xs text-amber-800 dark:text-amber-200">
@@ -1188,7 +1202,7 @@ export function ModelCard({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={virarVaga.isPending}>Cancelar</AlertDialogCancel>
             {slot.modelo_id ? (
-              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending || gradeLacrada || !portaoOc.liberado} title={gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO : (portaoOc.aviso ?? undefined)} onClick={(e) => { e.preventDefault(); if (gradeLacrada || !portaoOc.liberado) return; virarVaga.mutate(); }}>
+              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending || gradeLacrada || !portaoOc.liberado || ocDoCard !== null} title={gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO : ocDoCard !== null ? textoCardComOc(ocDoCard) : (portaoOc.aviso ?? undefined)} onClick={(e) => { e.preventDefault(); if (gradeLacrada || !portaoOc.liberado || ocDoCard !== null) return; virarVaga.mutate(); }}>
                 {virarVaga.isPending ? "Apagando…" : "Apagar e voltar para vaga"}
               </AlertDialogAction>
             ) : (

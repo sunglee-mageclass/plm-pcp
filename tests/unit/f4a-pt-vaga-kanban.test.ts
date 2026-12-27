@@ -29,7 +29,7 @@ vi.mock("@/integrations/supabase/client", () => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/hooks/useIntegracaoEstado", () => ({ useIntegracaoEstado: () => null, useIntegracaoEstados: () => ({}) }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
-vi.mock("@/hooks/useCardsComOc", () => ({ useCardsComOc: () => ({ porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }) })); // o pedido de compra do card (Deploy E b) não é o assunto deste teste: sem OC e em dia
+const SEM_OC_EM_DIA = { porId: new Map<string, string>(), pronto: true, erro: false, recarregando: false, recarregar: async () => undefined }; // a leitura dos pedidos de compra (Deploy E b) chega ao card por PROP; não é o assunto deste teste: sem OC e em dia
 
 const ler = (p: string) => readFileSync(p, "utf8");
 const q = (c: HTMLElement, id: string) => c.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
@@ -43,7 +43,7 @@ function montar(el: ReturnType<typeof createElement>) {
 }
 function renderCard(props: Record<string, unknown>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return montar(createElement(QueryClientProvider, { client: qc }, createElement(ModelCard, { onChange: () => {}, ...props } as any)));
+  return montar(createElement(QueryClientProvider, { client: qc }, createElement(ModelCard, { onChange: () => {}, cardsComOc: SEM_OC_EM_DIA, ...props } as any)));
 }
 
 const vaga = (over: Partial<PtSlot> = {}): PtSlot => ({ id: "s1", slot_index: 0, modelo_id: null, nome: "Blusa", materiais: [], ...over });

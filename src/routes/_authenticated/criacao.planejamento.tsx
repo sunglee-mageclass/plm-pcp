@@ -1160,6 +1160,8 @@ function PlanejamentoPage() {
                 <Trash2 className="h-4 w-4 sm:mr-1" /><span className="max-sm:sr-only">Excluir</span>
               </Button>
               {portaoOc.tentarDeNovo && <Button size="sm" variant="outline" title={portaoOc.aviso ?? undefined} onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
+              {/* Por que o Excluir está cinza (conferindo os pedidos de compra / não foi possível conferir): visível, não só em `title` (botão desabilitado não tem foco nem dica no toque). */}
+              {portaoOc.aviso && <span role="status" data-testid="aviso-lote-oc" className="max-w-[16rem] text-xs leading-tight text-amber-800 dark:text-amber-200">{portaoOc.aviso}</span>}
             </>
           ) : (
             <Button size="sm" variant="outline" onClick={selectAllFiltered} aria-label="Selecionar todos">
@@ -1170,15 +1172,21 @@ function PlanejamentoPage() {
       )}
       {isMobile && selected.size > 0 && (
         <MobileActionBar breakpoint="md">
-          <Button variant="ghost" className="min-h-11" onClick={clearSel}>Limpar ({selected.size})</Button>
-          <Button className="min-h-11 flex-1" onClick={() => setOpenBulk(true)}>Definir em massa</Button>
-          <Button variant="outline" className="min-h-11" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados} aria-label="Lançar selecionados">
-            <Rocket className="h-4 w-4" />
-          </Button>
-          <Button variant="destructive" className="min-h-11" disabled={bulkDel.isPending || !portaoOc.liberado} title={portaoOc.aviso ?? undefined} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
-            <Trash2 className="h-4 w-4" />
-          </Button>
-          {portaoOc.tentarDeNovo && <Button variant="outline" className="min-h-11" title={portaoOc.aviso ?? undefined} onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
+          {/* Coluna: o aviso (quando há) fica numa linha acima dos botões — a barra é uma linha só e o texto não cabe ao lado deles em 360 px. */}
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            {portaoOc.aviso && <span role="status" data-testid="aviso-lote-oc" className="text-xs leading-tight text-amber-800 dark:text-amber-200">{portaoOc.aviso}</span>}
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" className="min-h-11" onClick={clearSel}>Limpar ({selected.size})</Button>
+              <Button className="min-h-11 flex-1" onClick={() => setOpenBulk(true)}>Definir em massa</Button>
+              <Button variant="outline" className="min-h-11" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados} aria-label="Lançar selecionados">
+                <Rocket className="h-4 w-4" />
+              </Button>
+              <Button variant="destructive" className="min-h-11" disabled={bulkDel.isPending || !portaoOc.liberado} title={portaoOc.aviso ?? undefined} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+              {portaoOc.tentarDeNovo && <Button variant="outline" className="min-h-11" title={portaoOc.aviso ?? undefined} onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
+            </div>
+          </div>
         </MobileActionBar>
       )}
       <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -1633,12 +1641,16 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
                 </button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 p-1" onClick={(e) => e.stopPropagation()}>
-                <PopoverClose asChild>
-                  <button type="button" onClick={onExcluir} disabled={!!excluirTravado} title={excluirTravado ?? undefined}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40">
-                    <Trash2 className="h-4 w-4" /> Excluir
-                  </button>
-                </PopoverClose>
+                {/* O motivo do botão desabilitado também sai num "i" ao lado (como o Excluir do Sheet): botão desabilitado não recebe foco por teclado e `title` não aparece no toque. */}
+                <div className="flex items-center gap-1">
+                  <PopoverClose asChild>
+                    <button type="button" onClick={onExcluir} disabled={!!excluirTravado} title={excluirTravado ?? undefined}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40">
+                      <Trash2 className="h-4 w-4" /> Excluir
+                    </button>
+                  </PopoverClose>
+                  {excluirTravado && <InfoHover ariaLabel="Por que não exclui" className="mr-1">{excluirTravado}</InfoHover>}
+                </div>
               </PopoverContent>
             </Popover>
           </div>
@@ -1682,12 +1694,16 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
                 </button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 p-1" onClick={(e) => e.stopPropagation()}>
-                <PopoverClose asChild>
-                  <button type="button" onClick={onExcluir} disabled={!!excluirTravado} title={excluirTravado ?? undefined}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40">
-                    <Trash2 className="h-4 w-4" /> Excluir
-                  </button>
-                </PopoverClose>
+                {/* O motivo do botão desabilitado também sai num "i" ao lado (como o Excluir do Sheet): botão desabilitado não recebe foco por teclado e `title` não aparece no toque. */}
+                <div className="flex items-center gap-1">
+                  <PopoverClose asChild>
+                    <button type="button" onClick={onExcluir} disabled={!!excluirTravado} title={excluirTravado ?? undefined}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40">
+                      <Trash2 className="h-4 w-4" /> Excluir
+                    </button>
+                  </PopoverClose>
+                  {excluirTravado && <InfoHover ariaLabel="Por que não exclui" className="mr-1">{excluirTravado}</InfoHover>}
+                </div>
               </PopoverContent>
             </Popover>
           </div>
