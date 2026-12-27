@@ -1,6 +1,6 @@
 # Task 10 — Lista e Exportar (relatório do executor)
 
-Base: `b26c0e9f` (branch `deploy-e/integra`). Sem migration, sem banco (nada rodou contra o banco; só testes unit com mocks).
+Base: `b26c0e9f` (branch `deploy-e/integra`). Sem migration; nenhuma consulta minha ao banco (testes unit com mocks) — exceção: o `vitest` sem filtro iniciado por engano, ver "Comandos / resultados".
 
 ## O que foi feito
 
