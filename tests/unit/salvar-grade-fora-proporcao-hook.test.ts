@@ -4,7 +4,7 @@
 //   · controle positivo: a conferência devolve null e o MESMO Salvar chama o núcleo (sem ele, "não chamou" passaria no vazio);
 //   · recusa `grade_fora_proporcao` do SERVIDOR (corrida): o aviso traz o NOME da cor do produto, não "Cor <n>" nem a linha esperada do servidor;
 //   · recusa `grade_pela_oc` / `grade_real_existe`: a tela relê quem manda na grade (`plan-comprado-produto`, `plan-cq`);
-//   · (rodada 2) a criação AUTOMÁTICA do produto falha (`salvar_produto_*`): o card segue salvo e o aviso diz "O card foi salvo, mas o produto não foi criado." (nada some em silêncio).
+//   · (rodada 2) a criação AUTOMÁTICA do produto falha (`criar_produto_no_card`): o card segue salvo e o aviso diz "O card foi salvo, mas o produto não foi criado." (nada some em silêncio).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,6 +25,7 @@ vi.mock("@/integrations/supabase/client", () => {
     if (r) return Promise.resolve({ data: null, error: { code: r.code, message: r.message } });
     if (nome === "avaliar_condicoes_kanban") return Promise.resolve({ data: {}, error: null });
     if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") return Promise.resolve({ data: { modelo_id: "m1", rev: 4, revisao_marcada: {} }, error: null });
+    if (nome === "criar_produto_no_card") return Promise.resolve({ data: "pi-novo", error: null }); // Deploy E (b), T7: devolve o id do produto novo (já ligado ao card)
     return Promise.resolve({ data: null, error: null });
   };
   const from = (tabela: string) => {
@@ -174,22 +175,42 @@ describe("A-5 — a OC/o recebimento mandam na grade e a tela ainda não sabia",
 describe("T9 rodada 2 — a criação automática do produto falha: o card segue salvo e a pessoa é avisada", () => {
   const avisos = () => vi.mocked(toast.warning).mock.calls.map((c) => String(c[0]));
 
-  it("`salvar_produto_importado` recusa → o card FOI salvo (núcleo chamado, Salvar sem erro) e o aviso traz o erro em português + 'O card foi salvo, mas o produto não foi criado.'", async () => {
+  it("`criar_produto_no_card` recusa → o card FOI salvo (núcleo chamado, Salvar sem erro) e o aviso traz o erro em português + 'O card foi salvo, mas o produto não foi criado.'", async () => {
     await montar({ criacaoAutomatica: true });
-    h.respostas["salvar_produto_importado"] = [{ code: "42501", message: "permission denied for function salvar_produto_importado" }];
+    h.respostas["criar_produto_no_card"] = [{ code: "42501", message: "permission denied for function criar_produto_no_card" }];
     expect(await salvar()).toBeNull();
     expect(rpcs()).toContain("salvar_card_planejamento");
-    expect(rpcs()).toContain("salvar_produto_importado");
+    expect(rpcs()).toContain("criar_produto_no_card");
     const a = avisos().filter((t) => t.includes("O card foi salvo, mas o produto não foi criado."));
     expect(a).toHaveLength(1);
-    expect(a[0]).not.toMatch(/permission denied|salvar_produto_importado/); // o erro vai traduzido, nunca o texto cru do banco
+    expect(a[0]).not.toMatch(/permission denied|criar_produto_no_card/); // o erro vai traduzido, nunca o texto cru do banco
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("controle positivo: com `salvar_produto_importado` funcionando, o MESMO Salvar não mostra esse aviso (o teste acima não passa no vazio)", async () => {
+  it.each([
+    ["card_ja_tem_produto (corrida: outra pessoa ligou um produto antes) → o texto de sempre, sem o prefixo", { code: "P0001", message: "card_ja_tem_produto" }, "Este card já tem um produto ligado (Acabado ou Importado). Um card só pode ter um produto.", false],
+    ["vinculo_origem (a origem do card mudou) → o motivo em português depois de 'O card foi salvo, mas o produto não foi criado.'", { code: "P0001", message: "vinculo_origem" }, "A origem do card não combina com este tipo de produto. Recarregue o card.", true],
+    ["o card sumiu (P0002 nao_encontrado: modelo) → o texto próprio de criar produto", { code: "P0002", message: "nao_encontrado: modelo" }, "O card não foi encontrado. Ele pode ter sido excluído por outra pessoa. Recarregue a tela.", true],
+    ["módulo desligado (42501, ASCII) → o texto do módulo, não o código cru", { code: "42501", message: "Modulo produto_importado nao habilitado para esta loja" }, null, true],
+  ])("recusa da RPC única: %s", async (_n, erro, texto, comPrefixo) => {
+    await montar({ criacaoAutomatica: true });
+    h.respostas["criar_produto_no_card"] = [erro];
+    expect(await salvar()).toBeNull();
+    expect(rpcs()).toContain("salvar_card_planejamento"); // o card FOI salvo
+    expect(rpcs().filter((n) => n === "criar_produto_no_card")).toHaveLength(1); // uma chamada só: sem tentativa de ligar nem de excluir depois
+    expect(rpcs().filter((n) => n.startsWith("excluir"))).toHaveLength(0);
+    const a = avisos();
+    expect(a).toHaveLength(1);
+    if (texto) expect(a[0]).toContain(texto);
+    else expect(a[0]).not.toMatch(/Modulo|produto_importado nao/);
+    expect(a[0].startsWith("O card foi salvo, mas o produto não foi criado.")).toBe(comPrefixo);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("controle positivo: com `criar_produto_no_card` funcionando, o MESMO Salvar não mostra esse aviso (o teste acima não passa no vazio)", async () => {
     await montar({ criacaoAutomatica: true });
     expect(await salvar()).toBeNull();
-    expect(rpcs()).toContain("salvar_produto_importado");
+    expect(rpcs()).toContain("criar_produto_no_card");
     expect(avisos().filter((t) => t.includes("O card foi salvo, mas o produto não foi criado."))).toHaveLength(0);
   });
 });

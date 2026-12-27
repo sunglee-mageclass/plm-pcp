@@ -24,8 +24,8 @@ vi.mock("@/integrations/supabase/client", () => {
   const rpc = (nome: string, args: any) => {
     h.log.push({ nome, args: JSON.parse(JSON.stringify(args ?? null)) });
     if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") return Promise.resolve({ data: { modelo_id: "m1", rev: 4, revisao_marcada: {} }, error: null });
-    if (nome === "salvar_produto_importado") return Promise.resolve({ data: "pi-novo", error: null });
-    if (nome === "salvar_produto_acabado") return Promise.resolve({ data: "pa-novo", error: null });
+    // Deploy E (b), T7: o produto nasce JÁ LIGADO ao card pela RPC única (`_familia` pa|pi); o UPDATE de `modelo_id` da tela acabou.
+    if (nome === "criar_produto_no_card") return Promise.resolve({ data: args._familia === "pi" ? "pi-novo" : "pa-novo", error: null });
     if (nome === "avaliar_condicoes_kanban") return Promise.resolve({ data: {}, error: null });
     return Promise.resolve({ data: null, error: null });
   };
@@ -121,6 +121,8 @@ async function montarBotao() {
   await act(async () => { createRoot(document.createElement("div")).render(createElement(QueryClientProvider, { client: qc }, createElement(SondaBotao, { rascunho: rascunhoDe("revenda") }))); });
 }
 const chamadas = (nome: string) => h.log.filter((c) => c.nome === nome);
+/** as criações de produto (`criar_produto_no_card`) de uma família: `pa` = Produto Acabado, `pi` = Produto Importado */
+const criacoes = (familia: "pa" | "pi") => chamadas("criar_produto_no_card").filter((c) => c.args._familia === familia);
 const assentar = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const salvar = async () => { let erro: unknown = null; await act(async () => { await save.mutateAsync(undefined).catch((e: unknown) => { erro = e; }); }); await assentar(); return erro; };
 const clicar = async () => { let erro: unknown = null; await act(async () => { await botao.mutateAsync(undefined).catch((e: unknown) => { erro = e; }); }); await assentar(); return erro; };
@@ -155,10 +157,11 @@ describe("botão 'Criar produto acabado' — o produto nasce com a REF do card",
   it("card com REF: `_dados.ref` = REF do card; 1 criação e 1 vínculo", async () => {
     await montarBotao();
     expect(await clicar()).toBeNull();
-    const c = chamadas("salvar_produto_acabado");
+    const c = criacoes("pa");
     expect(c).toHaveLength(1);
     expect(c[0].args._dados.ref).toBe("TOB10000097");
     expect(c[0].args._dados.grupo_id).toBe("g1");
+    expect(c[0].args._modelo_id).toBe("m1"); // o produto nasce ligado a ESTE card, na mesma chamada
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -166,7 +169,7 @@ describe("botão 'Criar produto acabado' — o produto nasce com a REF do card",
     h.leituraRef = { data: { ref: null }, error: null };
     await montarBotao();
     expect(await clicar()).toBeNull();
-    const c = chamadas("salvar_produto_acabado");
+    const c = criacoes("pa");
     expect(c).toHaveLength(1);
     expect("ref" in c[0].args._dados).toBe(false);
   });
@@ -175,7 +178,7 @@ describe("botão 'Criar produto acabado' — o produto nasce com a REF do card",
     h.leituraRef = { data: null, error: { message: "boom" } };
     await montarBotao();
     expect(await clicar()).toBeInstanceOf(ErroLeituraRefCard);
-    expect(chamadas("salvar_produto_acabado")).toHaveLength(0);
+    expect(criacoes("pa")).toHaveLength(0);
     expect(toast.error).toHaveBeenCalledWith(MSG_LEITURA_REF_CARD);
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -185,7 +188,7 @@ describe("criação automática do Salvar — acabado (revenda) e importado", ()
   it("importado, card com REF: `_dados.ref` = REF do card", async () => {
     await montarSalvar("importado");
     expect(await salvar()).toBeNull();
-    const c = chamadas("salvar_produto_importado");
+    const c = criacoes("pi");
     expect(c).toHaveLength(1);
     expect(c[0].args._dados.ref).toBe("TOB10000097");
     expect(toast.warning).not.toHaveBeenCalled();
@@ -194,7 +197,7 @@ describe("criação automática do Salvar — acabado (revenda) e importado", ()
   it("revenda, card com REF: `_dados.ref` = REF do card", async () => {
     await montarSalvar("revenda");
     expect(await salvar()).toBeNull();
-    const c = chamadas("salvar_produto_acabado");
+    const c = criacoes("pa");
     expect(c).toHaveLength(1);
     expect(c[0].args._dados.ref).toBe("TOB10000097");
     expect(toast.warning).not.toHaveBeenCalled();
@@ -205,7 +208,7 @@ describe("criação automática do Salvar — acabado (revenda) e importado", ()
     await montarSalvar("importado");
     expect(await salvar()).toBeNull();
     expect(chamadas("salvar_card_planejamento").length + chamadas("salvar_card_comprado_com_preco").length).toBeGreaterThan(0);
-    expect(chamadas("salvar_produto_importado")).toHaveLength(0);
+    expect(criacoes("pi")).toHaveLength(0);
     expect(toast.warning).toHaveBeenCalledWith(MSG_LEITURA_REF_CARD);
   });
 
@@ -213,7 +216,7 @@ describe("criação automática do Salvar — acabado (revenda) e importado", ()
     h.leituraRef = { data: null, error: { message: "boom" } };
     await montarSalvar("revenda");
     expect(await salvar()).toBeNull();
-    expect(chamadas("salvar_produto_acabado")).toHaveLength(0);
+    expect(criacoes("pa")).toHaveLength(0);
     expect(toast.warning).toHaveBeenCalledWith(MSG_LEITURA_REF_CARD);
   });
 
@@ -221,7 +224,7 @@ describe("criação automática do Salvar — acabado (revenda) e importado", ()
     h.leituraRef = { data: { ref: null }, error: null };
     await montarSalvar("importado");
     expect(await salvar()).toBeNull();
-    const c = chamadas("salvar_produto_importado");
+    const c = criacoes("pi");
     expect(c).toHaveLength(1);
     expect("ref" in c[0].args._dados).toBe(false);
   });

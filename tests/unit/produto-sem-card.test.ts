@@ -1,52 +1,37 @@
 // @vitest-environment node
-// E2 (Deploy E parte d, carry T6-f1d; correção rodada 1 da Task 9: A-1, A-6, A-7) — o Salvar do card e o botão "Criar produto acabado" nunca deixam um produto SEM card nem apagam um produto que ficou ligado:
-// a outra família é conferida antes de criar (módulo ligado ou não); o vínculo recusado só apaga o produto novo com recusa de código CONHECIDO e depois de reler `modelo_id`; toda recusa vira texto (nada some em silêncio).
+// Deploy E (b) segurança, Tarefa 7 — o produto nasce JÁ LIGADO ao card: as 3 portas de criação (o Salvar do card de revenda e de importado, e o botão "Criar produto acabado") usam UMA chamada,
+// `criar_produto_no_card` (migration 20261231999804, uma transação só). Saiu o caminho antigo: criar sem card, ligar por UPDATE direto de `modelo_id` e excluir o produto se a ligação falhasse.
+// A outra família continua conferida ANTES de criar (evita a chamada inútil; o banco é a rede).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 type Leitura = { data: unknown; error: unknown };
 const estado = {
   existe: null as null | { id: string }, erroLeitura: null as unknown,
-  /** a releitura do produto NOVO (`select id, modelo_id … eq("id")`) */
-  produto: { data: { id: "p1", modelo_id: null }, error: null } as Leitura, relerLanca: false,
-  erroLigar: null as unknown, erroExcluir: null as unknown,
-  tabelas: [] as string[], rpcs: [] as string[], eventos: [] as string[],
+  /** o que a RPC devolve */
+  resposta: { data: "p-novo", error: null } as Leitura,
+  rpcs: [] as { nome: string; args: any }[], tabelas: [] as string[], escritas: [] as string[],
 };
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (t: string) => {
       estado.tabelas.push(t);
       return {
-        select: () => ({
-          eq: (col: string) => ({
-            maybeSingle: async () => {
-              if (col === "id") {
-                estado.eventos.push("reler");
-                if (estado.relerLanca) throw new Error("rede");
-                return estado.produto;
-              }
-              return { data: estado.existe, error: estado.erroLeitura };
-            },
-          }),
-        }),
-        update: () => ({ eq: async () => { estado.eventos.push("ligar"); return { error: estado.erroLigar }; } }),
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: estado.existe, error: estado.erroLeitura }) }) }),
+        update: () => { estado.escritas.push(`update:${t}`); return { eq: async () => ({ error: null }) }; },
+        delete: () => { estado.escritas.push(`delete:${t}`); return { eq: async () => ({ error: null }) }; },
       };
     },
-    rpc: async (nome: string) => { estado.rpcs.push(nome); estado.eventos.push(`rpc:${nome}`); return { data: null, error: estado.erroExcluir }; },
+    rpc: async (nome: string, args: any) => { estado.rpcs.push({ nome, args }); return estado.resposta; },
   },
 }));
 
-import {
-  avisoDoVinculoRecusado, ehRecusaConhecidaDoVinculo, ligarProdutoNovoAoCard, outraFamiliaTemProduto,
-  TEXTO_CARD_JA_TEM_PRODUTO, TEXTO_LOJA_DIFERENTE, TEXTO_VINCULO_CORRIDA,
-} from "@/components/planejamento/planejamento-detail/produto-sem-card";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { criarProdutoNoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
+import * as modulo from "@/components/planejamento/planejamento-detail/produto-sem-card";
+import { mensagemErro, textoErroCriarProdutoNoCard, TEXTO_CRIAR_PRODUTO_CARD_SUMIU } from "@/lib/erro-mensagem";
 
 beforeEach(() => {
-  Object.assign(estado, {
-    existe: null, erroLeitura: null, produto: { data: { id: "p1", modelo_id: null }, error: null }, relerLanca: false,
-    erroLigar: null, erroExcluir: null, tabelas: [], rpcs: [], eventos: [],
-  });
+  Object.assign(estado, { existe: null, erroLeitura: null, resposta: { data: "p-novo", error: null }, rpcs: [], tabelas: [], escritas: [] });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -65,137 +50,111 @@ describe("outraFamiliaTemProduto — confere a OUTRA família antes de criar", (
   });
 });
 
-const ligar = (familia: "acabado" | "importado" = "acabado") => ligarProdutoNovoAoCard(familia, "p1", "m1", "Vestido Lis").catch((x) => x);
-const recusa = (message: string, code = "P0001") => ({ code, message });
+describe("criarProdutoNoCard — UMA chamada cria o produto já ligado ao card", () => {
+  const DADOS = { nome: "Vestido Lis", ref: "TOB10000097", grupo_id: "g1", categoria_id: "c1", subcategoria1_id: null, subcategoria2_id: null, colecao_id: "col1", subcolecao: null, semana: null };
 
-describe("ligarProdutoNovoAoCard — o produto novo só é excluído com recusa CONHECIDA e sem card (A-1)", () => {
-  it("vínculo ok: não relê nem exclui nada", async () => {
-    await ligarProdutoNovoAoCard("acabado", "p1", "m1", "Vestido Lis");
-    expect(estado.eventos).toEqual(["ligar"]);
+  it.each([
+    ["acabado", "pa"],
+    ["importado", "pi"],
+  ] as const)("%s: manda `_familia` = %s, o card e os `_dados` de hoje (inclusive `ref`) e devolve o id do produto novo", async (familia, esperada) => {
+    estado.resposta = { data: "produto-123", error: null };
+    expect(await criarProdutoNoCard(familia, "m1", DADOS)).toBe("produto-123");
+    expect(estado.rpcs).toEqual([{ nome: "criar_produto_no_card", args: { _familia: esperada, _modelo_id: "m1", _dados: DADOS } }]);
+    expect(estado.rpcs[0].args._dados.ref).toBe("TOB10000097");
+  });
+
+  it("não liga nem exclui nada pela tela: nenhum UPDATE/DELETE direto e nenhuma RPC de excluir produto", async () => {
+    await criarProdutoNoCard("acabado", "m1", DADOS);
+    expect(estado.escritas).toEqual([]);
+    expect(estado.tabelas).toEqual([]);
+    expect(estado.rpcs.map((r) => r.nome)).toEqual(["criar_produto_no_card"]);
   });
 
   it.each([
-    ["card_ja_tem_produto", recusa("card_ja_tem_produto")],
-    ["vinculo_com_oc", recusa("vinculo_com_oc")],
-    ["loja_diferente (com ':')", recusa("loja_diferente: cor de outra loja")],
-    ["loja_diferente (sem ':')", recusa("loja_diferente")],
-    ["unicidade da própria tabela (23505)", recusa("Já existe registro em produtos_acabados para modelo_id=m1 (invariante 1:1)", "23505")],
-  ])("recusa conhecida (%s) e o produto relido segue SEM card: RELÊ antes e depois exclui", async (_n, erro) => {
-    estado.erroLigar = erro;
-    const e: any = await ligar("importado");
-    expect(e).toBe(erro);
-    expect(estado.eventos).toEqual(["ligar", "reler", "rpc:excluir_produto_importado"]);
-    expect(e.vinculoProdutoNovo).toMatchObject({ familia: "importado", produtoId: "p1", nome: "Vestido Lis", desfecho: "removido" });
-    expect(ehRecusaConhecidaDoVinculo(erro)).toBe(true);
-  });
-
-  it("recusa conhecida, mas o produto relido JÁ está ligado a este card: NÃO exclui e o Salvar segue (sucesso)", async () => {
-    estado.erroLigar = recusa("card_ja_tem_produto");
-    estado.produto = { data: { id: "p1", modelo_id: "m1" }, error: null };
-    await expect(ligarProdutoNovoAoCard("acabado", "p1", "m1", "Vestido Lis")).resolves.toBeUndefined();
-    expect(estado.rpcs).toEqual([]);
-  });
-
-  it("erro de rede/desconhecido e o produto relido JÁ está ligado a este card (o commit entrou, a resposta se perdeu): NÃO exclui, sucesso", async () => {
-    estado.erroLigar = { message: "Failed to fetch" };
-    estado.produto = { data: { id: "p1", modelo_id: "m1" }, error: null };
-    await expect(ligarProdutoNovoAoCard("importado", "p1", "m1", "Vestido Lis")).resolves.toBeUndefined();
-    expect(estado.rpcs).toEqual([]);
-  });
-
-  it("erro de rede/desconhecido e o produto relido sem card: NUNCA exclui; o erro leva o desfecho 'incerto' e o aviso manda conferir", async () => {
-    estado.erroLigar = { message: "Failed to fetch" };
-    const e: any = await ligar();
-    expect(estado.rpcs).toEqual([]);
-    expect(e.vinculoProdutoNovo.desfecho).toBe("incerto");
-    expect(avisoDoVinculoRecusado(e)).toBe("O produto Vestido Lis foi criado, mas não deu para confirmar se foi ligado a este card. Recarregue o card e confira na tela de Produto Acabado antes de salvar de novo.");
+    ["card_ja_tem_produto", { code: "P0001", message: "card_ja_tem_produto" }],
+    ["vinculo_origem", { code: "P0001", message: "vinculo_origem" }],
+    ["módulo desligado", { code: "42501", message: "Modulo produto_acabado nao habilitado para esta loja" }],
+    ["card que sumiu", { code: "P0002", message: "nao_encontrado: modelo" }],
+  ])("recusa da RPC (%s): o MESMO erro sobe, sem exclusão compensatória e sem nova chamada", async (_n, erro) => {
+    estado.resposta = { data: null, error: erro };
+    await expect(criarProdutoNoCard("acabado", "m1", DADOS)).rejects.toBe(erro);
+    expect(estado.rpcs).toHaveLength(1);
+    expect(estado.escritas).toEqual([]);
   });
 
   it.each([
-    ["a releitura veio vazia (RLS escondeu o produto)", () => { estado.produto = { data: null, error: null }; }],
-    ["a releitura deu erro", () => { estado.produto = { data: null, error: { message: "rede" } }; }],
-    ["a releitura lançou", () => { estado.relerLanca = true; }],
-    ["o produto relido está ligado a OUTRO card", () => { estado.produto = { data: { id: "p1", modelo_id: "outro" }, error: null }; }],
-  ])("recusa conhecida, mas %s: na dúvida NÃO exclui e avisa", async (_n, preparar) => {
-    estado.erroLigar = recusa("card_ja_tem_produto");
-    preparar();
-    const e: any = await ligar();
-    expect(estado.rpcs).toEqual([]);
-    expect(e.vinculoProdutoNovo.desfecho).toBe("incerto");
-    expect(avisoDoVinculoRecusado(e)).toMatch(/^O produto Vestido Lis foi criado, mas não deu para confirmar/);
-  });
-
-  it("P0001 de OUTRO motivo (código desconhecido) e `42501` NÃO contam como recusa conhecida do vínculo", () => {
-    expect(ehRecusaConhecidaDoVinculo(recusa("grade_pela_oc: 12"))).toBe(false);
-    expect(ehRecusaConhecidaDoVinculo({ code: "42501", message: "sem_permissao_pagina: x" })).toBe(false);
-    expect(ehRecusaConhecidaDoVinculo({ message: "Failed to fetch" })).toBe(false);
-    expect(ehRecusaConhecidaDoVinculo(null)).toBe(false);
+    ["sem id (null)", null],
+    ["sem id (vazio)", ""],
+    ["id que não é texto", { id: "x" }],
+  ])("resposta sem erro e %s: LANÇA (nunca vira 'produto criado')", async (_n, data) => {
+    estado.resposta = { data, error: null };
+    await expect(criarProdutoNoCard("importado", "m1", DADOS)).rejects.toThrow(/sem o id do produto novo/);
   });
 });
 
-describe("a exclusão foi negada ou falhou (A-6): o produto FICOU sem card e a pessoa é avisada", () => {
-  it("sem permissão (42501) na tela de Produto Acabado: 'O produto <nome> foi criado sem card. Peça a quem cuida de Produto Acabado para excluí-lo.'", async () => {
-    estado.erroLigar = recusa("card_ja_tem_produto");
-    estado.erroExcluir = { code: "42501", message: "sem_permissao_pagina: criacao_produto_acabado" };
-    const e: any = await ligar("acabado");
-    expect(estado.rpcs).toEqual(["excluir_produto_acabado"]);
-    expect(e.vinculoProdutoNovo.desfecho).toBe("sem_permissao");
-    expect(avisoDoVinculoRecusado(e)).toBe(`${TEXTO_CARD_JA_TEM_PRODUTO} O produto Vestido Lis foi criado sem card. Peça a quem cuida de Produto Acabado para excluí-lo.`);
+describe("os textos que a pessoa vê", () => {
+  it("card_ja_tem_produto → o texto de sempre (o mesmo de `mensagemErro`)", () => {
+    expect(mensagemErro({ code: "P0001", message: "card_ja_tem_produto" })).toBe(TEXTO_CARD_JA_TEM_PRODUTO);
+    expect(TEXTO_CARD_JA_TEM_PRODUTO).toBe("Este card já tem um produto ligado (Acabado ou Importado). Um card só pode ter um produto.");
   });
-  it("Importado: 'Peça a quem cuida de Produto Importado'", async () => {
-    estado.erroLigar = recusa("vinculo_com_oc");
-    estado.erroExcluir = { code: "42501", message: "sem_permissao_pagina: criacao_produto_importado" };
-    const e: any = await ligar("importado");
-    expect(avisoDoVinculoRecusado(e)).toContain("O produto Vestido Lis foi criado sem card. Peça a quem cuida de Produto Importado para excluí-lo.");
+  it("o card sumiu (`P0002 nao_encontrado: modelo`) → o texto próprio de criar produto; o texto geral do card segue como era", () => {
+    const e = { code: "P0002", message: "nao_encontrado: modelo" };
+    expect(textoErroCriarProdutoNoCard(e)).toBe(TEXTO_CRIAR_PRODUTO_CARD_SUMIU);
+    expect(TEXTO_CRIAR_PRODUTO_CARD_SUMIU).toBe("O card não foi encontrado. Ele pode ter sido excluído por outra pessoa. Recarregue a tela.");
+    expect(mensagemErro(e)).toBe("Este card não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.");
   });
-  it("a exclusão falhou por outro motivo: o aviso diz que o produto não foi ligado nem removido", async () => {
-    estado.erroLigar = recusa("card_ja_tem_produto");
-    estado.erroExcluir = { message: "rede" };
-    const e: any = await ligar();
-    expect(e.vinculoProdutoNovo.desfecho).toBe("nao_removido");
-    expect(avisoDoVinculoRecusado(e)).toContain("O produto Vestido Lis foi criado, mas não pôde ser ligado a este card nem removido. Peça a um administrador para excluí-lo na tela de Produto Acabado.");
+  it("outro erro → `null` (quem chama cai no `mensagemErro`)", () => {
+    expect(textoErroCriarProdutoNoCard({ code: "P0002", message: "nao_encontrado: produto" })).toBeNull();
+    expect(textoErroCriarProdutoNoCard({ code: "P0001", message: "card_ja_tem_produto" })).toBeNull();
+    expect(textoErroCriarProdutoNoCard({ message: "Failed to fetch" })).toBeNull();
+    expect(textoErroCriarProdutoNoCard(null)).toBeNull();
   });
 });
 
-describe("toda recusa do vínculo mostra a mensagem traduzida (A-7) — um caso por código, no formato que o banco levanta", () => {
-  const texto = async (erro: unknown) => { estado.erroLigar = erro; return avisoDoVinculoRecusado(await ligar()); };
-  it("card_ja_tem_produto → o texto da Task 8 (o mesmo de `mensagemErro`)", async () => {
-    expect(await texto(recusa("card_ja_tem_produto"))).toBe(TEXTO_CARD_JA_TEM_PRODUTO);
-    expect(TEXTO_CARD_JA_TEM_PRODUTO).toBe(mensagemErro(recusa("card_ja_tem_produto")));
+describe("o caminho antigo SAIU: criar sem card, ligar por UPDATE e excluir o produto", () => {
+  it("o módulo não exporta mais o vínculo nem a exclusão compensatória", () => {
+    for (const nome of ["ligarProdutoNovoAoCard", "avisoDoVinculoRecusado", "ehRecusaConhecidaDoVinculo", "TEXTO_LOJA_DIFERENTE", "TEXTO_VINCULO_CORRIDA"]) {
+      expect(Object.keys(modulo)).not.toContain(nome);
+    }
+    expect(Object.keys(modulo).sort()).toEqual(["TEXTO_CARD_JA_TEM_PRODUTO", "criarProdutoNoCard", "outraFamiliaTemProduto"]);
   });
-  it("vinculo_com_oc → `mensagemErro` real, em português, sem o código técnico", async () => {
-    const t = await texto(recusa("vinculo_com_oc"));
-    expect(t).toBe(mensagemErro(recusa("vinculo_com_oc")));
-    expect(t).not.toContain("vinculo_com_oc");
-    expect(t!.length).toBeGreaterThan(20);
-  });
-  it("loja_diferente, com ou sem ':' → o texto próprio (o `mensagemErro` só entende a forma com ':')", async () => {
-    expect(await texto(recusa("loja_diferente"))).toBe(TEXTO_LOJA_DIFERENTE);
-    expect(await texto(recusa("loja_diferente: cor"))).toBe(TEXTO_LOJA_DIFERENTE);
-  });
-  it("unicidade (23505) → pede para recarregar; não mostra 'duplicado' técnico", async () => {
-    expect(await texto(recusa("Já existe registro em produtos_acabados para modelo_id=m1 (invariante 1:1)", "23505"))).toBe(TEXTO_VINCULO_CORRIDA);
-  });
-  it("erro que não veio de `ligarProdutoNovoAoCard`: sem aviso próprio (null); o chamador usa o seu fallback", () => {
-    expect(avisoDoVinculoRecusado({ message: "rede" })).toBeNull();
-    expect(avisoDoVinculoRecusado(null)).toBeNull();
-  });
-});
 
-describe("as duas portas de criação usam o passo seguro", () => {
-  const save = readFileSync("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts", "utf8");
-  const rev = readFileSync("src/components/planejamento/planejamento-detail/useRevendaPlanejamento.ts", "utf8");
-  it("o Salvar já não condiciona a conferência do Importado a `piOn` e liga pelo helper nas duas famílias", () => {
-    expect(save).not.toContain("if (!existente && piOn)");
-    expect(save).toContain('outraFamiliaTemProduto("acabado", savedId)');
-    expect(save).toContain('ligarProdutoNovoAoCard("acabado", novoProdutoId as string, savedId, d.nome)');
-    expect(save).toContain('ligarProdutoNovoAoCard("importado", novoImpId as string, savedId, d.nome)');
-    expect(save).not.toContain('update({ modelo_id: savedId })');
+  const lerFonte = (arq: string) => readFileSync(`src/components/planejamento/planejamento-detail/${arq}`, "utf8");
+  const save = lerFonte("usePlanejamentoSave.ts");
+  const rev = lerFonte("useRevendaPlanejamento.ts");
+  const semComentarios = (t: string) => t.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+
+  it("o Salvar do card (revenda e importado) cria pela RPC única e confere a outra família antes", () => {
+    const s = semComentarios(save);
+    expect(s).toContain('outraFamiliaTemProduto("acabado", savedId)');
+    expect(s).toContain('criarProdutoNoCard("acabado", savedId, {');
+    expect(s).toContain('criarProdutoNoCard("importado", savedId, {');
+    expect(s.indexOf('outraFamiliaTemProduto("acabado", savedId)')).toBeLessThan(s.indexOf('criarProdutoNoCard("acabado", savedId'));
+    expect(s).not.toContain("update({ modelo_id");
+    expect(s).not.toMatch(/rpc\("salvar_produto_(acabado|importado)"[\s\S]{0,40}_id: null/);
+    expect(s).not.toContain("ligarProdutoNovoAoCard");
+    expect(s).not.toContain("avisoDoVinculoRecusado");
   });
-  it("o botão 'Criar produto acabado' confere o Importado antes e liga pelo helper", () => {
-    expect(rev.indexOf('outraFamiliaTemProduto("acabado", modeloId)')).toBeGreaterThan(0);
-    expect(rev.indexOf('outraFamiliaTemProduto("acabado", modeloId)')).toBeLessThan(rev.indexOf('"salvar_produto_acabado"'));
-    expect(rev).toContain('ligarProdutoNovoAoCard("acabado", novoId as string, modeloId, draft.nome)');
-    expect(rev).not.toContain("update({ modelo_id: modeloId })");
+  it("o botão 'Criar produto acabado' confere o Importado antes e cria pela RPC única", () => {
+    const r = semComentarios(rev);
+    expect(r.indexOf('outraFamiliaTemProduto("acabado", modeloId)')).toBeGreaterThan(0);
+    expect(r.indexOf('outraFamiliaTemProduto("acabado", modeloId)')).toBeLessThan(r.indexOf('criarProdutoNoCard("acabado", modeloId'));
+    expect(r).not.toContain('"salvar_produto_acabado"');
+    expect(r).not.toContain("update({ modelo_id");
+    expect(r).not.toContain("ligarProdutoNovoAoCard");
+    expect(r).toContain("textoErroCriarProdutoNoCard(e) ?? mensagemErro(e,");
+  });
+  it("nenhum outro arquivo de src chama `.update({ modelo_id` em produto nem as funções removidas", () => {
+    const sai = [
+      "usePlanejamentoSave.ts", "useRevendaPlanejamento.ts", "produto-sem-card.ts",
+    ].map(lerFonte).join("\n");
+    expect(semComentarios(sai)).not.toMatch(/\.update\(\{\s*modelo_id/);
+    expect(semComentarios(sai)).not.toMatch(/excluir_produto_(acabado|importado)/);
+  });
+  it("os 2 chamadores traduzem o erro: o Salvar usa `avisoDaAutoCriacaoDoProduto` (texto do card salvo) e o botão usa `mensagemErro`", () => {
+    expect(save).toContain("textoErroCriarProdutoNoCard(e) ?? mensagemErro(e,");
+    expect(save).toContain('TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO = "O card foi salvo, mas o produto não foi criado."');
+    expect(save).toContain('toast.warning(avisoDaAutoCriacaoDoProduto(autoErr, "Produto Acabado"))');
+    expect(save).toContain('toast.warning(avisoDaAutoCriacaoDoProduto(autoErr, "Produto Importado"))');
   });
 });

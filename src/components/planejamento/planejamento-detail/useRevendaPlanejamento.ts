@@ -7,14 +7,14 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoErroCriarProdutoNoCard } from "@/lib/erro-mensagem";
 import { markupDePreco } from "@/lib/preco-revenda";
 import { supabase } from "@/integrations/supabase/client";
 import { erroValidacao, limparEnviadoSeServidorMudou, type MarkupEnviado } from "@/components/produto-acabado/shared";
 import { type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
 import { abertoPorCima, type ContextoDetalhe } from "./contexto";
 import { lerRefDoCard } from "./ref-do-card";
-import { avisoDoVinculoRecusado, ligarProdutoNovoAoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "./produto-sem-card";
+import { criarProdutoNoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "./produto-sem-card";
 
 export type UseRevendaPlanejamentoArgs = {
   modeloId: string | null;
@@ -116,13 +116,9 @@ export function useRevendaPlanejamento({
   const enviadoVarejoRef = useRef<MarkupEnviado | null>(null);
   limparEnviadoSeServidorMudou(enviadoAtacadoRef, produtoRevenda?.markup_atacado);
   limparEnviadoSeServidorMudou(enviadoVarejoRef, produtoRevenda?.markup_varejo);
-  // "criar produto acabado" (revenda sem produto vinculado, Task 7): INSERT em
-  // produtos_acabados herdando identidade do modelo (grupo derivado de
-  // categorias_produto.grupo_id — `modelos` não tem grupo_id próprio) + vincula
-  // `modelo_id` (mesma RPC de escrita usada pelo planejador Produto Acabado, com o
-  // module-gate/REF automática — só a coluna modelo_id é ajustada depois, direto na
-  // tabela: não existe RPC pronta pra esse sentido produto←modelo, só modelo←produto
-  // via `criar_card_produto_acabado`, Task 2).
+  // "criar produto acabado" (revenda sem produto vinculado, Task 7): cria o produto herdando a identidade do modelo (grupo derivado de
+  // categorias_produto.grupo_id — `modelos` não tem grupo_id próprio) JÁ LIGADO ao card, numa transação só (`criar_produto_no_card`, Deploy E b: module-gate,
+  // permissão de página e REF automática como em `salvar_produto_acabado`). Não existe mais produto sem card nem exclusão compensatória pela tela.
   const criarProdutoAcabado = useMutation({
     mutationFn: async () => {
       if (!modeloId) throw erroValidacao("Salve o modelo antes de criar o produto acabado.");
@@ -137,7 +133,7 @@ export function useRevendaPlanejamento({
       // 1:1 (invariante 13), um número só. Leitura com erro PARA aqui (lança, o `onError` avisa): nunca segue com `ref` vazia. Card sem REF ainda
       // (leitura boa, vazia): o produto gera a dele e o vínculo (`fn_espelho_ref_ao_vincular`) a copia para o card, como sempre foi.
       const refDoCard = await lerRefDoCard(modeloId);
-      const dados = {
+      const novoId = await criarProdutoNoCard("acabado", modeloId, {
         nome: draft.nome,
         ...(refDoCard ? { ref: refDoCard } : {}),
         grupo_id: grupoId,
@@ -147,13 +143,8 @@ export function useRevendaPlanejamento({
         colecao_id: draft.colecao_id,
         subcolecao: draft.subcolecao || null,
         semana: draft.semana || null,
-      };
-      const { data: novoId, error } = await supabase.rpc("salvar_produto_acabado" as any, {
-        _id: null, _dados: dados, _variantes: [],
       });
-      if (error) throw error;
-      await ligarProdutoNovoAoCard("acabado", novoId as string, modeloId, draft.nome);
-      return { produtoId: novoId as string, colecaoId: draft.colecao_id };
+      return { produtoId: novoId, colecaoId: draft.colecao_id };
     },
     onSuccess: ({ colecaoId }) => {
       toast.success("Produto acabado criado e vinculado.");
@@ -169,7 +160,7 @@ export function useRevendaPlanejamento({
         navigate({ to: "/criacao/produto-acabado", search: colecaoId ? ({ colecao: colecaoId } as any) : ({} as any) });
       }
     },
-    onError: (e: any) => toast.error(avisoDoVinculoRecusado(e) ?? mensagemErro(e, "Não foi possível criar o produto acabado.")),
+    onError: (e: any) => toast.error(textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, "Não foi possível criar o produto acabado.")),
   });
 
   return {

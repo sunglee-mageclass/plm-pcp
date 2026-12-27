@@ -8,7 +8,7 @@
 import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, mensagemErroAoContinuar, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemErroAoContinuar, textoErroCriarProdutoNoCard, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { textoGradeForaProporcaoDoErro } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { type Conflito } from "@/lib/colab/merge";
@@ -20,7 +20,7 @@ import { alinharIdsEquipe, idsEquipeAposSalvar } from "@/lib/equipe/merge-equipe
 import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { ehOrigemComprada } from "@/lib/origem";
 import { erroValidacao } from "@/components/produto-acabado/shared";
-import { avisoDoVinculoRecusado, ligarProdutoNovoAoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
+import { criarProdutoNoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
 import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
@@ -159,12 +159,14 @@ export function toastDescartadasPelaIntegracao(descartadas: readonly ColunaDesca
 export const TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO = "O card foi salvo, mas o produto não foi criado.";
 
 /**
- * O aviso (toast de atenção) da falha da criação automática do produto. A leitura da REF e o vínculo do produto novo têm texto próprio (`ErroLeituraRefCard`, `avisoDoVinculoRecusado`); qualquer outra falha
- * (`salvar_produto_*`, a leitura da outra família `outraFamiliaTemProduto`, as leituras de conferência) sai com o erro traduzido por `mensagemErro` e a frase de que o card foi salvo e o produto não.
+ * O aviso (toast de atenção) da falha da criação automática do produto. A leitura da REF tem texto próprio (`ErroLeituraRefCard`); o card que já tem produto (`card_ja_tem_produto`, a recusa de `criar_produto_no_card`)
+ * mostra o texto de sempre (`TEXTO_CARD_JA_TEM_PRODUTO`); qualquer outra falha (`criar_produto_no_card` inteira — o produto NÃO nasce, não há mais produto sem card —, a leitura da outra família
+ * `outraFamiliaTemProduto`, as leituras de conferência) sai com o erro traduzido (`textoErroCriarProdutoNoCard` ou `mensagemErro`) depois da frase de que o card foi salvo e o produto não.
  */
 export function avisoDaAutoCriacaoDoProduto(e: unknown, tela: "Produto Acabado" | "Produto Importado"): string {
   if (e instanceof ErroLeituraRefCard) return e.message;
-  return avisoDoVinculoRecusado(e) ?? `${TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO} ${mensagemErro(e, `Crie o produto na tela de ${tela}.`)}`;
+  const texto = textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, `Crie o produto na tela de ${tela}.`);
+  return texto === TEXTO_CARD_JA_TEM_PRODUTO ? texto : `${TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO} ${texto}`;
 }
 
 /** Ruling 85 / P-57 — o Salvar espera a distribuição por loja do plano (com PT acentuado: passa pelo `mensagemErro`). */
@@ -926,7 +928,7 @@ export function usePlanejamentoSave({
             .eq("modelo_id", savedId)
             .maybeSingle();
           // F3.4 — R3 do G-plano F3.4 (invariante #13): nunca o 2º espelho. E2 (T6-f1d): confere o Produto Importado SEMPRE, com o módulo ligado ou não (módulo desligado: a RLS devolve vazio e o banco
-          // recusa o vínculo depois — `ligarProdutoNovoAoCard` remove o produto novo). Leitura com erro ⇒ lança (o catch abaixo mantém o save do card e NÃO cria).
+          // recusa a criação depois — `criar_produto_no_card` cria e liga numa transação só, então nada fica sem card). Leitura com erro ⇒ lança (o catch abaixo mantém o save do card e NÃO cria).
           const outroImp = existente ? false : await outraFamiliaTemProduto("acabado", savedId);
           if (outroImp) toast.warning(TEXTO_CARD_JA_TEM_PRODUTO);
           if (!existente && !outroImp) {
@@ -935,23 +937,17 @@ export function usePlanejamentoSave({
             if (grupoId && d.categoria_principal_id) {
               // I-1 (correção 1 do Deploy E c): leitura com erro PARA (lança → o catch abaixo avisa e NÃO cria o produto com outra REF).
               const refDoCard = await lerRefDoCard(savedId);
-              const { data: novoProdutoId, error: paErr } = await supabase.rpc("salvar_produto_acabado" as any, {
-                _id: null,
-                _dados: {
-                  nome: d.nome,
-                  ...(refDoCard ? { ref: refDoCard } : {}),
-                  grupo_id: grupoId,
-                  categoria_id: d.categoria_principal_id,
-                  subcategoria1_id: d.subcategoria1_id,
-                  subcategoria2_id: d.subcategoria2_id,
-                  colecao_id: d.colecao_id,
-                  subcolecao: d.subcolecao || null,
-                  semana: d.semana || null,
-                },
-                _variantes: [],
+              await criarProdutoNoCard("acabado", savedId, {
+                nome: d.nome,
+                ...(refDoCard ? { ref: refDoCard } : {}),
+                grupo_id: grupoId,
+                categoria_id: d.categoria_principal_id,
+                subcategoria1_id: d.subcategoria1_id,
+                subcategoria2_id: d.subcategoria2_id,
+                colecao_id: d.colecao_id,
+                subcolecao: d.subcolecao || null,
+                semana: d.semana || null,
               });
-              if (paErr) throw paErr;
-              await ligarProdutoNovoAoCard("acabado", novoProdutoId as string, savedId, d.nome);
               autoProduto = { criou: true, semColecao: !d.colecao_id };
             }
           }
@@ -961,10 +957,9 @@ export function usePlanejamentoSave({
         }
       }
       // F3.4 — decisão F3 #3 + D1 (ii): card criado (ou editado pra) origem='importado' sem produto vinculado ganha o espelho no
-      // Produto Importado AUTOMATICAMENTE — mesma receita da revenda acima (`salvar_produto_importado` com variantes e etapas
-      // vazias + vínculo `modelo_id`; câmbio/etapas/variantes se completam na tela do Produto Importado). Best-effort: erro
-      // aqui NUNCA quebra o save do card. `_rev_base: null` = a assinatura de 5 argumentos (há sobrecarga de 4 e 5 — mesma
-      // chamada da tela do Produto Importado, ProdutoImportadoSheet.tsx:641-647).
+      // Produto Importado AUTOMATICAMENTE — mesma receita da revenda acima (`criar_produto_no_card`: o produto nasce já ligado ao card, com variantes e etapas
+      // vazias; câmbio/etapas/variantes se completam na tela do Produto Importado). Best-effort: erro
+      // aqui NUNCA quebra o save do card.
       // R3 do G-plano F3.4 (invariante #13): confere os DOIS espelhos NA HORA — leitura com erro ⇒ lança ⇒ o catch mantém o
       // save do card e NÃO cria; produto acabado vinculado (card que já foi revenda) ⇒ não cria o 2º espelho.
       // P-53 A (fix 1, m-1) — mesma trava da revenda acima: só quem edita o Planejamento cria o espelho.
@@ -1003,25 +998,17 @@ export function usePlanejamentoSave({
             if (grupoImp && d.categoria_principal_id && d.nome.trim()) {
               // I-1 (correção 1 do Deploy E c): idem — leitura com erro PARA e avisa, nunca segue com `ref` vazia.
               const refDoCardImp = await lerRefDoCard(savedId);
-              const { data: novoImpId, error: piErr } = await supabase.rpc("salvar_produto_importado" as any, {
-                _id: null,
-                _dados: {
-                  nome: d.nome,
-                  ...(refDoCardImp ? { ref: refDoCardImp } : {}),
-                  grupo_id: grupoImp,
-                  categoria_id: d.categoria_principal_id,
-                  subcategoria1_id: d.subcategoria1_id,
-                  subcategoria2_id: d.subcategoria2_id,
-                  colecao_id: d.colecao_id,
-                  subcolecao: d.subcolecao || null,
-                  semana: d.semana || null,
-                },
-                _variantes: [],
-                _etapas: [],
-                _rev_base: null,
+              await criarProdutoNoCard("importado", savedId, {
+                nome: d.nome,
+                ...(refDoCardImp ? { ref: refDoCardImp } : {}),
+                grupo_id: grupoImp,
+                categoria_id: d.categoria_principal_id,
+                subcategoria1_id: d.subcategoria1_id,
+                subcategoria2_id: d.subcategoria2_id,
+                colecao_id: d.colecao_id,
+                subcolecao: d.subcolecao || null,
+                semana: d.semana || null,
               });
-              if (piErr) throw piErr;
-              await ligarProdutoNovoAoCard("importado", novoImpId as string, savedId, d.nome);
               autoProduto = { criou: true, semColecao: !d.colecao_id, tela: "Produto Importado" };
             }
           }

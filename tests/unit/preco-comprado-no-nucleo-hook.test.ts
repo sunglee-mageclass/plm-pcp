@@ -32,7 +32,8 @@ vi.mock("@/integrations/supabase/client", () => {
     }
     if (nome === "avaliar_condicoes_kanban") return Promise.resolve({ data: h.fresco.conds, error: null });
     if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") return Promise.resolve({ data: { modelo_id: "m1", rev: h.revServidor + 1, revisao_marcada: {} }, error: null });
-    if (nome === "salvar_produto_importado") return Promise.resolve({ data: "pi-novo", error: null });
+    // Deploy E (b), T7: o produto nasce JÁ LIGADO ao card pela RPC única; daí em diante o produto existe (o passo do preço o acha).
+    if (nome === "criar_produto_no_card") { if (args?._familia === "pi") h.produtoImportado = true; return Promise.resolve({ data: args?._familia === "pi" ? "pi-novo" : "pa-novo", error: null }); }
     return Promise.resolve({ data: null, error: null });
   };
   const from = (tabela: string) => {
@@ -42,8 +43,8 @@ vi.mock("@/integrations/supabase/client", () => {
       in: () => ({ eq: () => Promise.resolve({ data: h.fresco.modelos, error: null }) }), // a releitura do card (`lerFrescoDosCards`)
       // `modelos`: a leitura da REF do card (`lerRefDoCard`, correção 1 do Deploy E c — leitura que não vem PARA a criação do produto): o card existe e ainda não tem REF
       maybeSingle: () => Promise.resolve({ data: tabela === "modelos" ? { ref: null } : tabela === "produtos_importados" && h.produtoImportado ? { id: "pi1" } : tabela === "produtos_acabados" && h.produtoAcabado ? { id: "p1" } : null, error: null }),
-      // o vínculo da auto-criação (`.update({ modelo_id }).eq("id", …)`): daí em diante o produto existe
-      update: () => { if (tabela === "produtos_importados") h.produtoImportado = true; return { eq: () => Promise.resolve({ error: null }) }; },
+      // a tela NÃO liga mais produto por UPDATE de `modelo_id` (a RPC `criar_produto_no_card` cria e liga): qualquer UPDATE aqui é erro do teste
+      update: () => { throw new Error("a tela não deve fazer UPDATE direto de produto (criar_produto_no_card liga o produto ao card)"); },
       single: () => Promise.resolve({ data: { rev: h.revServidor, grades: [], preco_venda: 150, preco_atacado: null }, error: null }),
     };
     return q;
@@ -329,14 +330,14 @@ const CATS = [{ id: "cat1", grupo_id: "g1" }];
 const SEM_PRODUTO = ["card_sem_produto_comprado: o card nao tem produto comprado ligado", "card_sem_produto_comprado: o card nao e de produto comprado"];
 const NUCLEO = "salvar_card_planejamento";
 /** as chamadas de gravação, na ordem em que aconteceram (sem as leituras `from:`) */
-const gravacoes = () => h.log.map((c) => c.nome).filter((n) => [NOVA, NUCLEO, "salvar_produto_importado", ...ANTIGAS].includes(n));
+const gravacoes = () => h.log.map((c) => c.nome).filter((n) => [NOVA, NUCLEO, "criar_produto_no_card", ...ANTIGAS].includes(n));
 
 describe("Salvar do card comprado — caminho de volta quando o banco recusa por falta do cadastro do produto (9B-1)", () => {
   it.each(SEM_PRODUTO)("importado (%s): núcleo SEM _preco → auto-cria o produto → grava o preço pelo passo separado, em edição; sem erro e sem toast", async (msg) => {
     await montar({ categorias: CATS }, { preco_venda: 150, observacoes_gerais: "x" }, { categoria_principal_id: "cat1" });
     h.respostas[NOVA] = [{ code: "P0001", message: msg }];
     expect(await salvar()).toBeNull();
-    expect(gravacoes()).toEqual([NOVA, NUCLEO, "salvar_produto_importado", "salvar_precos_fixo_produto_importado"]);
+    expect(gravacoes()).toEqual([NOVA, NUCLEO, "criar_produto_no_card", "salvar_precos_fixo_produto_importado"]);
     const [tentativa, volta] = [chamadas(NOVA)[0].args, chamadas(NUCLEO)[0].args];
     expect(tentativa._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 150 });
     expect("_preco" in volta).toBe(false);

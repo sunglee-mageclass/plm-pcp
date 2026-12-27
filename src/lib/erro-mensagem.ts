@@ -1001,6 +1001,13 @@ export const TEXTO_GRADE_ORIGEM_COM_OC = "Este card já tem OC ou grade recebida
 export const TEXTO_GRADE_ORIGEM_E_GRADE = "Troque a origem e a grade em dois passos: primeiro salve a origem, depois a grade.";
 export const TEXTO_GRADE_VINCULO_COM_OC = "Este produto já tem OC ou grade recebida: ele não pode ser desligado nem trocado de card.";
 export const TEXTO_GRADE_CARD_JA_TEM_PRODUTO = "Este card já tem um produto ligado (Acabado ou Importado). Um card só pode ter um produto.";
+// Deploy E (b), Tarefas 6/7 (20261231999804): `criar_produto_no_card` (cria o produto JÁ ligado ao card) e os gatilhos "card Interno x produto comprado". Recusas P0001 ASCII, sem dois-pontos
+// (`criar_produto_familia` leva `: use pa ou pi`); a tela traduz aqui, o RAISE continua ASCII.
+export const TEXTO_VINCULO_ORIGEM = "A origem do card não combina com este tipo de produto. Recarregue o card.";
+export const TEXTO_VINCULO_ORIGEM_INTERNO = "Produto que está em pedido de compra não pode ser ligado a um card de origem Interno.";
+export const TEXTO_OC_CARD_INTERNO =
+  "Este produto está ligado a um card de origem Interno e não entra em pedido de compra. Mude a origem do card para Revenda ou Importado e tente de novo.";
+export const TEXTO_CRIAR_PRODUTO_FAMILIA = "Tipo de produto não reconhecido. Recarregue a tela e tente de novo.";
 export const TEXTO_GRADE_APLICAR_APOSENTADO =
   "O \"Aplicar ao modelo\" não existe mais: a grade do produto e a do card agora acompanham uma à outra a cada Salvar.";
 export const TEXTO_GRADE_SIM_SO_INTERNO =
@@ -1073,6 +1080,14 @@ export function mensagemGradeComprado(code: string, msg: string): string | null 
       return TEXTO_GRADE_VINCULO_COM_OC;
     case "card_ja_tem_produto":
       return TEXTO_GRADE_CARD_JA_TEM_PRODUTO;
+    case "vinculo_origem":
+      return TEXTO_VINCULO_ORIGEM;
+    case "vinculo_origem_interno":
+      return TEXTO_VINCULO_ORIGEM_INTERNO;
+    case "oc_card_interno":
+      return TEXTO_OC_CARD_INTERNO;
+    case "criar_produto_familia":
+      return TEXTO_CRIAR_PRODUTO_FAMILIA;
     default:
       return null;
   }
@@ -1807,4 +1822,21 @@ export function mensagemSalvarProdutoAcabadoComPreco(e: unknown): string | null 
   if (code === "P0409" && msg.startsWith("conflito_versao")) return TEXTO_PA_SALVO_POR_OUTRA_PESSOA;
   if (code === "40P01") return TEXTO_PA_SALVO_AO_MESMO_TEMPO;
   return null;
+}
+
+// Deploy E (b), Tarefa 7 — textos que só valem NO CONTEXTO de quem chama (o `mensagemErro` não sabe de qual RPC o erro veio, e os textos gerais de `P0002 nao_encontrado: modelo` e de `40P01` seguem como são
+// para as outras telas, fixados por teste). Molde de `textoErroEditarEmMassa`: texto ou `null` (quem chama usa `helper(e) ?? mensagemErro(e, …)`).
+export const TEXTO_CRIAR_PRODUTO_CARD_SUMIU = "O card não foi encontrado. Ele pode ter sido excluído por outra pessoa. Recarregue a tela.";
+/** O erro de `criar_produto_no_card` que pede texto próprio: o card sumiu (`P0002 nao_encontrado: modelo`; id de outra loja dá a MESMA recusa). Qualquer outro erro → `null` (cai no `mensagemErro`). */
+export function textoErroCriarProdutoNoCard(e: unknown): string | null {
+  return getCode(e) === "P0002" && /^nao_encontrado:\s*modelo\b/.test(getMessage(e).trim()) ? TEXTO_CRIAR_PRODUTO_CARD_SUMIU : null;
+}
+
+export const TEXTO_PEDIDO_AO_MESMO_TEMPO = "Outra pessoa salvou ao mesmo tempo. Tente de novo.";
+/**
+ * O erro do "Fazer pedido" e do Salvar da OC (Produto Acabado/Importado) que pede texto próprio: o conflito de travas (`40P01`; o gatilho do item de OC trava o card antes de ler a origem, e raramente cruza com
+ * quem trava card → produto). Nada foi gravado, a pessoa repete. Qualquer outro erro → `null`.
+ */
+export function textoErroPedidoDeCompra(e: unknown): string | null {
+  return getCode(e) === "40P01" ? TEXTO_PEDIDO_AO_MESMO_TEMPO : null;
 }
