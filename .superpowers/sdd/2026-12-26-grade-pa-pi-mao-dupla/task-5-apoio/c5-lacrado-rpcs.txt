@@ -1,0 +1,5 @@
+## lacrado-rpcs ::  Test Files 1 failed (1)  Tests 3 failed | 14 passed | 1 skipped (18) 
+ FAIL tests/integration/lacrado-rpcs.test.ts > Lacrado — colunas, RPCs e coluna só pela RPC (470000) - banco > 16) o _down da 470000 RECUSA com a 510000 viva: a guarda enxerga `lacrado_pedido_travado` (fn_lacrado_oc_item), nao so `lacrado_grade_travada`; LIFO 
+ FAIL tests/integration/lacrado-rpcs.test.ts > Lacrado — colunas, RPCs e coluna só pela RPC (470000) - banco > 17) CADEIA INTEIRA: ida (469000 -> 510000) -> volta LIFO -> ida de novo = os MESMOS md5 de todas as funcoes; as guardas e as pos-condicoes dos arquiv
+ FAIL tests/integration/lacrado-rpcs.test.ts > Lacrado — colunas, RPCs e coluna só pela RPC (470000) - banco > 18) o _down_drop da 480000 RECUSA com a 510000 viva (alguma outra funcao ainda cita _lacrado_card): depois do FREIO da 480000 recusa e NADA muda; so 
+FIM

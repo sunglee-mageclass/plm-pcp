@@ -1,0 +1,29 @@
+## produto-acabado ::  Test Files 1 passed (1)  Tests 29 passed (29) 
+## lacrado-trava ::  Test Files 1 failed (1)  Tests 1 failed | 28 passed (29) 
+ FAIL tests/integration/lacrado-trava.test.ts > Lacrado — trava da grade planejada (480000) - banco > 3) salvar_grade_programada recusa em card lacrado (editor e super admin) e libera apos reabrir; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA
+## fechamento-trava-estrutural ::  Test Files 1 failed (1)  Tests 6 failed | 28 passed (34) 
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.2 — (a) catalogo: funcoes de gatilho novas, sem gatilho na migration > md5 reencadeado: as 3 funcoes alteradas mudaram (!= antes) e batem com o pino de depois
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.2 — (e) ciclo ida / _down / ida e guarda de entrada do _down > guarda de entrada da IDA: vivo com md5 diferente do esperado = recusa (nao sobrescreve migration posterior)
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.2 — (e) ciclo ida / _down / ida e guarda de entrada do _down > guarda de entrada do _down: md5 divergente (alguem mexeu depois) = recusa P0001 e nada muda
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.2 — (e) ciclo ida / _down / ida e guarda de entrada do _down > ida -> _down -> ida: md5 antes -> depois -> antes -> depois; _down NEUTRALIZA as 2 funcoes novas (nao dropa) e e idempote
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.2 — (f) mapa de escritores das 7 tabelas de composicao CONGELADO > as funcoes de public com DML nas 7 tabelas sao EXATAMENTE as 29 classificadas no plano (secao 1)
+ FAIL tests/integration/fechamento-trava-estrutural.test.ts > fechamento 11.3 — (j) 141000: cria os 7, idempotente, guard definition-aware, pre-condicao da 140000 > pre-condicao: 140000 ausente (funcao inexistente) ou DESFEITA (funcao neutra) = recusa clara, n
+## seg-s3d ::  Test Files 1 failed (1)  Tests 16 failed | 4 passed (20) 
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — escrita direta em modelos (gatilho de página) e produtos (grant por coluna + gatilho) > as 3 filhas de produto e as 13 plan_tecido_*: nem o super escreve direto; leitura segue (C2 da S4 dispensável para escri
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — escrita direta em modelos (gatilho de página) e produtos (grant por coluna + gatilho) > modelos: INSERT/DELETE = Planejamento; UPDATE = Planejamento OU Dev; só o mix_id = também Plan. Tecido/PA/PI; GUC da Exp
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — escrita direta em modelos (gatilho de página) e produtos (grant por coluna + gatilho) > produtos_acabados/importados: só mix_id e modelo_id, pela página do produto OU o Planejamento; tamanho_tipo (TAM-1), INS
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — grants (has_table_privilege/has_column_privilege) > C-20: integracao_salvar chama o _core dos preços fixos (não o wrapper com o portão novo)
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — grants (has_table_privilege/has_column_privilege) > anon sem escrita nas 19; modelos: I/U/D (sem TRUNCATE); produtos: só UPDATE de mix_id/modelo_id; o resto só SELECT
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — md5, ACL, idempotência e volta (LIFO) > grants só sobre a ACL medida: ACL fora do antes/depois → ida E volta recusam P0001 sem mudar nada
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — md5, ACL, idempotência e volta (LIFO) > ida = DEPOIS; reaplicar não muda; volta = ANTES (textos e ACL exatos); _down_drop apaga; ida de novo = DEPOIS
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — md5, ACL, idempotência e volta (LIFO) > recusas de ordem: _down_drop sem o _down; inverso sem a ida; S3d sem o helper da S3a
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Desenvolvimento: arraste do kanban e 'Mover para…' (UPDATE) passam; criar/excluir card não
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Importar Dados: a linha de modelo passa com a página Importar; sem ela, 42501
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Plan. Tecido: salvar a árvore (B3: modelo de outra loja vira NULL), criar card, paleta, família (mix_id direto + RPCs de mix
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Produto Acabado: produto → card espelho → preço fixo e markup → aplicar ao modelo → família (produto e card) → limpar → excl
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Produto Importado: produto → cards espelho → preço fixo → família → excluir
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — ponta a ponta como o PAPEL authenticated, usuário comum com a página de cada tela > Sheet do Planejamento / Plan. Produto: card novo, Salvar, Ordem, BulkEdit, família, preço, relacionado, Lançar, revenda, Dup
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — portão de página nas RPCs (como authenticated, usuário comum) > sem a página → 42501; só VER → 42501; página de outra área → 42501; com CADA página do OU (cruzamentos), admin e super → passam
+ FAIL tests/integration/seg-s3d.test.ts > seg S3d — trava medida (pg_locks na txn revertida) > RPCs e grants: catálogo; gatilhos: ShareRowExclusive SÓ em modelos, produtos_acabados e produtos_importados; nada em auth/storage
+## e2-grade-aplicar-aposentado ::  Test Files 1 passed (1)  Tests 8 passed (8) 
+FIM
