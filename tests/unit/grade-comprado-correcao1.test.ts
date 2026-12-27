@@ -33,7 +33,11 @@ describe("gradeRealDoCad — a real autoritativa (A-2)", () => {
     expect(det).toContain("gradeRealDoCad((cqInfo as any)?.cad_grades)");
     expect(det).toContain("real: gradeRealCad");
     expect(readFileSync("src/components/planejamento/planejamento-detail/useGradeComprado.ts", "utf8")).toContain("gradeReal: cq?.real ?? null");
-    expect(readFileSync("src/components/planejamento/planejamento-detail/RevendaSetores.tsx", "utf8")).toContain("const real = gc.gradeReal ?? gradeRealDoOc(gc.oc ?? null);");
+    // T9-h: a coluna Real vem SÓ do CAD — sem a reserva pela OC (`gradeRealDoOc` foi apagada).
+    const rev = readFileSync("src/components/planejamento/planejamento-detail/RevendaSetores.tsx", "utf8");
+    expect(rev).toContain("const real = gc.gradeReal ?? {};");
+    expect(rev).not.toContain("gradeRealDoOc");
+    expect(readFileSync("src/components/planejamento/planejamento-detail/grade-comprado-ui.ts", "utf8")).not.toContain("gradeRealDoOc");
   });
 });
 
@@ -66,10 +70,21 @@ describe("A-5 — o dono chega ao vivo com a grade suja: descarta só a grade e 
     const det = readFileSync("src/components/planejamento/PlanejamentoDetail.tsx", "utf8");
     const i = det.indexOf("const donoAoVivo = gradeComprado.dono.estado;");
     expect(i).toBeGreaterThan(0);
-    const trecho = det.slice(i, i + 1400);
+    const trecho = det.slice(i, i + 2400);
     expect(trecho).toContain('(donoAoVivo !== "oc" && donoAoVivo !== "real") || !gradeRevendaDirty || save.isPending');
-    expect(trecho).toContain("await gradeComprado.recarregarDoServidor()");
-    expect(trecho).toContain("if (mudou) toast.warning(textoGradeDescartadaPeloDono(donoAoVivo, nome, donoOcNumeroAoVivo))");
+    expect(trecho).toContain("await gradeComprado.recarregarDoServidor(");
     expect(trecho).toContain("[donoAoVivo, gradeRevendaDirty, save.isPending]");
+  });
+  it("M-2 (rodada 2): depois da espera da releitura, confere DE NOVO se o dono ainda é oc/real (como o lacre com `aindaLacrado`); se a OC foi desligada no meio, a grade digitada fica e nada é avisado", () => {
+    const det = readFileSync("src/components/planejamento/PlanejamentoDetail.tsx", "utf8");
+    const trecho = det.slice(det.indexOf("const donoAoVivo = gradeComprado.dono.estado;"), det.indexOf("[donoAoVivo, gradeRevendaDirty, save.isPending]"));
+    // o dono ATUAL vem de um ref reescrito a cada renderização (a releitura é assíncrona: o `donoAoVivo` do closure é o de ANTES da espera)
+    expect(trecho).toContain("donoAgoraRef.current = { estado: donoAoVivo, ocNumero: donoOcNumeroAoVivo };");
+    expect(trecho).toContain('gradeComprado.recarregarDoServidor(() => donoAgoraRef.current.estado === "oc" || donoAgoraRef.current.estado === "real")');
+    // o aviso nomeia o dono de DEPOIS da espera e só sai se ele ainda é oc/real
+    expect(trecho).toContain('if (mudou && (dono.estado === "oc" || dono.estado === "real")) toast.warning(textoGradeDescartadaPeloDono(dono.estado, nome, dono.ocNumero));');
+    // a guarda é a mesma do lacre: `recarregarDoServidor` devolve false SEM semear quando a conferência recusa (testes do lacre: `lacrado-grade-comprado`)
+    const hook = readFileSync("src/components/planejamento/planejamento-detail/useGradeComprado.ts", "utf8");
+    expect(hook).toContain("if (aindaLacrado && !aindaLacrado()) return false;");
   });
 });

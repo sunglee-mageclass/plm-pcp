@@ -1390,13 +1390,18 @@ function PlanejamentoDetailConteudo({
   // (descartar no meio diria "desfeito" de um Salvar que ia dar certo; se ele for recusado, `save.isPending` volta a false e este efeito roda de novo). Depois do descarte `gradeRevendaDirty` é false: uma vez só.
   const donoAoVivo = gradeComprado.dono.estado;
   const donoOcNumeroAoVivo = gradeComprado.dono.ocNumero;
+  // T9-M-2: o dono pode mudar DURANTE a releitura (a OC é desligada de novo). Como o lacre, confere depois da espera: se o dono já não é `oc`/`real`, a grade digitada fica (não desfaz nada).
+  const donoAgoraRef = useRef({ estado: donoAoVivo, ocNumero: donoOcNumeroAoVivo });
+  donoAgoraRef.current = { estado: donoAoVivo, ocNumero: donoOcNumeroAoVivo };
   useEffect(() => {
     if ((donoAoVivo !== "oc" && donoAoVivo !== "real") || !gradeRevendaDirty || save.isPending) return;
     const nome = draftLiveRef.current.nome;
     void (async () => {
       try {
-        const mudou = await gradeComprado.recarregarDoServidor();
-        if (mudou) toast.warning(textoGradeDescartadaPeloDono(donoAoVivo, nome, donoOcNumeroAoVivo));
+        const mudou = await gradeComprado.recarregarDoServidor(() => donoAgoraRef.current.estado === "oc" || donoAgoraRef.current.estado === "real");
+        // O aviso nomeia o dono de DEPOIS da espera (pode ter passado de `oc` para `real`).
+        const dono = donoAgoraRef.current;
+        if (mudou && (dono.estado === "oc" || dono.estado === "real")) toast.warning(textoGradeDescartadaPeloDono(dono.estado, nome, dono.ocNumero));
       } catch (e) {
         console.error("[grade do comprado] não deu para devolver a grade ao que está salvo", e);
       }

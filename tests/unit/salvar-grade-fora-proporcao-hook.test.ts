@@ -3,7 +3,8 @@
 //   · cor fora da proporção (a conferência de `conferirGradeRef` devolve a frase): o servidor NÃO é chamado (nenhuma RPC) e o aviso "Verifique a proporção." sai com o NOME da cor;
 //   · controle positivo: a conferência devolve null e o MESMO Salvar chama o núcleo (sem ele, "não chamou" passaria no vazio);
 //   · recusa `grade_fora_proporcao` do SERVIDOR (corrida): o aviso traz o NOME da cor do produto, não "Cor <n>" nem a linha esperada do servidor;
-//   · recusa `grade_pela_oc` / `grade_real_existe`: a tela relê quem manda na grade (`plan-comprado-produto`, `plan-cq`).
+//   · recusa `grade_pela_oc` / `grade_real_existe`: a tela relê quem manda na grade (`plan-comprado-produto`, `plan-cq`);
+//   · (rodada 2) a criação AUTOMÁTICA do produto falha (`salvar_produto_*`): o card segue salvo e o aviso diz "O card foi salvo, mas o produto não foi criado." (nada some em silêncio).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -31,7 +32,7 @@ vi.mock("@/integrations/supabase/client", () => {
     const q: any = {
       select: () => q, eq: () => q,
       in: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
-      maybeSingle: () => Promise.resolve({ data: tabela === "modelos" ? { ref: null } : tabela === "produtos_importados" ? { id: "pi1" } : null, error: null }),
+      maybeSingle: () => Promise.resolve({ data: tabela === "modelos" ? { ref: null } : tabela === "produtos_importados" && !h.semProdutoImportado ? { id: "pi1" } : null, error: null }),
       update: () => ({ eq: () => Promise.resolve({ error: null }) }),
       single: () => Promise.resolve({ data: { rev: 3, grades: [], preco_venda: null, preco_atacado: null }, error: null }),
     };
@@ -53,6 +54,7 @@ const BOM: any = {
 let save: any;
 let qc: QueryClient;
 let rascunho: Draft;
+let categoriasDaTela: any[] = [];
 const liveRef = { current: null as unknown as Draft };
 const baseRef = { current: { draft: null as unknown as Draft } };
 const refs = { rev: { current: 3 as number | null }, retry: { current: false } };
@@ -71,7 +73,7 @@ function Sonda() {
   };
   const r = usePlanejamentoSave({
     modeloId: "m1", isEdit: true, isRevenda: false, paOn: true, piOn: true, podeEditarPreco: true, podeEditarPrecoAtacado: true,
-    podeVerCustos: true, podeEditarMO: true, podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
+    podeVerCustos: true, podeEditarMO: true, podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: categoriasDaTela,
     draft: rascunho, setDraft: vi.fn(), draftLiveRef: liveRef, touchedRef: touched, baseRef,
     revRef: refs.rev, retryRef: refs.retry, savingRef: { current: false }, conflitosRef: { current: [] }, setConflitos: vi.fn(),
     setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
@@ -86,11 +88,14 @@ function Sonda() {
   return null;
 }
 
-async function montar() {
+/** `criacaoAutomatica`: o card importado ainda sem Produto Importado, com categoria no catálogo da tela (o produto novo precisa de grupo + categoria) — o Salvar tenta criar o produto. */
+async function montar(opcoes: { criacaoAutomatica?: boolean } = {}) {
   h.log.length = 0;
   for (const k of Object.keys(h.respostas)) delete h.respostas[k];
   refs.rev.current = 3; refs.retry.current = false;
-  const base = { ...emptyDraft(), nome: "Vestido", origem: "importado" } as Draft;
+  h.semProdutoImportado = !!opcoes.criacaoAutomatica;
+  categoriasDaTela = opcoes.criacaoAutomatica ? [{ id: "cat1", grupo_id: "g1" }] : [];
+  const base = { ...emptyDraft(), nome: "Vestido", origem: "importado", ...(opcoes.criacaoAutomatica ? { categoria_principal_id: "cat1" } : {}) } as Draft;
   baseRef.current = { draft: base };
   rascunho = { ...base, observacoes_gerais: "mudou" } as Draft;
   liveRef.current = rascunho;
@@ -163,5 +168,28 @@ describe("A-5 — a OC/o recebimento mandam na grade e a tela ainda não sabia",
     const chaves = inv.mock.calls.map((c) => JSON.stringify((c[0] as any)?.queryKey));
     expect(chaves).toContain(JSON.stringify(["plan-comprado-produto", "m1"]));
     expect(chaves).toContain(JSON.stringify(["plan-cq", "m1"]));
+  });
+});
+
+describe("T9 rodada 2 — a criação automática do produto falha: o card segue salvo e a pessoa é avisada", () => {
+  const avisos = () => vi.mocked(toast.warning).mock.calls.map((c) => String(c[0]));
+
+  it("`salvar_produto_importado` recusa → o card FOI salvo (núcleo chamado, Salvar sem erro) e o aviso traz o erro em português + 'O card foi salvo, mas o produto não foi criado.'", async () => {
+    await montar({ criacaoAutomatica: true });
+    h.respostas["salvar_produto_importado"] = [{ code: "42501", message: "permission denied for function salvar_produto_importado" }];
+    expect(await salvar()).toBeNull();
+    expect(rpcs()).toContain("salvar_card_planejamento");
+    expect(rpcs()).toContain("salvar_produto_importado");
+    const a = avisos().filter((t) => t.includes("O card foi salvo, mas o produto não foi criado."));
+    expect(a).toHaveLength(1);
+    expect(a[0]).not.toMatch(/permission denied|salvar_produto_importado/); // o erro vai traduzido, nunca o texto cru do banco
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("controle positivo: com `salvar_produto_importado` funcionando, o MESMO Salvar não mostra esse aviso (o teste acima não passa no vazio)", async () => {
+    await montar({ criacaoAutomatica: true });
+    expect(await salvar()).toBeNull();
+    expect(rpcs()).toContain("salvar_produto_importado");
+    expect(avisos().filter((t) => t.includes("O card foi salvo, mas o produto não foi criado."))).toHaveLength(0);
   });
 });

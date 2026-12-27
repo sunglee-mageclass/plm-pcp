@@ -155,6 +155,18 @@ export function toastDescartadasPelaIntegracao(descartadas: readonly ColunaDesca
   return `${lista} ${verbo} pela Integração enquanto você editava — essa alteração não foi salva.`;
 }
 
+/** T9 (nada some em silêncio): a criação AUTOMÁTICA do produto (Salvar do card de revenda/importado) falhou depois de o card ser salvo. O card continua salvo; a pessoa precisa saber que o produto não nasceu. */
+export const TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO = "O card foi salvo, mas o produto não foi criado.";
+
+/**
+ * O aviso (toast de atenção) da falha da criação automática do produto. A leitura da REF e o vínculo do produto novo têm texto próprio (`ErroLeituraRefCard`, `avisoDoVinculoRecusado`); qualquer outra falha
+ * (`salvar_produto_*`, a leitura da outra família `outraFamiliaTemProduto`, as leituras de conferência) sai com o erro traduzido por `mensagemErro` e a frase de que o card foi salvo e o produto não.
+ */
+export function avisoDaAutoCriacaoDoProduto(e: unknown, tela: "Produto Acabado" | "Produto Importado"): string {
+  if (e instanceof ErroLeituraRefCard) return e.message;
+  return avisoDoVinculoRecusado(e) ?? `${TEXTO_CARD_SALVO_PRODUTO_NAO_CRIADO} ${mensagemErro(e, `Crie o produto na tela de ${tela}.`)}`;
+}
+
 /** Ruling 85 / P-57 — o Salvar espera a distribuição por loja do plano (com PT acentuado: passa pelo `mensagemErro`). */
 export const TEXTO_DISTRIBUICAO_PENDENTE = "A distribuição por loja ainda não carregou — aguarde um instante (ou use “Tentar de novo” no aviso) e salve de novo.";
 
@@ -945,8 +957,7 @@ export function usePlanejamentoSave({
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto acabado (revenda) falhou — save do card mantido:", autoErr);
-          if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
-          else { const aviso = avisoDoVinculoRecusado(autoErr); if (aviso) toast.warning(aviso); }
+          toast.warning(avisoDaAutoCriacaoDoProduto(autoErr, "Produto Acabado"));
         }
       }
       // F3.4 — decisão F3 #3 + D1 (ii): card criado (ou editado pra) origem='importado' sem produto vinculado ganha o espelho no
@@ -1016,8 +1027,7 @@ export function usePlanejamentoSave({
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto importado falhou — save do card mantido:", autoErr);
-          if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
-          else { const aviso = avisoDoVinculoRecusado(autoErr); if (aviso) toast.warning(aviso); }
+          toast.warning(avisoDaAutoCriacaoDoProduto(autoErr, "Produto Importado"));
         }
       }
       // PREÇO do card COMPRADO. Card EXISTENTE: o preço JÁ foi gravado junto do núcleo (`salvar_card_comprado_com_preco`, acima — Task 9B); aqui só se RELÊ o preço que o servidor deixou no importado

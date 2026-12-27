@@ -95,19 +95,6 @@ export function ocDifereDoCard(oc: OcProdutoInfo | null, card: Linhas): boolean 
   return ordensDe(pedidas, card).some((o) => !mesmaLinha(canon(pedidas[o]), canon(card[o])));
 }
 
-/** A grade REAL do item da OC: recebida − defeito por cor × tamanho (nunca negativa). Chave = `ordem` da cor. */
-export function gradeRealDoOc(oc: OcProdutoInfo | null): Linhas {
-  const out: Linhas = {};
-  for (const [ordem, porTam] of Object.entries(oc?.grade_detalhe ?? {})) {
-    const linha: Record<string, number> = {};
-    for (const [t, c] of Object.entries(porTam ?? {})) {
-      linha[t] = Math.max(0, (Number((c as any)?.recebida) || 0) - (Number((c as any)?.defeito) || 0));
-    }
-    out[Number(ordem)] = linha;
-  }
-  return out;
-}
-
 /** "G 1 · M 2 · P 1" — na ordem das colunas da tela; `rotulo` troca a chave cheia ("38|P") pelo lado escolhido em "Tamanho em". */
 export function textoLinha(linha: Record<string, number>, colunas: { chave: string; rotulo: string }[]): string {
   const ordem = colunas.length > 0 ? colunas : Object.keys(linha).map((k) => ({ chave: k, rotulo: k }));

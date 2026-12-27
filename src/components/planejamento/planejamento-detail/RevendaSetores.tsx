@@ -30,7 +30,7 @@ import {
   linhaNaProporcao, TEXTO_GRADE_REAL_EXISTE, TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_SEM_PROPORCAO, textoAvisoGradePelaOc,
 } from "@/lib/grade-comprado";
 import {
-  DONO_LIVRE, gradeRealDoOc, TEXTO_NAO_CARREGOU_GRADE, textoLinha,
+  DONO_LIVRE, TEXTO_NAO_CARREGOU_GRADE, textoLinha,
 } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { ReactNode } from "react";
@@ -525,8 +525,8 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
 
 /** E2 — grade já RECEBIDA (ou CQ confirmado): a planejada não muda mais; mostra "Planejada / Real" por cor × tamanho. A real vem do CAD (`cad_grades.grades_reais`); sem lançamento, "—". */
 function GradePlanejadaRealBloco({ gc, colunas }: { gc: GradeComprado; colunas: { chave: string; rotulo: string }[] }) {
-  // A real vem do CAD (`cad_grades.grades_reais`, a mesma que o servidor usa — Ruling T9-b). Só quando o CAD ainda não tem real nenhuma, vale a do item recebido da OC (recebida − defeito): é o mesmo número que o recebimento grava.
-  const real = gc.gradeReal ?? gradeRealDoOc(gc.oc ?? null);
+  // A real vem SÓ do CAD (`cad_grades.grades_reais`, a mesma que o servidor usa — Ruling T9-b/T9-h). Sem real lançada no CAD, não se inventa pela OC: mostra "—" e o texto de "ainda não foi lançada".
+  const real = gc.gradeReal ?? {};
   const temReal = Object.keys(real).length > 0;
   const somaPlan = (ordem: number) => colunas.reduce((s, c) => s + (Number(gc.gradeRevenda[ordem]?.[c.chave]) || 0), 0);
   const somaReal = (ordem: number) => colunas.reduce((s, c) => s + (Number(real[ordem]?.[c.chave]) || 0), 0);

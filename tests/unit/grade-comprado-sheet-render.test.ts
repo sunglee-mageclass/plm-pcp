@@ -17,7 +17,7 @@ import { aguardar, digitar, clicar, botaoPorTexto } from "./_fix_hidratacao/dom-
 import { useGradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
 import { GradeRevendaSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import {
-  conferirProporcaoParaSalvar, coresMudadas, donoEfetivo, gradeRealDoOc, ocDifereDoCard, TEXTO_NAO_CARREGOU_GRADE, TEXTO_ORIGEM_COM_OC,
+  conferirProporcaoParaSalvar, coresMudadas, donoEfetivo, ocDifereDoCard, TEXTO_NAO_CARREGOU_GRADE, TEXTO_ORIGEM_COM_OC,
 } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import {
   TEXTO_GRADE_REAL_EXISTE, TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_SEM_PROPORCAO, TEXTO_VERIFIQUE_PROPORCAO, textoAvisoGradePelaOc,
@@ -88,10 +88,6 @@ describe("regras puras da tela", () => {
     expect(ocDifereDoCard(o, { 0: { [P]: 2, [M]: 4 } })).toBe(false);
     expect(ocDifereDoCard(o, { 0: { [P]: 1, [M]: 2 } })).toBe(true);
     expect(ocDifereDoCard(null, { 0: { [P]: 1 } })).toBe(false);
-  });
-  it("gradeRealDoOc: recebida − defeito, nunca negativa", () => {
-    const o = oc({ status: "recebido", grade_detalhe: { "0": { [P]: { pedida: 2, recebida: 2, defeito: 1 }, [M]: { pedida: 4, recebida: 1, defeito: 3 } } } });
-    expect(gradeRealDoOc(o)).toEqual({ 0: { [P]: 1, [M]: 0 } });
   });
   it("textos: nada de jargão", () => {
     expect(TEXTO_NAO_CARREGOU_GRADE).toContain("Não foi possível carregar");
