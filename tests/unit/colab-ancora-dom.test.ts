@@ -669,6 +669,19 @@ describe("pontoDaAncora: contêiner sobre barra sticky/fixed ou área com rolage
     expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
   });
 
+  it("o mesmo na vertical: conteúdo mais alto que a caixa com overflow-y visible/hidden e sem rolagem → desenha (só auto/scroll conta)", () => {
+    const scope = criarScope();
+    const alta: Medidas = { ...AREA_CABE, scrollHeight: 300 };
+    for (const overflowY of ["visible", "hidden", "clip"]) {
+      const { celula } = criarArea(scope, alta, { overflowY });
+      porTopo(celula);
+      expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+    }
+    const { celula: c2 } = criarArea(scope, alta, { overflowY: "auto" });   // controle: o mesmo conteúdo com auto não desenha
+    porTopo(c2);
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+  });
+
   it("a área com rolagem pode ser um avô do que está por cima", () => {
     const scope = criarScope();
     const { celula } = criarArea(scope, AREA_ESTOURA);
