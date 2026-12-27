@@ -18,6 +18,11 @@ export type ResultadoLinha = {
    * então o alerta vermelho da linha já não existe: o resumo conta o que houve em vez de mandar olhar a linha.
    */
   lacrado?: boolean;
+  /**
+   * `erro` que o banco recusou porque a grade passou a ter DONO (OC encomendada ou já recebido; `grade_pela_oc` / `grade_real_existe`). Igual ao lacre: a lista relê o dono, o rascunho da grade sai sozinho
+   * com o aviso (toast) "… A grade que você digitou voltou ao valor salvo." e o alerta vermelho da linha também some — o resumo conta o que houve em vez de mandar olhar a linha.
+   */
+  donoGrade?: boolean;
 };
 
 export type ResumoSalvar = { tom: "sucesso" | "aviso" | "erro"; texto: string; detalhe?: string };
@@ -40,10 +45,11 @@ export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
   const salvos = rs.filter((r) => r.tipo === "ok" && r.enviou !== false).length;
   const conflitos = rs.filter((r) => r.tipo === "conflito").length;
   const recusadosPeloLacre = rs.filter((r) => r.tipo === "erro" && r.lacrado === true);
+  const recusadosPeloDono = rs.filter((r) => r.tipo === "erro" && r.lacrado !== true && r.donoGrade === true);
   // Uma linha (produto) conta 1 vez, mesmo que 2 rascunhos dela (cabeçalho e grade) tenham falhado.
-  const comErro = [...new Map(rs.filter((r) => r.tipo === "erro" && r.lacrado !== true).map((r) => [r.id, r])).values()];
+  const comErro = [...new Map(rs.filter((r) => r.tipo === "erro" && r.lacrado !== true && r.donoGrade !== true).map((r) => [r.id, r])).values()];
   const erros = comErro.length;
-  const falhas = conflitos + erros + recusadosPeloLacre.length;
+  const falhas = conflitos + erros + recusadosPeloLacre.length + recusadosPeloDono.length;
   const travadas = rs.flatMap((r) =>
     (r.omitidas ?? []).filter((o) => o.motivo === "travada").map((o) => `${r.nome} (${o.rotulo})`),
   );
@@ -58,6 +64,12 @@ export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
     const n = recusadosPeloLacre.length;
     partes.push(
       `${plural(n, "produto foi fechado (lacrado)", "produtos foram fechados (lacrados)")} antes do Salvar e a grade ${n === 1 ? "voltou" : "de cada um voltou"} ao valor salvo: ${listar(recusadosPeloLacre.map((r) => r.nome))}.`,
+    );
+  }
+  if (recusadosPeloDono.length > 0) {
+    const n = recusadosPeloDono.length;
+    partes.push(
+      `${plural(n, "produto passou a ter a grade travada pela OC ou pelo recebimento", "produtos passaram a ter a grade travada pela OC ou pelo recebimento")} antes do Salvar e a grade ${n === 1 ? "voltou" : "de cada um voltou"} ao valor salvo: ${listar(recusadosPeloDono.map((r) => r.nome))}.`,
     );
   }
   if (erros > 0)

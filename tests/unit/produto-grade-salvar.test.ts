@@ -547,6 +547,21 @@ describe("resumoSalvar — resultado PARCIAL", () => {
     expect(r.detalhe).toMatch(/Travado pela Integração/);
     expect(r.detalhe).not.toMatch(/aviso vermelho/);
   });
+  it("M2: recusa por DONO da grade (OC/recebido) não manda olhar o aviso vermelho (a linha já não o tem): conta que a grade voltou ao valor salvo", () => {
+    const r = resumoSalvar([{ id: "A", nome: "Vestido Lia", tipo: "erro", donoGrade: true }]);
+    expect(r.tom).toBe("erro");
+    expect(r.texto).toBe("O produto não foi salvo.");
+    expect(r.detalhe).toBe("1 produto passou a ter a grade travada pela OC ou pelo recebimento antes do Salvar e a grade voltou ao valor salvo: Vestido Lia.");
+    expect(r.detalhe).not.toContain("aviso vermelho");
+    const dois = resumoSalvar([
+      { id: "A", nome: "Vestido", tipo: "erro", donoGrade: true },
+      { id: "B", nome: "Saia", tipo: "erro", donoGrade: true },
+      { id: "C", nome: "Blusa", tipo: "erro" },
+    ]);
+    expect(dois.detalhe).toContain("2 produtos passaram a ter a grade travada pela OC ou pelo recebimento antes do Salvar e a grade de cada um voltou ao valor salvo: Vestido; Saia.");
+    expect(dois.detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha: Blusa.");   // o erro comum segue como antes
+    expect(resumoSalvar([{ id: "A", nome: "A", tipo: "erro", donoGrade: false }]).detalhe).toContain("veja o aviso vermelho");
+  });
   it("`lacrado: false` (ou ausente) num erro continua como antes", () => {
     const r = resumoSalvar([{ id: "A", nome: "A", tipo: "erro", lacrado: false }]);
     expect(r.detalhe).toMatch(/aviso vermelho na própria linha/);

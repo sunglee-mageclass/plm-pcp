@@ -226,7 +226,7 @@ export function useRascunhoGradeRevenda({
           }
           setErro(textoProporcao ?? textoErroSalvar(e));
           // Recusa por LACRE: o rascunho desta grade sai sozinho quando a lista relê o lacre — o resumo do Salvar conta isso em vez de mandar olhar o alerta da linha.
-          sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "erro", lacrado: mensagemLacrado(e) != null });
+          sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "erro", lacrado: mensagemLacrado(e) != null, donoGrade: ehRecusaGradePeloDono(e) });
         }
         throw e;
       }
