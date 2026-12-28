@@ -485,3 +485,84 @@ GRAVADO em <bkp>/site-no-ar-conferido.txt. Site novo no ar. Agora: conferências
 Marcador gravado (data, versao_no_ar, versao_69, pins_txt_sha256, assets_conferidos 3, head b777b501, modo ensaio, alvo) e depois APAGADO; cópia de build removida (git worktree remove --force).
 
 Estado final do banco ensaiodeploye: POS-IDA (posição 32; 999800 DEPOIS), catálogo idêntico ao da 1ª ida; nenhuma sessão aberta nele. O banco postgres (prévia 5190) só teve pg_dump.
+
+(As seções 15–16 rodaram com <scratch>/f.sh — script de ensaio fora do kit; a linha 'volta-em-andamento.txt' saiu cortada em 200 caracteres: a linha 'desfazer_acerto 1' está lá, e é ela que faz a retomada SEM a opção PARAR.)
+
+════════ 15. Correções da revisão Opus (HEAD 96895c70, 2026-12-28 12:21) ════════
+15.1 Volta --desfazer-acerto a partir do POS-IDA, parada por 55P03 no 999755_down (2ª sessão com SHARE em produtos_acabados/importados, 25 s):
+     a opção fica gravada; retomar SEM a opção tem de PARAR; com a opção, termina em VOLTOU.
+   Início: VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audi
+   1ª volta: código 1 (esperado ≠ 0)
+<<< 20261231999803_seg_b_card_com_oc_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231999802_seg_b_loja_leituras_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231999801_seg_b_loja_fk_down OK (levou 0.04 s; tentativa 1)
+(desfazer do acerto: o backup do acerto está vazio — nada a desfazer)
+<<< 20261231999760_e2_grade_acerto_down OK (levou 0.04 s; tentativa 1)
+PARE: 55P03/40P01 nas 3 tentativas em 20261231999755_e2_grade_vinculo_oc_down = NADA mudou. Tente em horário mais calmo. Log: <bkp>/volta-20261228-122134.log
+   volta-em-andamento.txt: plano 999808 999807 999805 999804 999803 999802 999801 999760 999755 999750 999740 999730 999720 999710 999700 999600 999500 999000 998900 998800 998700 998600 998500 998000 997500 997000 996000 99570
+
+   Passo 0 (volta): VEREDITO ok (modo volta). situacao=VOLTANDO posicao=42 | 999800=DEPOIS
+PARE: esta volta começou COM --desfazer-acerto (<bkp>/volta-em-andamento.txt): rode ./volta.sh --desfazer-acerto de novo, com a MESMA opção. Nada foi feito.
+   retomada SEM a opção: código 1 (esperado ≠ 0); _down rodados nela: 0 (esperado 0)
+   CONFERE: a retomada com a opção trocada PAROU sem fazer nada
+Estado atual: situacao=VOLTANDO posicao=42 | alvo=127.0.0.1:54422/ensaiodeploye
+=== VOLTA DO DEPLOY E CONCLUÍDA (situação VOLTOU) === log: <bkp>/volta-20261228-122202.log
+   retomada COM a opção: código 0; _down: 24 | Passo 0: VEREDITO ok (modo volta). situacao=VOLTOU posicao=66 | 999800=DEPOIS
+   OK: _down_drop em LIFO sem recusa.
+   OK: furo das 5 _bkp_ recriado (só ensaio: a 999800 da próxima ida tem o que fazer).
+   Passo 0: VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_
+
+15.2 IMPORTANTE 1 no Passo 0: _imp_custo_landed com texto diferente da cópia (ALTER FUNCTION … COST 101; só ensaio) → PARE antes de gravar
+   md5 antes 47744a97ff682fd3d0fc7faa640786e9 → agora 654aed48a11c22e335e4b09923e69cd2
+VEREDITO e2: OK so ANTES das partes (a) e (c) do Deploy E: 11 funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710
+VEREDITO PARE e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local (n_igual=3 nota=PARE: a conta da parte 5 foi escrita sobre o 
+PARE: e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local (n_igual=3 nota=PARE: a conta da parte 5 foi escrita sobre o texto da
+   CONFERE: Passo 0 PAROU (código 1)
+   desfeito: md5 de volta a 47744a97ff682fd3d0fc7faa640786e9
+OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale).
+   Passo 0: VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_
+
+15.3 IMPORTANTE 1 no acerto: a divergência aparece DURANTE a ida (depois do Passo 0, quando a 999700 entra) → o acerto PARA sem perguntar nada
+<<< 20261231999760_e2_grade_acerto OK (levou 0.06 s; tentativa 1)
+== ACERTO ÚNICO DA E2 (grades PA/PI ↔ card; depois da 999760, antes da (b) e do site) ==
+PARE: parte 5a linha 1 do e2_grade_passo0: as 4 funções da conta de preço NÃO têm o texto da cópia local (n_igual=3 nota=PARE: a conta da parte 5 foi escrita sobre o texto da copia local; releia _pa_/_imp_recomputar_precos_modelo_
+Estado relido: situacao=MEIO-IDA posicao=25 (de 32) | 999800=ANTES.
+   CONFERE: ida PAROU no acerto (código 1), nada perguntado, posição posicao=25
+   desfeito: md5 de volta a 47744a97ff682fd3d0fc7faa640786e9
+Retomada (posição 25 de 32): conferindo o backup registrado na 1ª parte da ida.
+Linha 1 da 5a: as 4 funções da conta de preço = texto da cópia local (ok).
+Linha 22 (canal com preço FECHADO que o recálculo reescreveria): 0
+Nada a acertar (0 linhas 'acerta'): o rodar não é chamado.
+- | VEREDITO | OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=0 para levar ao dono, avisos=0) | OK
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+   retomada da ida: código 0; 8 migrations; 20.7 s | Passo 0: VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audi
+   CONFERE: POS-IDA depois das correções = POS-IDA do 3º ensaio (6166 objetos do catálogo idênticos).
+
+════════ 16. Portão do site em MODO ENSAIO no HEAD final 96895c70 (.env FALSO, sem wrangler) + --no-ar simulado (3 assets) + chave com o marcador → volta ════════
+   portão: código 0
+OK git/banco: SITE_REF=548c8557 | situação POS-IDA (posição 32; a chave 999890 vem DEPOIS do site, ./chave.sh).
+.env conferido: VITE_SUPABASE_URL = produção.
+dist/ limpo: sem .dev.vars e sem vazamento das 0 variável(is) secreta(s) (0 variantes testadas).
+fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+Worker (gzip estimado): 2759 KiB [limite 2950 / 3072]
+== 6/7 wrangler deploy --dry-run: PULADO (KIT_ENSAIO_PULA_DRYRUN) ==
+PORTÃO OK! Versão ativa = 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75). Cópia pronta em: <build>
+   tempo: (não medido nesta rodada; 1:15 na seção 9)
+   --no-ar: código 0
+Versão ATIVA (100%): 11111111-2222-3333-4444-555555555555 (69º era 45dc2f7e-e9e5-4389-90b2-ed871399cf75).
+OK: todos os 3 arquivo(s) /assets/ servidos existem em <build>/dist/client/assets.
+   chave: código 0
+OK: site novo no ar = 11111111-2222-3333-4444-555555555555 (conferido pelo portão).
+<<< 20261231999890_seg_b_vinculo_so_rpc OK (levou 0.04 s; tentativa 1)
+=== OK: CHAVE APLICADA (POS-CHAVE). DEPLOY E COMPLETO NO BANCO. === (levou 0.04 s; log <bkp>/chave-20261228-122428.log)
+   Passo 0: VEREDITO ok. situacao=POS-CHAVE posicao=33 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 au
+   volta sem desfazer: código 0; 33 _down; === VOLTA DO DEPLOY E CONCLUÍDA (situação VOLTOU) === log: / | VEREDITO ok (modo volta). situacao=VOLTOU posicao=66 | 999800=DEPOIS
+   cópia de build removida
+   OK: _down_drop em LIFO sem recusa.
+   OK: furo das 5 _bkp_ recriado (só ensaio: a 999800 da próxima ida tem o que faze
+   ida final: código 0; === OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 9998
+   Passo 0: VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audi
+   CONFERE: estado final = POS-IDA do 3º ensaio (6166 objetos do catálogo idênticos).
+   sessões abertas em ensaiodeploye: 0
+
+Estado final do banco ensaiodeploye: POS-IDA (posição 32; 999800 DEPOIS). _imp_custo_landed com o md5 original. O banco postgres (prévia 5190) só teve pg_dump.
