@@ -66,4 +66,6 @@ DEPOIS: `lacrado-pedido` 32/32, `lacrado-excluir-comprado` 19/19, `seg-s1` 0/14,
 | `d090fb2e` | `aplicaLacrado` não reaplica a 500000 com o Deploy C/D por cima |
 | `bb768b04` | `lacrado-pedido` (casos 2 e 20) e `lacrado-excluir-comprado` (caso 13) seguem as regras novas |
 | `eda4641e` | relatório e lista de vermelhos conhecidos (`git add -f`) |
-| (commit seguinte) | título e comentário do caso 20 citam a regra de `lacrado.md`; relatório e lista corrigidos (`git add -f`) |
+| `b8421b6a` | título e comentário do caso 20 do `lacrado-pedido` citam a regra de `lacrado.md` |
+| `3aae8463` | relatório e lista corrigidos (produção não conferida, ACL sem origem, FREIO da 510000 sozinho, caso 16 do `lacrado-rpcs`) |
+| (este) | tabela de commits |
