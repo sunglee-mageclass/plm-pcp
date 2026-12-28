@@ -191,15 +191,15 @@ Conferido e NÃO afeta: o `20261231450000_explosao_semente_vazia_liga_down` guar
 
 ### Roteiro da prévia (2 navegadores, 2 pessoas da MESMA loja DESCARTÁVEL da cópia local; NUNCA na loja Ave Rara nem em produção)
 
-Cobertura: (a) e (b) nas 6 telas (card, Plan. Tecido, Explosão, OC Tecido, OC Acabado, OC Importado); os demais itens, no mínimo no card, no Plan. Tecido e em uma OC. Anote o que viu em cada item, inclusive o que deu certo.
+Cobertura: (a) e (b) nas 6 telas (card, Plan. Tecido, Explosão, OC Tecido, OC Acabado, OC Importado); (k) nas 3 OCs; (m) no card; (n) no Plan. Tecido e na Explosão; os demais itens ((a2), (a3), (c), (d), (e), (f), (g), (h), (i), (j), (l)), no mínimo no card, no Plan. Tecido e em uma OC. Anote o que viu em cada item, inclusive o que deu certo.
 
-- **(a)** a MESMA OC aberta nos dois, com janelas de tamanhos DIFERENTES: a seta cai no mesmo campo nos dois lados.
-- **(a2)** com o mouse FORA de campo: janelas e seções iguais, a seta aparece no mesmo lugar; com a janela de outro tamanho, ou uma seção aberta só de um lado, a seta SOME e volta quando a pessoa entra num campo.
+- **(a)** a MESMA OC aberta nos dois, com janelas de tamanhos DIFERENTES: a seta cai no mesmo campo nos dois lados. Use um campo MARCADO (o que leva `data-colab-path`, o mesmo do anel de presença); só nele a regra de campo vale. Na **Explosão** só 3 campos são marcados (a 4ª linha de `data-colab-path` do fonte é um comentário): a coluna "A separar/enviar" das seções Aviamentos e Insumos e a coluna "Metr. a Separar/Enviar" da Metragem (`Explosao*Section.tsx`). No **Plan. Tecido** os marcados são: o consumo (m/pç), o % Loss e a grade de cores de um material (`MaterialBlock.tsx`), a proporção por tamanho do card (`GradeSection.tsx`), o seletor "Tamanho em" do card (`ModelCard.tsx`), o botão "Atende a" (`AtendeAPopover.tsx`) e as tabelas do "Distribuir por loja" (`DistribuicaoTabelas.tsx`). Em qualquer outro campo a seta depende de as telas estarem iguais (item (a2)), e a falha seria falsa.
+- **(a2)** com o mouse FORA de campo marcado (espaço entre seções, título, linha de tabela ou campo sem marcação): janelas e seções iguais, a seta aparece no mesmo lugar; com a LARGURA da janela diferente (a assinatura da tela é a largura da janela × a altura do conteúdo), ou uma seção aberta só de um lado, a seta SOME e volta quando a pessoa entra num campo que também aparece na tela de quem vê. Se ela entrar num campo de uma seção que só ela abriu, a seta continua sumida.
 - **(a3)** a outra pessoa PARADA num campo e eu abro uma seção acima sem rolar: a seta acompanha o campo em menos de 1 s.
 - **(b)** registros DIFERENTES da mesma tela (outra OC, outro card, outra coleção): nenhuma seta.
 - **(c)** parar o mouse por 5 s: a seta some nos outros.
 - **(d)** fechar o acordeão de um lado: a seta some, não pula de campo.
-- **(e)** quem só lê, com o mouse sobre campo desabilitado, em Chrome E em Firefox (o leitor de `fieldset` desabilitado): pela regra, quem só lê vê as setas e a dele aparece para o outro; anotar o que cada navegador fez de verdade.
+- **(e)** quem só lê (a tela dele é um `fieldset` desabilitado), com o mouse sobre campo desabilitado, em Chrome E em Firefox: pela regra, quem só lê vê as setas e a dele aparece para o outro; anotar o que cada navegador fez de verdade.
 - **(f)** abrir "Descartar alterações?" por cima: a seta não fica sobre o aviso.
 - **(g)** no celular: nenhuma seta, de nenhum lado (nem a minha vai para os outros).
 - **(h)** outra loja no mesmo endereço, na mesma tela e no mesmo registro: nada aparece.
@@ -208,7 +208,7 @@ Cobertura: (a) e (b) nas 6 telas (card, Plan. Tecido, Explosão, OC Tecido, OC A
 - **(k)** OC Tecido, OC Acabado e OC Importado: a seta fica visível POR CIMA do Sheet da OC e não bloqueia clique; OC nova (ainda não salva): sem seta.
 - **(l)** 2 abas da MESMA pessoa no mesmo card: dizer o que aparece (a pessoa vê a própria seta da outra aba ou não) e anotar; não é defeito se for coerente.
 - **(m)** linha de custo: com o mouse sobre a descrição ou o valor de uma linha de custo, a seta NÃO cai no campo (só aparece se as telas forem iguais).
-- **(n)** barra de filtros fixa do Plan. Tecido e tabelas que rolam de lado na Explosão: a seta some, nunca cai no card ou na linha errada.
+- **(n)** barra de filtros fixa do Plan. Tecido: a seta some, nunca cai no card errado. Tabelas que rolam de lado na Explosão: FORA de campo marcado a seta some; sobre um campo marcado (a coluna "A separar/enviar", por exemplo) ela APARECE, pela regra de campo. Nunca cai na linha errada.
 
 ### Ficha da medida (STATUS: PENDENTE com o coordenador; nenhum número foi medido ainda)
 

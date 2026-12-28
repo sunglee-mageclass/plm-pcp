@@ -31,7 +31,7 @@ describe("Manual: seção de colaboração em tempo real", () => {
   it("as setas: onde aparecem, o que mostram e o que não fazem", () => {
     const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
     // as 6 telas, pelo nome que quem usa conhece
-    for (const tela of [/Planejamento/, /Desenvolvimento/, /Plan\. Tecido/, /Explosão/, /Tecido/, /Produto Acabado/, /Produto Importado/]) expect(t).toMatch(tela);
+    for (const tela of [/Planejamento/, /Desenvolvimento/, /Plan\. Tecido/, /Explosão/, /de Tecido/, /Produto Acabado/, /Produto Importado/]) expect(t).toMatch(tela);
     expect(t).toMatch(/onde está o mouse/);
     expect(t).toMatch(/não o que ela digita|não mostra o que ela digita/);
     expect(t).toMatch(/5 segundos/);
@@ -45,6 +45,17 @@ describe("Manual: seção de colaboração em tempo real", () => {
     expect(t).toMatch(/linhas de custo/);
     // sem termo de programação nem número de milissegundo (mesma lista dos outros testes do Manual)
     expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|payload|query|\bAPI\b|rollback|\bmd5\b|\bms\b|milissegundo|realtime|canal|\.tsx?\b/i);
+  });
+  it("seção aberta só de um lado: a seta volta quando a pessoa entra num campo que também aparece na tela de quem vê (não em qualquer campo)", () => {
+    const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
+    expect(t).toMatch(/campo que também aparece na sua tela/);
+    expect(t).not.toMatch(/entrar num campo de novo/);
+  });
+  it("partes da tela em que a seta só aparece com as telas iguais, e card ou OC nova sem seta", () => {
+    const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
+    expect(t).toMatch(/Em algumas partes da tela/);
+    expect(t).toMatch(/linhas de uma tabela/);
+    expect(t).toMatch(/card ou numa OC nova, que ainda não foi salva, não aparece seta/);
   });
   it("explica a atualização automática (sem recarregar / F5)", () => {
     expect(texto).toMatch(/sozinha/);
