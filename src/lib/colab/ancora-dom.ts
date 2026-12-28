@@ -23,6 +23,8 @@
 //     RECEBIMENTO: o mesmo, a partir do elemento que está por cima do ponto, e também `null` se algum desses ancestrais tem rolagem própria (`overflow` auto/scroll com conteúdo maior que a caixa).
 //  8. Âncora de CAMPO dentro de área que recorta: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral que RECORTA (`overflow-x`/`overflow-y` diferente de `visible`, com ou sem rolagem agora) entre o campo e o `scope`; fora de alguma = `null`.
 //  9. Quem ENVIA: fração fora de 0 a 1 (filho que vaza da caixa do campo), `path` com caractere de controle e `path` de `PREFIXOS_PATH_SEM_ANCORA` caem no contêiner (com as regras do item 7).
+// 10. CACHE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO (`campoDoPath`, a varredura do `scope` inteiro) é guardada, por (scope, elemento, path) e por `RECHECA_UNICO_MS`.
+//     Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7) roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo); "não único" nunca é guardado como único.
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
@@ -42,6 +44,29 @@ const RE_TELA = /^tela:(\d{1,5}):(\d{1,7})$/;
 const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
+/**
+ * Por quanto tempo (ms) quem ENVIA confia na última conferência de "campo ÚNICO" (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regra 6, `pontoDaAncora`), então um duplicado que aparece
+ * dentro desta janela só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
+ */
+export const RECHECA_UNICO_MS = 250;
+
+/**
+ * A última conferência de unicidade de quem ENVIA: `el` é o ÚNICO elemento do `scope` com o valor `path`, conferido em `ate - RECHECA_UNICO_MS` (relógio: `performance.now()`). Vazio = `el` e `path` nulos.
+ * É um objeto de quem chama (um por efeito do ponteiro): nunca fica em estado de módulo.
+ */
+export type CacheEnvio = { scope: Element | null; el: Element | null; path: string | null; ate: number };
+
+export function criarCacheEnvio(): CacheEnvio {
+  return { scope: null, el: null, path: null, ate: 0 };
+}
+
+/** Esvazia o cache NO PRÓPRIO objeto (quem chama segura a referência). */
+export function zerarCacheEnvio(cache: CacheEnvio): void {
+  cache.scope = null;
+  cache.el = null;
+  cache.path = null;
+  cache.ate = 0;
+}
 
 /**
  * Paths de TEXTO LIVRE do custo (`custo-descricao:<descrição da linha>` e `custo-valor:<descrição da linha>`: `PrecoTabela.tsx`, `ModeloCustosSection.tsx`): a chave `c:<path>` carregaria a descrição digitada
@@ -69,6 +94,27 @@ function campoDoPath(scope: HTMLElement, path: string): HTMLElement | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * O `candidato` (que já está dentro do `scope` e tem o valor `path`) é o ÚNICO campo com esse valor? Sem `cache`: confere sempre (`campoDoPath`). Com `cache`: se o mesmo (scope, elemento, path) foi conferido como único
+ * há menos de `RECHECA_UNICO_MS`, vale a conferência de antes; senão confere de novo e, se for único, guarda; se NÃO for, esvazia o cache (nunca guarda "não único" como único). O `path` aqui acabou de ser lido do
+ * próprio candidato: se o atributo mudou, o cache não casa e a conferência é refeita.
+ */
+function ehCampoUnico(scope: HTMLElement, candidato: HTMLElement, path: string, cache: CacheEnvio | undefined): boolean {
+  if (!cache) return campoDoPath(scope, path) === candidato;
+  const agora = performance.now();
+  if (finito(agora) && cache.scope === scope && cache.el === candidato && cache.path === path && agora < cache.ate) return true;
+  const unico = campoDoPath(scope, path) === candidato;
+  if (unico && finito(agora)) {
+    cache.scope = scope;
+    cache.el = candidato;
+    cache.path = path;
+    cache.ate = agora + RECHECA_UNICO_MS;
+  } else {
+    zerarCacheEnvio(cache);
+  }
+  return unico;
 }
 
 const finito = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -124,8 +170,11 @@ function cortadoPorAreaComRolagem(scope: HTMLElement, campo: Element, p: Ponto):
   return false;
 }
 
-/** O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). */
-export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number): Ancora | null {
+/**
+ * O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). O 5º argumento é o cache de quem ENVIA (regra 10): sem ele, nada muda; com ele,
+ * só a conferência de campo único é guardada por `RECHECA_UNICO_MS`.
+ */
+export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number, cache?: CacheEnvio): Ancora | null {
   try {
     if (!finito(x) || !finito(y)) return null;
     const caixa = scope.getBoundingClientRect();
@@ -140,7 +189,7 @@ export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: nu
       if (
         path !== null && PREFIXO_CAMPO.length + path.length <= MAX_CHAVE && !RE_CONTROLE.test(path)
         && !PREFIXOS_PATH_SEM_ANCORA.some((prefixo) => path.startsWith(prefixo))
-        && campoDoPath(scope, path) === candidato
+        && ehCampoUnico(scope, candidato, path, cache)
       ) {
         const r = candidato.getBoundingClientRect();
         if (comArea(r)) {

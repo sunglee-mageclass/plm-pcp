@@ -7,6 +7,8 @@
 //    Rolar SEM mexer o mouse (roda do mouse; Firefox/Safari não mandam `pointermove`): `scroll` em captura no scope; com o ponteiro dentro e uma âncora já enviada, avisa `mover(null)` UMA vez ("na dúvida, não desenhar").
 //    Mexer o mouse E rolar ao mesmo tempo: toda rolagem com o ponteiro dentro abre uma PAUSA de 125 ms (`PAUSA_APOS_ROLAR_MS`); nela a conta do quadro é descartada (nada enviado, `enviouAncora` não rearma). A seta NÃO volta sozinha: volta no próximo movimento do mouse depois da pausa (um movimento dentro da pausa é descartado).
 //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
+//    CACHE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms só a conferência de "campo único" (a varredura do scope). Ele é zerado no
+//    `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica em estado de módulo. Quem recebe não usa cache.
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
 //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
@@ -19,7 +21,7 @@ import { useCallback, useEffect, useState, type ReactElement, type RefObject } f
 import { CursoresAoVivo } from "@/components/shared/CursoresAoVivo";
 import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
 import { useEhCelular } from "@/hooks/useEhCelular";
-import { ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, type TelaCursor } from "@/lib/colab/ancora-dom";
+import { ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, pontoDaAncora, zerarCacheEnvio, type TelaCursor } from "@/lib/colab/ancora-dom";
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 export type CursoresDoRegistroProps = {
@@ -60,6 +62,8 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
     let enviouAncora = false;
     // `pausaAte`: até esse `performance.now()` o ponteiro não envia (acabou de rolar com o ponteiro dentro)
     let pausaAte = 0;
+    // a conferência de "campo único" de quem envia (guardada por 250 ms em `ancoraDoPonteiro`); é deste efeito e some com ele
+    const cache = criarCacheEnvio();
     const calcular = () => {
       quadro = null;
       const e = ultimo;
@@ -69,7 +73,7 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
       const scope = scopeRef.current;
       const alvo = e.alvo instanceof Element ? e.alvo : null;
       // alvo de fora do scope de agora (o scope trocou entre o evento e o quadro) não vale: a seta some (mover(null))
-      const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y) : null;
+      const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y, cache) : null;
       enviouAncora = ancora !== null;
       mover(ancora);
     };
@@ -80,6 +84,7 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
       if (quadro === null) quadro = requestAnimationFrame(calcular);
     };
     const aoSair = () => {
+      zerarCacheEnvio(cache);
       dentro = false;
       enviouAncora = false;
       ultimo = null;
@@ -89,6 +94,7 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
     // Rolar com a roda SEM mexer o mouse: Firefox e Safari não mandam `pointermove`, e os outros veriam a seta no campo antigo por até 5 s. Na dúvida, não desenhar: se o ponteiro está dentro e a última coisa
     // enviada foi uma âncora, avisa "saí" UMA vez (o próximo `pointermove` volta a ancorar). `capture` pega a rolagem do próprio scope e a de áreas internas (o `scroll` não borbulha). Não mexe na reposição de quem RECEBE.
     const aoRolar = () => {
+      zerarCacheEnvio(cache);   // rolar pode abrir ou fechar campos: a conferência de antes não vale, esteja o ponteiro dentro ou fora
       if (!dentro) return;   // ponteiro fora do scope: rolar não cria pausa
       pausaAte = performance.now() + PAUSA_APOS_ROLAR_MS;   // TODA rolagem com o ponteiro dentro estende a pausa; o "saí" abaixo sai só 1 vez
       if (!enviouAncora) return;
@@ -105,6 +111,7 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
       scopeEl.removeEventListener("pointerleave", aoSair);
       scopeEl.removeEventListener("scroll", aoRolar, { capture: true });
       if (quadro !== null) cancelAnimationFrame(quadro);
+      zerarCacheEnvio(cache);
       // a companhia foi a 0, o scope trocou de elemento ou a tela fechou: a seta velha não fica até expirar (5 s). `mover(null)` é seguro depois da limpeza do hook (sem canal ou fora da presença não envia nada)
       if (enviouAncora) mover(null);
     };

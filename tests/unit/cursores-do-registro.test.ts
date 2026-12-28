@@ -38,6 +38,13 @@ vi.mock("@/hooks/useCursoresAoVivo", async () => {
   };
 });
 
+// Tentativa 1 do peso das setas: um espião que só ANOTA os argumentos de `ancoraDoPonteiro` e chama o de verdade (nada muda para os outros casos do arquivo): serve para ver o 5º argumento (o cache de quem envia).
+const ancoraEspiada = vi.hoisted(() => ({ chamadas: [] as unknown[][] }));
+vi.mock("@/lib/colab/ancora-dom", async (importarOriginal) => {
+  const real = await importarOriginal<typeof import("@/lib/colab/ancora-dom")>();
+  return { ...real, ancoraDoPonteiro: (...args: Parameters<typeof real.ancoraDoPonteiro>) => { ancoraEspiada.chamadas.push(args); return real.ancoraDoPonteiro(...args); } };
+});
+
 const { CursoresDoRegistro } = await import("@/components/shared/CursoresDoRegistro");
 
 // ── layout falso ──
@@ -781,5 +788,99 @@ describe("CursoresDoRegistro: o que fica ligado", () => {
     act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse" })); });
     expect(pedirQuadro).not.toHaveBeenCalled();
     expect(m.mover).not.toHaveBeenCalled();
+  });
+});
+
+describe("CursoresDoRegistro: o cache de quem ENVIA (tentativa 1 do peso das setas)", () => {
+  type CacheVisto = { el: Element | null; path: string | null; ate: number };
+  const chamadas = ancoraEspiada.chamadas;
+  const cacheDaChamada = (i: number) => chamadas[i]?.[4] as CacheVisto | undefined;
+  const rolar = (alvo: EventTarget) => { act(() => { alvo.dispatchEvent(new Event("scroll")); }); };
+  beforeEach(() => { chamadas.length = 0; });
+
+  it("quadros seguidos passam o MESMO objeto de cache a `ancoraDoPonteiro` (5º argumento)", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    for (const x of [150, 160, 170]) { mexer(campo, x, 210); rodarQuadro(); }
+    expect(chamadas).toHaveLength(3);
+    const primeiro = cacheDaChamada(0);
+    expect(primeiro).toBeTruthy();
+    expect(cacheDaChamada(1)).toBe(primeiro);
+    expect(cacheDaChamada(2)).toBe(primeiro);
+    expect(primeiro?.el).toBe(campo);   // a conferência do campo ficou guardada
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.35, dy: 0.25 });   // e a fração do último ponto é a de agora
+  });
+
+  it("de ponta a ponta: o 2º quadro dentro dos 250 ms NÃO varre o scope; depois dos 250 ms varre de novo", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    mexer(campo, 150, 210); rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(100);
+    mexer(campo, 160, 210); rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.3, dy: 0.25 });
+    vi.advanceTimersByTime(150);   // 250 ms desde a conferência
+    mexer(campo, 170, 210); rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(2);
+  });
+
+  it("`pointerleave` ZERA o cache (no próprio objeto) e o 1º quadro depois dele confere o campo de novo", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    mexer(campo, 150, 210); rodarQuadro();
+    const cache = cacheDaChamada(0) as CacheVisto;
+    expect(cache.el).toBe(campo);
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
+    expect(cache.el).toBeNull();
+    expect(cache.path).toBeNull();
+    mexer(campo, 160, 210); rodarQuadro();   // ainda dentro dos 250 ms: sem o zero, o cache valeria
+    expect(varredura).toHaveBeenCalledTimes(2);
+    expect(cacheDaChamada(1)).toBe(cache);   // o mesmo objeto, preenchido de novo
+    expect(cache.el).toBe(campo);
+  });
+
+  it("rolar ZERA o cache, mesmo com o ponteiro fora, e o 1º quadro depois da pausa confere o campo de novo", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    mexer(campo, 150, 210); rodarQuadro();
+    const cache = cacheDaChamada(0) as CacheVisto;
+    expect(cache.el).toBe(campo);
+    rolar(scope);
+    expect(cache.el).toBeNull();
+    vi.advanceTimersByTime(125);   // acabou a pausa de 125 ms (e ainda são só 125 ms desde a conferência)
+    mexer(campo, 160, 210); rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(2);
+    expect(cache.el).toBe(campo);
+    // ponteiro FORA do scope (depois do `pointerleave`): rolar também zera
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse" })); });
+    cache.el = campo; cache.path = "grade:P";   // simula um cache que sobrou (por exemplo, de uma conta que já estava a caminho)
+    rolar(scope);
+    expect(cache.el).toBeNull();
+  });
+
+  it("a companhia ir a 0 (limpeza do efeito) zera o cache; a companhia que volta usa um cache NOVO", () => {
+    relogioFalso();
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210); rodarQuadro();
+    const velho = cacheDaChamada(0) as CacheVisto;
+    expect(velho.el).toBe(campo);
+    definirEstado({ outros: 0 });
+    expect(velho.el).toBeNull();
+    definirEstado({ outros: 1 });
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    mexer(campo, 160, 210); rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(1);   // cache novo: confere
+    const novo = cacheDaChamada(1) as CacheVisto;
+    expect(novo).toBeTruthy();
+    expect(novo).not.toBe(velho);
   });
 });
