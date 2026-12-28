@@ -1,7 +1,7 @@
 # Relatório: ficha da medida + acertos de texto (setas ao vivo, Deploy E parte e)
 
 Data: 28/dez/2026. Quem fez: executor Sonnet 5.5 (sem subagentes). Worktree `deploy-e`, branch `deploy-e/integra`.
-**Hash do commit:** `49735cf2` (`docs(setas-e): ficha da medida + acertos de texto (M4 da 2, M2 da 3, M1/M2 da 1b, roteiro)`), em cima de `f339d747`. Este relatório entra num commit seguinte (não dá para citar o próprio hash sem `--amend`).
+**Hashes (na ordem):** `49735cf2` = o commit pedido (`docs(setas-e): ficha da medida + acertos de texto (M4 da 2, M2 da 3, M1/M2 da 1b, roteiro)`, em cima de `f339d747`); `0712035b` = 1ª versão deste relatório; `4baba446` = correções de texto da ficha achadas na conferência final (seção "Correções depois do commit principal" abaixo); depois dele vem o commit que leva esta versão final do relatório. O hash do commit que leva a versão final deste arquivo é o `HEAD` da branch (`git log -1 -- .superpowers/sdd/2026-12-27-setas-ao-vivo-telas/ficha-report.md`): um arquivo não cita o próprio hash sem `--amend`.
 **Status:** feito, os 7 itens; só texto (nenhuma linha de lógica mudou).
 
 ## O que mudou em cada item
@@ -26,9 +26,10 @@ Data: 28/dez/2026. Quem fez: executor Sonnet 5.5 (sem subagentes). Worktree `dep
 
 ## Conferência antes do commit
 - `npm run build`: OK (21,6 s). `npx tsc --noEmit 2>&1 | grep TS2304`: vazio (0 linhas).
-- Testes, caminhos literais, `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres`:
-  - antes: `colab-ancora-dom.test.ts` + `cursores-do-registro.test.ts` + `cursores-do-registro-telas.test.ts` = 3 arquivos, **228 testes** verdes;
-  - depois: esses 3 + `realtime-canais-drift.test.ts` = 4 arquivos, **247 testes** verdes (228 + os 19 do drift); o teste "caso 4" roda com o nome novo.
+- Testes, caminhos literais, `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres`, `npx vitest run tests/unit/colab-ancora-dom.test.ts tests/unit/cursores-do-registro.test.ts tests/unit/cursores-do-registro-telas.test.ts`. Mesmos 3 arquivos antes e depois; saída crua das linhas de resumo:
+  - ANTES das edições: `Test Files  3 passed (3)` / `Tests  228 passed (228)`;
+  - DEPOIS das edições (e de novo depois das correções de texto): `Test Files  3 passed (3)` / `Tests  228 passed (228)`; **228 = 228**, o teste "caso 4" roda com o nome novo (conferido no relatório `--reporter=verbose`);
+  - extra, `tests/unit/realtime-canais-drift.test.ts` (fora do brief, só para ver que o arquivo de canais segue limpo): `Test Files  1 passed (1)` / `Tests  19 passed (19)`.
   - Não existe teste que leia `colaboracao-e-carga.md` nem `deploys-e-volta.md` (`grep -rln "colaboracao-e-carga\|deploys-e-volta" tests`: só um comentário em `mural-dados-hook.test.ts`).
 - `git diff --stat` (antes do commit): só os 6 arquivos listados abaixo; o diff de `.ts`/`.tsx` tem só linhas de comentário (`//` e ` *`) e a string do `it(`.
 
@@ -36,9 +37,17 @@ Data: 28/dez/2026. Quem fez: executor Sonnet 5.5 (sem subagentes). Worktree `dep
 `docs/regras/deploys-e-volta.md`, `docs/regras/colaboracao-e-carga.md`, `src/lib/colab/ancora-dom.ts`, `src/components/shared/CursoresDoRegistro.tsx`, `tests/unit/colab-ancora-dom.test.ts`, `.superpowers/sdd/2026-12-27-setas-ao-vivo-telas/tentativa-3-report.md` (este com `add -f`). Não mexi em `melhoria-peso.md` nem em `progress.md`. Nenhum servidor subiu; 5190/5173/5191/5199 não tocadas; banco só a cópia local (os testes de unidade nem abrem conexão); nada de `/tmp/dburl.txt` nem `~/.sistrama/`.
 
 ## Preocupações / divergências do brief
-1. **"6c ≤ 4 ms/quadro em todas as tentativas" não é literal.** As medianas foram 3,96 (base), **4,03 (tentativa 1, descartada)**, 3,69 (1b), 2,86 (2, corrida oficial), 2,67 (2, A/B), 2,30 (3); e a corrida 1 da 2 (interrompida) teve uma janela de 4,88. Escrevi isso na ficha ("sempre dentro dos 4 a 8 esperados; acima de 4 só a tentativa 1 e 1 janela de 4,88") em vez da frase mais redonda. A faixa esperada da própria ficha é 4 a 8 ms/quadro, então nada reprovou.
+1. **"6c ≤ 4 ms/quadro" vale nas linhas que o brief citou (0, 1b, 2, 3: 3,96; 3,69; 2,86; 2,30), com 2 notas que não estavam no brief e que deixei na ficha:** a tentativa 1 (descartada, não citada) deu 4,03, e a corrida 1 da 2 (interrompida; a oficial é a 2) teve uma janela de 4,88. Tudo abaixo de 8, que é o teto da própria ficha.
 2. **"8c base +101,7 → +79,5"** compara sessões diferentes (27/dez à noite × 28/dez com `loadavg` 11 a 19). Pus o rótulo "sessão lado a lado (máquina carregada)" e o lado a lado limpo (2 +93,75 → 3 +79,5, −15%) ao lado, como o brief pediu. O absoluto ≤ +75 não bateu; a estimativa ≈ +72,8 está marcada como conta, não medida.
 3. **Linhas do roteiro/regras**: o "11" do Plan. Tecido era contagem de linhas de fonte (inclui comentários e o Dialog fora da tela); troquei por "6 campos na tela". Se o coordenador preferir manter só a correção da Explosão, é desfazer esse pedaço da linha 130.
 4. Além do pedido, o roteiro (a) ganhou que a linha de Aviamentos sem linha no CAD (`semLinhaCad`) também não é marcada e que os blocos "Tecidos & Forros" e "Proporção por tamanho" não existem em card comprado (tudo conferido no código, nada especulado).
 5. A frase "relatado ao dono" da regra de parada ficou como "a regra de parada manda relatar ao dono a melhor variante medida": quem relata é o coordenador.
 6. O aviso de produção: todos os números continuam sendo modo dev (StrictMode), headless, 2 setas; produção não medida (dito na ficha, no início e no "Antes e depois").
+
+## Correções depois do commit principal (conferência final, `4baba446`)
+Só `docs/regras/deploys-e-volta.md` (ficha) e este relatório:
+- Desfazer: no lugar de "`git revert` do commit dela", os 3 comandos do ledger, da mais nova para a mais antiga: `git revert 4ffaf506` (3), `git revert 887350c6` (2), `git revert 43ecd953 2088992f` (1b, que está em cima da tentativa 1).
+- "Antes e depois": a frase de abertura dizia "script de quem recebe"; a 9c é o lado de quem ENVIA (meu mouse, B e C parados, nenhuma seta desenhada). Agora é "script da pessoa medida", com "(lado de quem ENVIA)" na 9c e "(lado de quem RECEBE)" na 8c.
+- 6c: "sempre dentro dos 4 a 8 esperados" trocado por "abaixo de 4 nas variantes medidas (3,96; 3,69; 2,86; 2,30)", com as 2 exceções (tentativa 1, 4,03; janela de 4,88) e "sempre abaixo de 8".
+- Linha da rajada recebida: os números agora vêm POR SESSÃO (27/dez: base +101,7 → 2 +85,8; A/B de 28/dez: 1b +116,0 × 2 +93,6; lado a lado de 28/dez: 2 +93,75 × 3 +79,5); antes a cadeia "base → 1b → 2 → 3" parecia piora na 1b. A coluna "Esperado" passou de "depois do gatilho" (a 8c nunca teve gatilho) para "linha da tentativa 2: 8c ≤ +75 ms/s".
+- Saiu "não resta nada a medir antes do deploy" (afirmação a mais; ficou só "A medida JÁ FOI FEITA (27 e 28/dez)").
