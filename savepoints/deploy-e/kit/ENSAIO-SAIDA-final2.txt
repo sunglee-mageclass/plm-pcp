@@ -1,0 +1,311 @@
+ENSAIO do Deploy E (70º) — 2026-12-28 12:58:32 — banco ensaiodeploye3 (cópia local, NÃO é produção)
+git: e73a2de6 em deploy-e/integra; pins: Conferido: pins.txt íntegro.
+
+════════ 1. Passo 0 completo (esperado: PRE-IDA; seg_b momento=antes OK; e2 'OK so ANTES') ════════
+OK git: 69º (efe1d315) contido; HEAD acrescenta 33 migration da ida (+ rollback) e 495 arquivos EXPECT; sha256 dos 92 arquivos conferem; SITE_REF=e658713f.
+- | VEREDITO | OK (rodada ANTES, so informativa; NAO libera a ida: repetir com -v momento=janela logo antes da 999800): situacao=ANTES; dependencias ainda ausentes ou no texto de hoje (INFO)=6; alertas=0 para levar ao dono; avisos=0 | INFO
+OK    seg_b (antes): sem PARE.
+VEREDITO e2: OK so ANTES das partes (a) e (c) do Deploy E: 11 funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710
+OK    e2: ponto de partida certo.
+OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale).
+  OK    69º no ar neste banco: 17 funções no texto do 69º e a chave 690000 (Auditoria exige autor) LIGADA.
+  OK    situação: PRE-IDA (posição 0 de 0..66 na cadeia; 204 objetos do Deploy E conferidos).
+  INFO  999800 (tabelas _bkp_ fechadas): ANTES — 28 tabela(s) _bkp_, 5 sem RLS, 5 com grant a todos/anon/authenticated.
+  INFO  acerto da E2: AUSENTE linha(s) 'acerta' pendente(s), AUSENTE pulada(s), AUSENTE no backup do acerto (AUSENTE = a 999760 ainda não entrou).
+  OK    dados hoje: 10 loja(s), 1183 modelo(s), 347 Produto(s) Acabado(s), 16 Importado(s), 151+10 item(ns) de OC, 64960 na Auditoria.
+  INFO  (obrigação 6) funções que citam kanban_transicoes: _auditoria_numjson_ok,salvar_config_loja. Enquanto houver alguma, o _down_drop da 460000 (corvo) RECUSA (guarda _auditoria_numjson_ok); não afeta a ida nem a volta deste kit (o kit 
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min. (Lembrete: a ida pega ACCESS EXCLUSIVE (trava que para até leitura) em 23 tabelas de login/arquivos/ao vivo (auth, storage, realtime) nas 993000, 999803, 9
+VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=64960
+   CONFERE: situacao=PRE-IDA
+
+════════ 2. Backup completo (pg_dump no container) ════════
+banco alvo: 127.0.0.1:54422/ensaiodeploye3   [ENSAIO — não é produção]
+>>> 1/4 texto de todas as funções de public -> <bkp>/20261228-125843/funcoes-antes.sql
+OK 1023 funções salvas.
+>>> 2/4 retrato do catálogo, regras, ACL de modelo_id e contagens -> <bkp>/20261228-125843/retrato-antes.tsv, policies-antes.txt, acl-modelo-id-antes.txt, tabelas-antes.txt
+OK retrato 6007 objetos, 681 regras, contagens: modelos|1183 produtos_acabados|347 produtos_importados|16 ocs_p_acabado_itens|151 ocs_importado_itens|10 tenant_config|10 audit_log|64960 
+>>> 3/4 estado atual (posição na cadeia) -> <bkp>/20261228-125843/estado.txt
+OK estado: PRE-IDA (posição 0).
+>>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> <bkp>/20261228-125843/prod-public-auth.dump
+OK  19M conferido (sumário + leitura inteira + sha256).
+Marcador OK-COMPLETO gravado em <bkp>/20261228-125843 (válido por 6 h).
+
+════════ 3a. Ida com o site no ar em OUTRA versão (≠ 69º) → tem de PARAR antes de gravar; retrato idêntico ════════
+PARE: o site ATIVO no Cloudflare (11111111-2222-3333-4444-555555555555) NÃO é o 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75). NADA foi gravado no banco. O banco só vai ANTES do site e este kit parte do 69º: avise o coordenador.
+   [o PARE é o esperado]
+   CONFERE: a ida recusada não mexeu no banco (6007 objetos do catálogo idênticos).
+
+════════ 3. Ida --sim (site simulado = 69º) → POS-IDA ════════
+VEREDITO e2: OK so ANTES das partes (a) e (c) do Deploy E: 11 funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710
+OK: o site no ar é o 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75).
+PARTE (a) — campos obrigatórios em 2 níveis (17 migrations 993000…999600): config da loja, régua e travas de salvar/criar/enviar, Auditoria dos campos. Nenhum dado muda; as travas só valem quando a loja ligar os obrigató
+── PASSO 1/32: 20261231993000_obrig_config
+<<< 20261231993000_obrig_config OK (levou 0.06 s; tentativa 1)
+   estado: posição 1 ✔
+── PASSO 2/32: 20261231994000_obrig_regua_veredito
+<<< 20261231994000_obrig_regua_veredito OK (levou 0.05 s; tentativa 1)
+   estado: posição 2 ✔
+── PASSO 3/32: 20261231995000_obrig_trava_rpcs
+<<< 20261231995000_obrig_trava_rpcs OK (levou 0.05 s; tentativa 1)
+   estado: posição 3 ✔
+── PASSO 4/32: 20261231995500_obrig_trava_pa_pi
+<<< 20261231995500_obrig_trava_pa_pi OK (levou 0.04 s; tentativa 1)
+   estado: posição 4 ✔
+── PASSO 5/32: 20261231995700_obrig_portas_criacao
+<<< 20261231995700_obrig_portas_criacao OK (levou 0.06 s; tentativa 1)
+   estado: posição 5 ✔
+── PASSO 6/32: 20261231996000_obrig_trava_direta
+<<< 20261231996000_obrig_trava_direta OK (levou 0.06 s; tentativa 1)
+   estado: posição 6 ✔
+── PASSO 7/32: 20261231997000_obrig_editar_em_massa
+<<< 20261231997000_obrig_editar_em_massa OK (levou 0.05 s; tentativa 1)
+   estado: posição 7 ✔
+── PASSO 8/32: 20261231997500_obrig_importar_integracao
+<<< 20261231997500_obrig_importar_integracao OK (levou 0.05 s; tentativa 1)
+   estado: posição 8 ✔
+── PASSO 9/32: 20261231998000_obrig_envio
+<<< 20261231998000_obrig_envio OK (levou 0.05 s; tentativa 1)
+   estado: posição 9 ✔
+── PASSO 10/32: 20261231998500_obrig_saida_coluna
+<<< 20261231998500_obrig_saida_coluna OK (levou 0.05 s; tentativa 1)
+   estado: posição 10 ✔
+── PASSO 11/32: 20261231998600_obrig_colunas_materialized
+<<< 20261231998600_obrig_colunas_materialized OK (levou 0.04 s; tentativa 1)
+   estado: posição 11 ✔
+── PASSO 12/32: 20261231998700_obrig_envio_reprovado
+<<< 20261231998700_obrig_envio_reprovado OK (levou 0.05 s; tentativa 1)
+   estado: posição 12 ✔
+── PASSO 13/32: 20261231998800_obrig_auditoria_valores
+<<< 20261231998800_obrig_auditoria_valores OK (levou 0.04 s; tentativa 1)
+   estado: posição 13 ✔
+── PASSO 14/32: 20261231998900_obrig_preco_comprado_card
+<<< 20261231998900_obrig_preco_comprado_card OK (levou 0.05 s; tentativa 1)
+   estado: posição 14 ✔
+── PASSO 15/32: 20261231999000_obrig_preco_produto_acabado
+<<< 20261231999000_obrig_preco_produto_acabado OK (levou 0.04 s; tentativa 1)
+   estado: posição 15 ✔
+── PASSO 16/32: 20261231999500_obrig_inicio_kanban
+<<< 20261231999500_obrig_inicio_kanban OK (levou 0.05 s; tentativa 1)
+   estado: posição 16 ✔
+── PASSO 17/32: 20261231999600_obrig_campos_integracao
+<<< 20261231999600_obrig_campos_integracao OK (levou 0.07 s; tentativa 1)
+   estado: posição 17 ✔
+PARTE (c) — card nasce no Desenvolvimento por tipo (999700): 3 opções novas na config (desligadas) e 2 gatilhos. Nenhum dado muda.
+── PASSO 18/32: 20261231999700_card_nasce_desenvolvimento
+<<< 20261231999700_card_nasce_desenvolvimento OK (levou 0.05 s; tentativa 1)
+   estado: posição 18 ✔
+== PORTÃO da (d): e2_grade_passo0.sql -v momento=pre710 (exige 'OK: todas no ANTES') ==
+VEREDITO e2 (pre710): OK: todas no ANTES da E2 (e as novas ausentes); pode aplicar a 999710
+OK: ponto de partida certo para a 999710.
+PARTE (d) — grade PA/PI ↔ card em mão dupla (999710…999760): funções de espelho, gatilhos, OC, vínculo travado, acerto (lista/rodar/desfazer). Nenhum dado muda nas migrations; o ACERTO (passo à parte, logo depois) muda g
+── PASSO 19/32: 20261231999710_e2_grade_base
+<<< 20261231999710_e2_grade_base OK (levou 0.05 s; tentativa 1)
+   estado: posição 19 ✔
+── PASSO 20/32: 20261231999720_e2_grade_produto_card
+<<< 20261231999720_e2_grade_produto_card OK (levou 0.07 s; tentativa 1)
+   estado: posição 20 ✔
+── PASSO 21/32: 20261231999730_e2_grade_card_produto
+<<< 20261231999730_e2_grade_card_produto OK (levou 0.07 s; tentativa 1)
+   estado: posição 21 ✔
+── PASSO 22/32: 20261231999740_e2_grade_oc
+<<< 20261231999740_e2_grade_oc OK (levou 0.06 s; tentativa 1)
+   estado: posição 22 ✔
+── PASSO 23/32: 20261231999750_e2_aplicar_aposentado
+<<< 20261231999750_e2_aplicar_aposentado OK (levou 0.04 s; tentativa 1)
+   estado: posição 23 ✔
+── PASSO 24/32: 20261231999755_e2_grade_vinculo_oc
+<<< 20261231999755_e2_grade_vinculo_oc OK (levou 0.05 s; tentativa 1)
+   estado: posição 24 ✔
+── PASSO 25/32: 20261231999760_e2_grade_acerto
+<<< 20261231999760_e2_grade_acerto OK (levou 0.06 s; tentativa 1)
+   estado: posição 25 ✔
+Linha 22 (canal com preço FECHADO que o recálculo reescreveria): 0
+Linhas 'acerta' pendentes: 32 | linhas no backup do acerto: 0
+>>> _e2_grade_acerto_rodar('sim') (tentativa 1 de 3)
+<<< _e2_grade_acerto_rodar('sim') OK (tentativa 1)
+Depois do acerto: pendentes=0, no backup=36.
+== PORTÃO da (b): seg_b_passo0.sql -v momento=janela (exige rc 0 E a última linha 'OK: PONTO DE PARTIDA CERTO … | OK') ==
+- | VEREDITO | OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=0 para levar ao dono, avisos=0) | OK
+OK: portão da (b) liberado.
+PARTE (b) — segurança (999800 + 999801…999808): tabelas _bkp_ fechadas, loja nas FKs e leituras, card com OC, criar/ligar produto, presença ao vivo privada (Realtime), grade real do produto, item de OC recebido não se de
+── PASSO: 20261231999800_seg_b_rls_bkp   [fecha as tabelas _bkp_; fora da cadeia]
+<<< 20261231999800_seg_b_rls_bkp OK (levou 0.04 s; tentativa 1)
+   estado: posição 25 ✔
+   999800: as _bkp_ estão fechadas ✔
+── PASSO 26/32: 20261231999801_seg_b_loja_fk
+<<< 20261231999801_seg_b_loja_fk OK (levou 0.07 s; tentativa 1)
+   estado: posição 26 ✔
+── PASSO 27/32: 20261231999802_seg_b_loja_leituras
+<<< 20261231999802_seg_b_loja_leituras OK (levou 0.05 s; tentativa 1)
+   estado: posição 27 ✔
+── PASSO 28/32: 20261231999803_seg_b_card_com_oc
+<<< 20261231999803_seg_b_card_com_oc OK (levou 0.04 s; tentativa 1)
+   estado: posição 28 ✔
+── PASSO 29/32: 20261231999804_seg_b_criar_e_ligar
+<<< 20261231999804_seg_b_criar_e_ligar OK (levou 0.05 s; tentativa 1)
+   estado: posição 29 ✔
+── PASSO 30/32: 20261231999805_seg_b_presenca_privada
+<<< 20261231999805_seg_b_presenca_privada OK (levou 0.05 s; tentativa 1)
+   estado: posição 30 ✔
+── PASSO 31/32: 20261231999807_seg_b_produto_grade_real
+<<< 20261231999807_seg_b_produto_grade_real OK (levou 0.04 s; tentativa 1)
+   estado: posição 31 ✔
+── PASSO 32/32: 20261231999808_seg_b_item_recebido_produto
+<<< 20261231999808_seg_b_item_recebido_produto OK (levou 0.05 s; tentativa 1)
+   estado: posição 32 ✔
+AVISO: audit_log passou de 64960 para 65002 registro(s) durante a ida (atividade concorrente).
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+Tempo total desta execução (com conferências e confirmações): 39.69 s. Por migration:
+   TEMPO DA IDA INTEIRA (34 migrations + acerto + 2 portões + 34 releituras do Passo 0, sem disputa): 44.0 s
+   Soma só das migrations: 1.70 s
+
+════════ 4. Conferências depois da ida (POS-IDA; chave ainda NÃO: authenticated ainda pode UPDATE em modelo_id; _bkp_ fechadas) ════════
+  INFO  999800 (tabelas _bkp_ fechadas): DEPOIS — 29 tabela(s) _bkp_, 0 sem RLS, 0 com grant a todos/anon/authenticated.
+  INFO  acerto da E2: 0 linha(s) 'acerta' pendente(s), 4 pulada(s), 36 no backup do acerto (AUSENTE = a 999760 ainda não entrou).
+   CONFERE: situacao=POS-IDA
+   UPDATE de modelo_id por authenticated: produtos_acabados=true produtos_importados=true
+
+════════ 4b. _bkp_ aberta de novo com o banco em POS-IDA (a 999800 não tem volta) → portão e chave PARAM; ./ida.sh reaplica a 999800 ════════
+OK: furo das 5 _bkp_ recriado (só ensaio: a 999800 da próxima ida tem o que fazer).
+VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importado
+PARE: banco em POS-IDA mas a 999800 está ANTES (tabela _bkp_ aberta): rode ./ida.sh (reaplica a 999800) antes da chave. Nada foi aplicado.
+   [o PARE é o esperado]
+PARE: banco em POS-IDA mas a 999800 está ANTES (tabela _bkp_ aberta): rode ./ida.sh (reaplica a 999800) e depois este portão.
+   [o PARE é o esperado]
+O banco JÁ está pronto (POS-IDA).
+⚠️  999800 em ANTES: 5 tabela(s) _bkp_ sem RLS / 5 com grant aberto. Reaplicando a 999800 (idempotente).
+<<< 20261231999800_seg_b_rls_bkp OK (levou 0.05 s; tentativa 1)
+   999800: as _bkp_ estão fechadas ✔
+VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importad
+   CONFERE: a 999800 reaplicada não mexeu no resto do catálogo (6166 objetos do catálogo idênticos).
+
+════════ 5a. Chave com o site ainda no 69º → tem de PARAR ════════
+PARE: versão ATIVA ainda é a do 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75): o site NOVO do Deploy E não está no ar.
+   [o PARE é o esperado]
+
+════════ 5. Chave --sim (site novo simulado 11111111-… + marcador do portão --no-ar simulado) → POS-CHAVE ════════
+   (marcador simulado gravado; no dia real quem grava é ./portao-site.sh --no-ar --versao <ID>)
+OK: site novo no ar = 11111111-2222-3333-4444-555555555555 (conferido pelo portão).
+<<< 20261231999890_seg_b_vinculo_so_rpc OK (levou 0.04 s; tentativa 1)
+=== OK: CHAVE APLICADA (POS-CHAVE). DEPLOY E COMPLETO NO BANCO. === (levou 0.04 s; log <bkp>/chave-20261228-130006.log)
+   CONFERE: situacao=POS-CHAVE
+   UPDATE de modelo_id por authenticated: produtos_acabados=false produtos_importados=false
+
+════════ 6. Volta --sim --desfazer-acerto (site simulado = 69º) → VOLTOU ════════
+A volta fará (nesta ordem): 999890_down → SITE no 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75) → 999808_seg_b_item_recebido_produto_down 999807_seg_b_produto_grade_real_down 999805_seg_b_presenca_privada_down 999804_seg_b_criar_e_ligar_down 9
+── 1) 999890_down (devolve o UPDATE de modelo_id ao site antigo; ANTES do site)
+<<< 20261231999890_seg_b_vinculo_so_rpc_down OK (levou 0.04 s; tentativa 1)
+OK: o site no ar é o 69º.
+── 20261231999808_seg_b_item_recebido_produto_down
+<<< 20261231999808_seg_b_item_recebido_produto_down OK (levou 0.04 s; tentativa 1)
+── 20261231999807_seg_b_produto_grade_real_down
+<<< 20261231999807_seg_b_produto_grade_real_down OK (levou 0.04 s; tentativa 1)
+── 20261231999805_seg_b_presenca_privada_down
+<<< 20261231999805_seg_b_presenca_privada_down OK (levou 0.04 s; tentativa 1)
+── 20261231999804_seg_b_criar_e_ligar_down
+<<< 20261231999804_seg_b_criar_e_ligar_down OK (levou 0.04 s; tentativa 1)
+── 20261231999803_seg_b_card_com_oc_down
+<<< 20261231999803_seg_b_card_com_oc_down OK (levou 0.04 s; tentativa 1)
+── 20261231999802_seg_b_loja_leituras_down
+<<< 20261231999802_seg_b_loja_leituras_down OK (levou 0.04 s; tentativa 1)
+── 20261231999801_seg_b_loja_fk_down
+<<< 20261231999801_seg_b_loja_fk_down OK (levou 0.04 s; tentativa 1)
+── DESFAZER DO ACERTO DA E2 (ordem do dono): 36 linha(s) no backup
+>>> _e2_grade_acerto_desfazer() (tentativa 1 de 3)
+<<< _e2_grade_acerto_desfazer() OK (tentativa 1)
+── 20261231999760_e2_grade_acerto_down
+<<< 20261231999760_e2_grade_acerto_down OK (levou 0.04 s; tentativa 1)
+── 20261231999755_e2_grade_vinculo_oc_down
+<<< 20261231999755_e2_grade_vinculo_oc_down OK (levou 0.05 s; tentativa 1)
+── 20261231999750_e2_aplicar_aposentado_down
+<<< 20261231999750_e2_aplicar_aposentado_down OK (levou 0.04 s; tentativa 1)
+── 20261231999740_e2_grade_oc_down
+<<< 20261231999740_e2_grade_oc_down OK (levou 0.05 s; tentativa 1)
+── 20261231999730_e2_grade_card_produto_down
+<<< 20261231999730_e2_grade_card_produto_down OK (levou 0.06 s; tentativa 1)
+── 20261231999720_e2_grade_produto_card_down
+<<< 20261231999720_e2_grade_produto_card_down OK (levou 0.06 s; tentativa 1)
+── 20261231999710_e2_grade_base_down
+<<< 20261231999710_e2_grade_base_down OK (levou 0.04 s; tentativa 1)
+── 20261231999700_card_nasce_desenvolvimento_down
+<<< 20261231999700_card_nasce_desenvolvimento_down OK (levou 0.04 s; tentativa 1)
+── 20261231999600_obrig_campos_integracao_down
+<<< 20261231999600_obrig_campos_integracao_down OK (levou 0.11 s; tentativa 1)
+── 20261231999500_obrig_inicio_kanban_down
+<<< 20261231999500_obrig_inicio_kanban_down OK (levou 0.05 s; tentativa 1)
+── 20261231999000_obrig_preco_produto_acabado_down_drop
+<<< 20261231999000_obrig_preco_produto_acabado_down_drop OK (levou 0.07 s; tentativa 1)
+── 20261231998900_obrig_preco_comprado_card_down_drop
+<<< 20261231998900_obrig_preco_comprado_card_down_drop OK (levou 0.07 s; tentativa 1)
+── 20261231998800_obrig_auditoria_valores_down
+<<< 20261231998800_obrig_auditoria_valores_down OK (levou 0.04 s; tentativa 1)
+── 20261231998700_obrig_envio_reprovado_down
+<<< 20261231998700_obrig_envio_reprovado_down OK (levou 0.07 s; tentativa 1)
+── 20261231998600_obrig_colunas_materialized_down
+<<< 20261231998600_obrig_colunas_materialized_down OK (levou 0.04 s; tentativa 1)
+── 20261231998500_obrig_saida_coluna_down
+<<< 20261231998500_obrig_saida_coluna_down OK (levou 0.04 s; tentativa 1)
+── 20261231998000_obrig_envio_down
+<<< 20261231998000_obrig_envio_down OK (levou 0.04 s; tentativa 1)
+── 20261231997500_obrig_importar_integracao_down
+<<< 20261231997500_obrig_importar_integracao_down OK (levou 0.05 s; tentativa 1)
+── 20261231997000_obrig_editar_em_massa_down
+<<< 20261231997000_obrig_editar_em_massa_down OK (levou 0.04 s; tentativa 1)
+── 20261231996000_obrig_trava_direta_down
+<<< 20261231996000_obrig_trava_direta_down OK (levou 0.04 s; tentativa 1)
+── 20261231995700_obrig_portas_criacao_down
+<<< 20261231995700_obrig_portas_criacao_down OK (levou 0.05 s; tentativa 1)
+── 20261231995500_obrig_trava_pa_pi_down
+<<< 20261231995500_obrig_trava_pa_pi_down OK (levou 0.04 s; tentativa 1)
+── 20261231995000_obrig_trava_rpcs_down
+<<< 20261231995000_obrig_trava_rpcs_down OK (levou 0.04 s; tentativa 1)
+── 20261231994000_obrig_regua_veredito_down
+<<< 20261231994000_obrig_regua_veredito_down OK (levou 0.04 s; tentativa 1)
+── 20261231993000_obrig_config_down
+<<< 20261231993000_obrig_config_down OK (levou 0.04 s; tentativa 1)
+=== VOLTA DO DEPLOY E CONCLUÍDA (situação VOLTOU) === log: <bkp>/volta-20261228-130015.log
+── DESFAZER DO ACERTO DA E2 (ordem do dono): 36 linha(s) no backup
+
+                    _e2_grade_acerto_desfazer                    
+-----------------------------------------------------------------
+ {"restaurados": 32, "nao_desfeitos": [], "editados_depois": []}
+(1 row)
+
+(o kit lê SÓ o motivo dos não desfeitos, acima; linhas não desfeitas ficam como estão — leve ao coordenador se houver)
+
+── 20261231999760_e2_grade_acerto_down
+   CONFERE: situacao=VOLTOU
+   UPDATE de modelo_id por authenticated: produtos_acabados=true produtos_importados=true
+
+════════ 7. Faxina SÓ de ensaio (_down_drop em LIFO; o kit nunca roda) → PRE-IDA com o retrato IDÊNTICO ao do passo 1 ════════
+OK: _down_drop em LIFO sem recusa.
+   CONFERE: situacao=PRE-IDA
+   CONFERE: volta + faxina devolveram o catálogo do 69º (6007 objetos do catálogo idênticos).
+
+════════ 8. Ida de novo --sim → POS-IDA idêntico ao da 1ª (a 999800 já está DEPOIS: o portão da (b) roda e libera mesmo assim) ════════
+VEREDITO e2: OK so ANTES das partes (a) e (c) do Deploy E: 11 funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710
+OK: o site no ar é o 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75).
+== PORTÃO da (d): e2_grade_passo0.sql -v momento=pre710 (exige 'OK: todas no ANTES') ==
+VEREDITO e2 (pre710): OK: todas no ANTES da E2 (e as novas ausentes); pode aplicar a 999710
+OK: ponto de partida certo para a 999710.
+Linhas 'acerta' pendentes: 32 | linhas no backup do acerto: 0
+Depois do acerto: pendentes=0, no backup=36.
+== PORTÃO da (b): seg_b_passo0.sql -v momento=janela (exige rc 0 E a última linha 'OK: PONTO DE PARTIDA CERTO … | OK') ==
+- | VEREDITO | OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=0 para levar ao dono, avisos=0) | OK
+OK: portão da (b) liberado.
+(999800 já em DEPOIS: as tabelas _bkp_ já estão fechadas; não reaplica.)
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+Tempo total desta execução (com conferências e confirmações): 36.59 s. Por migration:
+   CONFERE: situacao=POS-IDA
+   CONFERE: a 2ª ida deixou o catálogo idêntico ao da 1ª (6166 objetos do catálogo idênticos).
+
+════════ 8b. Obrigação 3: 55P03 na 999808 = retomada SÓ da 808, sem portão (simulado: 999808_down + _down_drop deixam a posição 31) ════════
+VEREDITO ok. situacao=MEIO-IDA posicao=31 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importa
+── PASSO 32/32: 20261231999808_seg_b_item_recebido_produto
+<<< 20261231999808_seg_b_item_recebido_produto OK (levou 0.05 s; tentativa 1)
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+   CONFERE: só a 999808 rodou, sem portão
+   CONFERE: situacao=POS-IDA
+   CONFERE: depois da retomada da 808 o catálogo é o da 1ª ida (6166 objetos do catálogo idênticos).
+
+════════ ENSAIO DO BANCO: TUDO CONFERE (o banco ensaiodeploye3 ficou em POS-IDA, pronto para o portão do site em modo ensaio) ════════
