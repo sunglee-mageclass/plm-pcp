@@ -83,3 +83,9 @@ As preocupações estão no fim do relatório.
    - O caso "seg_b com erro de SQL e a e2 rodando depois". O código anota o motivo e segue, mas não foi rodado.
 5. A linha do veredito do seg_b aparece 2 vezes quando dá PARE (pelo filtro de estados e pela `segb_ultima`). Isso já acontecia antes e é só visual.
 6. **Fora do escopo** (1 linha): o cabeçalho da 999000 diz que o `tenant_module_enabled` tem `75cd1040…`, e a 20261103148000 diz `ddd46592…`. Na `pre_dep` o seg_b só confere se ela existe. Pode ser outra diferença de texto entre a cópia e a produção, sem efeito no Passo 0.
+
+## Conferências finais
+- Nenhum teste em `tests/` lê `seg_b_passo0.sql` ou `passo0.sh` (grep sem resultado): a suíte não muda.
+- Quando a ida chama o `passo0.sh` (`ida.sh:162`), a falha aparece pelo `mostra_falha_passo0` (`lib-kit.sh:603`). Ele mostra as últimas 40 linhas e TODAS as linhas com PARE (até 30), então a lista de motivos chega inteira.
+- O `README.md` do kit não descreve a regra da 707: não há texto velho para corrigir.
+- Não testado, e vem de antes desta mudança: se a saída da e2 vier sem a linha `>>> VEREDITO`, o `E2V="$(e2_veredito)"` aborta por `set -e` e `pipefail`. O resultado continua fail-closed (exit 1 com o veredito genérico), mas a lista final de motivos não sai.
