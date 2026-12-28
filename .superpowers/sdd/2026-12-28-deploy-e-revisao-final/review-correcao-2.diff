@@ -1,0 +1,1132 @@
+=== 4b2e1b3b test(deploy-e): comprado sem cadastro — a nova ordem da tela (criar o cadastro pela Categoria do rascunho e salvar com preço; rev relido depois da criação) para PA e PI, com e sem REF
+
+ ...rig-comprado-sem-cadastro-sem-categoria.test.ts | 46 +++++++++++++++++++++-
+ 1 file changed, 44 insertions(+), 2 deletions(-)
+=== 53c64853 fix(deploy-e): card comprado sem cadastro com Preço exigido — o Salvar cria o cadastro ANTES (Categoria do rascunho), segue com o rev relido e dá a dica na recusa
+
+ docs/regras/planejamento-sheet.md                  |   2 +-
+ src/components/planejamento/PlanejamentoDetail.tsx |   4 +-
+ .../planejamento-detail/cadastro-antes-do-preco.ts | 119 +++++++++++++++++++++
+ .../planejamento-detail/usePlanejamentoSave.ts     |  83 +++++++++++++-
+ src/components/shared/AvisoObrigatorios.tsx        |   6 +-
+ src/lib/manual/conteudo/criacao.ts                 |   2 +-
+ tests/unit/cadastro-antes-do-preco.test.ts         | 115 ++++++++++++++++++++
+ tests/unit/obrigatorios-salvar-tela.test.ts        |   4 +-
+ 8 files changed, 322 insertions(+), 13 deletions(-)
+=== b6489b01 fix(deploy-e): rev depois de criar o cadastro — só o incremento EXATO do caso (+0 com REF no card, +1 sem); a gravação de outra pessoa no meio vira P0409
+
+ .../planejamento-detail/cadastro-antes-do-preco.ts | 11 +++--
+ .../planejamento-detail/usePlanejamentoSave.ts     |  8 ++--
+ ...rig-comprado-sem-cadastro-sem-categoria.test.ts | 54 +++++++++++++++++-----
+ tests/unit/cadastro-antes-do-preco.test.ts         | 32 +++++++++----
+ 4 files changed, 74 insertions(+), 31 deletions(-)
+=== 4b2e1b3b
+
+diff --git a/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts b/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
+index 06b22af7..0743aa6c 100644
+--- a/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
++++ b/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
+@@ -57,22 +57,22 @@ async function palco(c: Client, origem: OrigemComprada, kanbanAuto = false): Pro
+   await ligaModulosComprados(c);
+   await prepararLoja(c, { permitidos: ["preco_venda_preenchido"], colunas: {}, colunasComprado: { preco_venda_preenchido: "em_modelagem" }, kanbanAuto });
+   await darPreco(c);
+   const cat = await criarCategoriaComGrupo(c, `sem-cadastro ${origem}`);
+   const card = await criarCard(c, { origem }); // sem a linha em produtos_acabados / produtos_importados e sem categoria_principal_id
+   await vencerMarcador(c, card);
+   return { card, cat };
+ }
+ 
+ /** (1) `salvar_card_comprado_com_preco` com o `rev` atual, como a tela chama no card existente com preço a gravar. */
+-async function salvarComPreco(c: Client, card: string, header: Record<string, unknown> | null, preco: unknown): Promise<any> {
+-  const { rev } = await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card]);
++async function salvarComPreco(c: Client, card: string, header: Record<string, unknown> | null, preco: unknown, revBase?: number): Promise<any> {
++  const rev = revBase ?? (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
+   return rpc(c, "public.salvar_card_comprado_com_preco($1::uuid, $2::jsonb, $3::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $4::jsonb)", [card, j(header), rev, j(preco)]);
+ }
+ /** (3) `criar_produto_no_card` com os `_dados` que a tela monta (nome, grupo e categoria; `ref` só se o card já tem — aqui o card nasce sem REF). */
+ const criarCadastro = (c: Client, origem: OrigemComprada, card: string, dados: Record<string, unknown>): Promise<any> =>
+   rpc(c, "public.criar_produto_no_card($1, $2::uuid, $3::jsonb)", [FAMILIA[origem], card, JSON.stringify(dados)]);
+ 
+ /** O quadro do Desenvolvimento com a chave do kanban DESLIGADA: grava `modelos.status_desenvolvimento` direto, como `authenticated` (RLS + a trava das gravações diretas), num SAVEPOINT. */
+ async function mudarStatusComoUsuario(c: Client, card: string, status: string): Promise<void> {
+   await entraComo(c, U_COMUM);
+   await c.query("SAVEPOINT obrig_status");
+@@ -183,11 +183,53 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
+         expect(meio.cadastros).toBe(1);
+ 
+         // de volta à coluna de origem: o Preço já está gravado, então o limite deixa passar
+         if (auto) await rpc(c, "public.kanban_mover($1::uuid, $2::text)", [card, "em_modelagem"]);
+         else await mudarStatusComoUsuario(c, card, "em_modelagem");
+         expect(await status()).toBe("em_modelagem");
+         await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "de volta com o preço" } })).resolves.toMatchObject({ modelo_id: card });
+       });
+     });
+   }
++
++  // CORREÇÃO 2 (Deploy E, achado da revisão final): a tela agora CRIA O CADASTRO ANTES do Salvar (Categoria do rascunho) quando o Preço é exigido e o card comprado não tem cadastro; depois segue o caminho com preço.
++  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: 1 → 2); com o `rev` velho o Salvar
++  // dá P0409. A tela, por isso, relê o `rev` DEPOIS de criar (e só o aceita se for o de antes ou o de antes + 1; outro valor = alguém salvou no meio, volta ao P0409 de verdade).
++  const refs = async (c: Client, origem: OrigemComprada, card: string) =>
++    (await um<{ card: string | null; produto: string | null }>(c, `SELECT m.ref AS card, p.ref AS produto FROM public.modelos m LEFT JOIN public.${tabelaProduto(origem)} p ON p.modelo_id = m.id WHERE m.id = $1`, [card]));
++  const revDe = async (c: Client, card: string): Promise<number> => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
++  for (const origem of ["revenda", "importado"] as const) {
++    for (const comRef of [false, true]) {
++      it(`nova_ordem_da_tela (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): cria o cadastro pela Categoria do rascunho; o Salvar com o rev congelado ANTES dá P0409 e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
++        await withTx(async (c) => {
++          const { card, cat } = await palco(c, origem);
++          if (comRef) {
++            await semJwt(c, async () => { await c.query("SET LOCAL session_replication_role = replica"); await c.query("UPDATE public.modelos SET ref = 'ITEST-REF-FIXA' WHERE id = $1", [card]); await c.query("SET LOCAL session_replication_role = origin"); });
++          }
++          const revAntes = await revDe(c, card);
++          // sem cadastro, o Salvar com preço continua recusado (é o que a tela evita criando antes o cadastro)
++          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
++
++          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
++          expect(typeof produto).toBe("string");
++          const revDepois = await revDe(c, card);
++          expect([revAntes, revAntes + 1], "a criação do cadastro sobe o rev em no máximo 1").toContain(revDepois);
++          // eslint-disable-next-line no-console
++          console.log(`[${origem}${comRef ? " com REF" : ""}] rev antes=${revAntes} depois da criação=${revDepois}`);
++          if (revDepois !== revAntes) {
++            await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0409" });
++          }
++
++          // a tela segue com o rev RELIDO depois da criação
++          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revDepois)).resolves.toMatchObject({ modelo_id: card });
++          const depois = await foto(c, origem, card);
++          expect(depois.categoria).toBe(cat.cat);
++          expect(Number(depois.preco)).toBe(150);
++          expect(depois.cadastros).toBe(1);
++          const r = await refs(c, origem, card);
++          expect(r.card, "a REF do card é a do produto").toBe(r.produto);
++          expect(r.card).not.toBeNull();
++        });
++      });
++    }
++  }
+ });
+=== 53c64853
+
+diff --git a/docs/regras/planejamento-sheet.md b/docs/regras/planejamento-sheet.md
+index b8e1873c..25f5976f 100644
+--- a/docs/regras/planejamento-sheet.md
++++ b/docs/regras/planejamento-sheet.md
+@@ -208,19 +208,19 @@ diálogo "OC vinculada" do Plan. Tecido e a foto de reserva por cor do painel "V
+ OCs de PA/PI e Integração (teste `tests/unit/manual-foto-hierarquia.test.ts`). **Mudança visível:** o card do Planejamento/Desenvolvimento, o cabeçalho do Sheet e a Foto por cor passaram de "modelo > desenho > croqui" para "modelo > croqui > desenho > referência".
+ **Deploy:** só SITE (nenhuma migration; nada no Passo 0, nada na ordem da ida/volta; a volta é a volta do site do kit). **Backlog (nada disto está feito):** T4-M1 (PI legado sem espelho vira placeholder na OC de PI — depende de contagem em produção); T5-M3..M5; mover os objetos legados de `produto-acabado/`/`produto-importado/` para o bucket `modelos`. T5-M1 FEITO na T6b (17/dez): o backfill cobre croqui, desenho técnico e referência, e o upload novo dessas fontes já gera a irmã.
+ 
+ **Data planejada acompanha o DESTINO (Task 21, Deploy do Mural; TELA, SEM migration; dono 23/dez: "a data deve mudar sozinha"):** no Sheet, trocar a Coleção, a Subcoleção OU o Lançamento (os 3 Selects de `ColecaoCampos` com OTB, nunca o texto livre → `criarAoTrocarDestino` em `planejamento-detail/dataAoTrocarDestino.ts`; só a troca, nunca efeito sobre o rascunho; vale também no Dialog "Novo Modelo") refaz a `data_lancamento` do RASCUNHO pela data do destino INTEIRO (coleção + subcoleção + lançamento; nada grava antes do Salvar) — a ordem das trocas não importa (A/2 → B vira B/2). No "Definir em massa" (`BulkEditDialog`, quando o diálogo troca Coleção, Subcoleção e/ou Lançamento e sem "Aplicar data de lançamento (planejada)"; 1 UPDATE por data, `gravarPlano`) a data de cada card segue o destino FINAL dele (o do diálogo ou, no que ele não troca, o do card), igual ao Sheet; card que já está nesse destino ou sem lançamento no destino não tem a data mexida. A regra é a MESMA da aprovação do Mural (`src/lib/data-do-lancamento.ts` = espelho de `_mural_data_lancamento` + `coalesce`): sem data no destino = fica a que tinha + aviso; sem lançamento no card = a data não se mexe; a digitada à mão depois vale; no Definir em massa card que já está no MESMO destino, coleção só em texto ou data travada por `planBloqueado` = não muda. A LEGENDA do bloco do Mural (`organizar.ts` `dataDoLancamento`) usa o MESMO helper (`colecaoDoMural`; a leitura do Orçamento não leva `datas_semanas`). Paridade com o SQL: `tests/integration/data-do-lancamento-paridade.test.ts` (helper e legenda × função do banco) e `tests/unit/mural-data-legenda-paridade.test.ts`; mexeu em `_mural_data_lancamento` ou no `coalesce` da decisão: mexa no helper junto. FORA do pedido (a data NÃO acompanha ainda): grade/Excel de Produtos (`produto-grade/salvar.ts`), Importar de cards (`modelo.descriptor.ts`) e o painel antigo do Dev (`ModeloInfoSection`, oculto desde a R7); telas de Produto Acabado/Importado: a conferir.
+ 
+ **Preço do card COMPRADO no Salvar do Sheet (Deploy E, Task 9B, turno 2; TELA; a função é a `20261231998900`):** o card comprado EXISTENTE com preço a gravar chama `salvar_card_comprado_com_preco` NO LUGAR de `salvar_card_planejamento` (`ficha/persistir-bom.ts` `salvarCardPlanejamento({ preco })`: os 11 argumentos do núcleo + `_preco`), preço e card na MESMA transação — o preço fica gravado ANTES de o banco julgar os obrigatórios (o preço pode ser um deles) e uma recusa do núcleo (outro obrigatório vazio, P0409 de verdade) desfaz o preço junto. O montador é `montarPrecoComprado` (`usePlanejamentoSave.ts`; PURO e síncrono, roda no ponto que congelou `d`/`revCongelado`, antes da prévia): só o que MUDOU vs a base congelada, canal não fechado nem travado pela Integração, com a chave de preço (varejo e atacado, cada um pela sua); `tocar_*: true` leva SEMPRE o valor junto (`null` explícito ao esvaziar — sem a chave o banco esvazia por engano); importado só leva preço fixo (nunca markup), revenda leva markups (os 2 canais) e fixo no mesmo objeto. Sem preço a gravar = o núcleo, como antes. A prévia dos obrigatórios conta o canal que vai no `_preco` como cumprido (`precoNoSalvar`), SEM virar mudança de dado; se o `_preco` ESVAZIA um canal (`tocar_*` com o valor `null`), a prévia não decide (`precoEsvaziaCanal`, `src/lib/obrigatorios/preco-esvazia.ts`) e o banco julga (revisão final N6). O importado relê `preco_venda`/`preco_atacado` depois (o recompute pode devolver outro valor). O card NOVO (`!isEdit`) segue pelo passo separado das RPCs de preço (`gravarPrecoSeparado`, depois do INSERT e da auto-criação do Produto): ali não há núcleo nem a função nova. Retry do P0409: reentra e manda tudo de novo, numa chamada só (nada gravou antes). A falha da chamada única leva `etapaFalha: "nucleo"`; textos em `erro-mensagem.ts` (`mensagemPrecoComprado`; "Produto não encontrado" só pela via do preço = "Troque a loja ativa…", super admin com outra loja ativa). Testes: `tests/unit/preco-comprado-no-nucleo-hook.test.ts`, `erro-mensagem-preco-comprado.test.ts`; banco: `tests/integration/obrig-preco-comprado*.test.ts`.
+ 
+ ## Campos obrigatórios no Sheet, no card comprado e em "Editar/Definir em massa" (Deploy E, em construção; regras em `campos-obrigatorios.md`)
+ 
+ - **Salvar do Sheet** (`salvar_card_planejamento`, núcleo atômico): julga o estado DEPOIS da gravação contra a posição de ANTES; faltando obrigatório, recusa a gravação inteira com `obrigatorios_faltando`, e só passa quem só mexe em campo obrigatório (D8/R3). Com exigido vazio, o Sheet manda SÓ as chaves de cabeçalho que mudaram em relação ao carregado (um valor regravado já normalizado não vira "outra mudança"). A tela calcula o que falta antes de enviar e mostra o aviso no lugar do Salvar, com a lista; a prévia nunca recusa o que o banco aceitaria. O corvo mostra "Preencher: <campo>" (`corvo.md`). Criar card, Duplicar e o passo de criação passam pelas portas de criação (`salvar_card_planejamento_inicial` etc.).
+-- **Card comprado:** o Salvar grava preço + card numa transação (`salvar_card_comprado_com_preco`); card importado/revenda ainda sem cadastro do produto volta ao jeito antigo (núcleo sem preço, preço depois); a revenda manda só o canal que mudou. Sem cadastro do produto, a tela refaz sozinha no mesmo Salvar (núcleo sem `_preco`, auto-criação do produto com a categoria preenchida, preço pelo passo separado). Com o Preço obrigatório na etapa, o núcleo do caminho de volta julga com o preço ainda vazio (a prévia NÃO é refeita: `tests/unit/preco-comprado-no-nucleo-hook.test.ts`, "decisão: NÃO refaz a prévia"): Salvar que mexe em outra coisa junto volta com "Para salvar, preencha: Preço" e nada é salvo (é o que o Manual diz). ⚠️ A SAÍDA desse caso (Preço obrigatório + card sem cadastro do produto + categoria vazia) NÃO está provada de ponta a ponta: a auto-criação precisa de categoria e grupo (`usePlanejamentoSave.ts:938-940`), e um Salvar que grava a categoria junto também volta pedindo o Preço; por isso o Manual não promete "salve só o preço". Item aberto (relatório da correção 1, §7). A tradução de `card_sem_produto_comprado` (`erro-mensagem.ts`) só aparece se a recusa escapar do caminho de volta (hoje não escapa: só o Sheet chama a função). Coleção, Subcoleção e Lançamento do comprado só se preenchem por este Sheet.
++- **Card comprado:** o Salvar grava preço + card numa transação (`salvar_card_comprado_com_preco`); card importado/revenda ainda sem cadastro do produto volta ao jeito antigo (núcleo sem preço, preço depois); a revenda manda só o canal que mudou. Sem cadastro do produto, a tela refaz sozinha no mesmo Salvar (núcleo sem `_preco`, auto-criação do produto com a categoria preenchida, preço pelo passo separado). Com o Preço obrigatório na etapa, o núcleo do caminho de volta julga com o preço ainda vazio (a prévia NÃO é refeita: `tests/unit/preco-comprado-no-nucleo-hook.test.ts`, "decisão: NÃO refaz a prévia"): Salvar que mexe em outra coisa junto volta com "Para salvar, preencha: Preço" e nada é salvo (é o que o Manual diz). **Saída do caso Preço obrigatório + card sem cadastro do produto (correção 2 do Deploy E):** `cadastro-antes-do-preco.ts` (`decidirCadastroAntesDoSalvar`, pura) + o passo logo antes da prévia em `usePlanejamentoSave.ts`: com o Preço exigido e ainda vazio no card salvo, o card comprado sem cadastro, grupo e Categoria no RASCUNHO e sem grade gravada no mesmo Salvar, o Salvar CRIA O CADASTRO ANTES (`criar_produto_no_card`, leitura de conferência que lança) e segue com o `rev` RELIDO depois da criação (a criação sobe o `rev` em +1 se o card não tinha REF, +0 se tinha: `revDepoisDeCriarCadastro`); o Importado grava Categoria + preço no mesmo Salvar. No Produto Acabado os campos de preço só existem com o cadastro: o 1º Salvar cria o cadastro, o Sheet fica aberto e a recusa traz "O cadastro … foi criado. Agora digite o Preço e salve de novo."; sem Categoria a recusa traz `TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO`. Criação que falha para o Salvar (etapa `cadastro`). Prova: `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts` ("nova_ordem_da_tela") + `tests/unit/cadastro-antes-do-preco.test.ts`. A tradução de `card_sem_produto_comprado` (`erro-mensagem.ts`) só aparece se a recusa escapar do caminho de volta (hoje não escapa: só o Sheet chama a função). Coleção, Subcoleção e Lançamento do comprado só se preenchem por este Sheet.
+ - **Editar em massa / Definir em massa** (`BulkEditDialog`): UMA RPC, `editar_cards_em_massa` (tudo ou nada, até 300 cards por vez); a prévia (`previa-massa.ts`, `ler-massa.ts`) mostra quais cards e campos bloqueiam e nada é gravado. Card Lacrado: a grade fica intacta.
+ 
+ ## Excluir card com produto em pedido de compra (Deploy E, parte (b) segurança, em construção; banco: `lacrado.md`)
+ 
+ - **Frase (dono, 27/dez):** "Este card tem produto em pedido de compra (OC nº <n>). Para excluir o card, tire antes o produto da OC." (`textoCardComOc`, `src/lib/lacrado-excluir.ts`; sem número, a mesma frase sem o parêntese). Vale OC encomendada e recebida. Aparece no "i" (`InfoHover`) do Excluir desabilitado do Sheet, na lista, no Excluir em lote e no "Limpar slot" do Plan. Tecido (`ModelCard`); a recusa `card_com_oc` do banco volta pela mesma frase (`mensagemErro` lê o DETAIL).
+ - **Ordem dos motivos e lote:** só leitura → Integração → Lacrado → OC. No lote (`dividirParaExcluir`/`excluirCardsEmLote`) cada card conta uma vez e lacrado + OC conta só como fechado; os textos dizem "N com produto em pedido de compra (tire antes o produto da OC)". O banco recusa o comando inteiro se um card do lote tiver OC, por isso a tela separa ANTES do DELETE.
+ - **Leitura `cards_com_oc`** (`useCardsComOc`, `src/hooks/`): blocos de 1.000 ids (o banco aceita 2.000, mas o PostgREST corta a resposta em 1.000 linhas SEM erro); bloco com erro, ou resposta que não é lista, LANÇA. O Excluir e o botão do lote só habilitam com a leitura em dia ("Conferindo os pedidos de compra…"); com erro: "Não foi possível conferir os pedidos de compra." e "Tentar de novo". O mesmo vale para o "Limpar slot" de um card do Plan. Tecido (T18): carregando ou com erro ele fica em cinza, com o motivo no "i" (e o "Tentar de novo" em linha própria no menu, no erro, só quando é a leitura o motivo que vale: com lacre, lançado, integrado ou OC já lida o botão não aparece); a vaga sem card não depende da leitura. A barra de ações do lote no celular quebra linha (`flex-wrap`) para caber em 360 px. O Plan. Tecido faz UMA leitura no `PlanTecidoSheet` e passa o resultado por prop ao `ModelCard` (nada de 1 consulta por card). Mutações de OC não invalidam `["cards-com-oc"]`: foco da janela, remontagem e toda recusa `card_com_oc` a renovam.
+ - **Manual:** Planejamento › Ações › "Excluir"; `tests/unit/manual-seguranca-b.test.ts`.
+diff --git a/src/components/planejamento/PlanejamentoDetail.tsx b/src/components/planejamento/PlanejamentoDetail.tsx
+index bc577610..330b8479 100644
+--- a/src/components/planejamento/PlanejamentoDetail.tsx
++++ b/src/components/planejamento/PlanejamentoDetail.tsx
+@@ -1366,21 +1366,21 @@ function PlanejamentoDetailConteudo({
+       decididasAoVivo: entradaAoVivo ? condicoesRecalculadas(entradaAoVivo) : ([] as string[]),
+     };
+   // `buildLinhasGradeRevenda` é só `linhasGradeComprado(gradeRevenda)` (função nova a cada render): a dependência de verdade é `gradeRevenda`, que está na lista.
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [
+     isEdit, modeloId, obrigCfg.pronto, obrigCfg.erro, obrigCfg.cfg, kanbanCard.kanbanCfg, kanbanCard.cond, kanbanCard.condProntas, kanbanCard.statusPlanejamento,
+     kanbanCard.modeloKanban.origem, kanbanCard.modeloKanban.status_desenvolvimento, kanbanCard.modeloKanban.ordem_criacao_enviada, kanbanCard.modeloKanban.lancado,
+     draft, baseDraft, bomBaseObrig, ficha.carregado, ficha.podeEditar, ficha.estado, podeEditarDev, refEditavel, podeEditarPlanejamento, podeEditarPreco, editaAtacado,
+     moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,
+   ]);
+-  const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
++  const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig, dicaCadastro } = usePlanejamentoSave({
+     conferirGradeRef, nomeCorCompradoRef,
+     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
+     refEditavel, travaIntegracao, revendaSaveRef,
+     draft, setDraft, draftLiveRef,
+     touchedRef, touchedEquipeRef, baseRef, revRef, retryRef, savingRef, conflitosRef, setConflitos, setUltimoMerge,
+     setEnviada, setLancado,
+     moLinhasRef, moBaseRef, setMoLinhasBase,
+     gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda,
+     // F3.4 — a grade do IMPORTADO grava pelo BOM (a da revenda por `salvar_grade_revenda`). Origem SALVA (a da grade).
+     gradeCompradoPeloBom: origemComprado === "importado",
+@@ -2863,21 +2863,21 @@ function PlanejamentoDetailConteudo({
+         </div>
+ 
+         {/* F3.3 — rodapé do mockup (gen_main.py:118-124): Voltar · Excluir · [Para enviar, falta…] · ⋯ · [Enviar Ordem de
+             Criação | Enviar à Explosão] · [Editar] · Salvar. Duplicar / Importar dados / Ficha Técnica / Cancelar Ordem de
+             Criação moram no ⋯ (§L). */}
+         {/* Campos obrigatórios (Deploy E, Task 9): o aviso fixo da etapa logo acima da barra de ações — o botão Salvar continua no lugar (preencher só o obrigatório tem de poder salvar); depois de uma recusa do
+             Salvar vira "Para salvar, preencha: …" enquanto o rascunho ainda deixa o campo vazio. Quem só LÊ o card não vê (não pode preencher nem salvar). */}
+         {!perm.sheetSomenteLeitura && (() => {
+           const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo, decididasNaRecusa: recusaObrigMemoriaRef.current?.decididas ?? [], decididasAgora: decididasAoVivo });
+           // só a RECUSA do Salvar (a que traz o título "Para salvar, preencha") é alerta para o leitor de tela; o aviso fixo da etapa é só um status
+-          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} />;
++          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} dica={aviso.titulo !== undefined ? dicaCadastro : null} />;
+         })()}
+         <div className="shrink-0 border-t bg-background px-4 py-3 flex flex-wrap items-center gap-2">
+           {/* Voltar: ESQUERDA — ícone no mobile, texto no desktop. */}
+           <Button variant="outline" onClick={requestClose} aria-label="Voltar" className="shrink-0 max-sm:aspect-square max-sm:px-0">
+             <ArrowLeft className="h-4 w-4 mr-1 max-sm:mr-0" />
+             <span className="max-sm:sr-only">Voltar</span>
+           </Button>
+           {/* R9 — o resto do rodapé (Excluir, ⋯, Enviar…, Editar) segue a trava de sempre; Voltar e Salvar ficam FORA (quem só edita a Peça Teste usa os dois). */}
+           <ReadOnlyScope value={perm.sheetSomenteLeitura}>
+           <fieldset disabled={perm.sheetSomenteLeitura} className={cn("contents", barraPonteiroFora)} data-testid="sheet-rodape-acoes">
+diff --git a/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts b/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
+new file mode 100644
+index 00000000..4c87da4b
+--- /dev/null
++++ b/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
+@@ -0,0 +1,119 @@
++// Deploy E (a) × (9B) — CORREÇÃO 2 da revisão final: card COMPRADO (Produto Acabado = revenda, Produto Importado) SEM cadastro do produto, com o PREÇO exigido na coluna do card e ainda vazio.
++// O que o banco faz nesse caso (provado em `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts`): `salvar_card_comprado_com_preco` recusa `card_sem_produto_comprado`; o caminho de volta (núcleo
++// sem `_preco`) é recusado por `obrigatorios_faltando … preco_venda_preenchido`; e a auto-criação do cadastro, que só roda DEPOIS do núcleo, nunca era alcançada. A pessoa via "preencha: Preço" e não saía.
++// A saída, só na tela (o banco não muda): quando o Preço é o que trava, o Salvar CRIA O CADASTRO ANTES (com o grupo e a Categoria do RASCUNHO, o mesmo `criar_produto_no_card` do botão e da auto-criação) e então segue
++// o caminho de sempre, com preço. Esta página tem só a decisão (PURA, testada em `tests/unit/cadastro-antes-do-preco.test.ts`) e as leituras/criação; a ordem das chamadas está em `usePlanejamentoSave.ts`.
++import { supabase } from "@/integrations/supabase/client";
++import { lerRefDoCard } from "./ref-do-card";
++import { criarProdutoNoCard, outraFamiliaTemProduto, type FamiliaProduto } from "./produto-sem-card";
++
++/** As condições de PREÇO (varejo e atacado) do catálogo de obrigatórios: o que o Salvar do card comprado só cumpre depois de existir o cadastro do produto. */
++export const CHAVES_PRECO_COMPRADO: readonly string[] = ["preco_venda_preenchido", "preco_atacado_preenchido"];
++
++/** Sem Categoria no rascunho a tela não tem como criar o cadastro: a recusa "falta Preço" diz o que fazer (a Categoria do rascunho é a que o cadastro usa). */
++export const TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO = "Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.";
++
++/** O cadastro nasceu NESTE Salvar e o resto do Salvar não passou (faltou o Preço, ou outro obrigatório): a pessoa precisa saber que o cadastro já existe e que o rascunho continua na tela. */
++export function textoCadastroCriadoAgora(tela: "Produto Acabado" | "Produto Importado", faltaPreco: boolean): string {
++  return `O cadastro do ${tela} foi criado.${faltaPreco ? " Agora digite o Preço e salve de novo." : " Confira o que falta e salve de novo."}`;
++}
++
++/** A recusa leva algum campo de preço? (o aviso só ganha a dica do cadastro quando a falta é o Preço). */
++export function faltaPreco(chaves: readonly string[]): boolean {
++  return chaves.some((k) => CHAVES_PRECO_COMPRADO.includes(k));
++}
++
++export type DecisaoCadastroAntes =
++  | { acao: "nao" }
++  /** Grupo e Categoria no rascunho: confira que o card NÃO tem cadastro (leitura fresca) e crie. */
++  | { acao: "criar"; familia: FamiliaProduto; grupoId: string; categoriaId: string }
++  /** O Preço trava mas o rascunho não tem grupo/Categoria: confira que o card NÃO tem cadastro e mostre `TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO`. */
++  | { acao: "pedir_categoria"; familia: FamiliaProduto };
++
++/**
++ * Este Salvar deve criar o cadastro ANTES (ou pedir a Categoria)? PURA. Só quando TODAS valem; qualquer dúvida = "nao" e o Salvar segue como sempre (o banco decide):
++ *  • card EXISTENTE comprado (revenda/importado) e a origem SALVA é a mesma do rascunho (a troca de origem no mesmo Salvar tem outro caminho: o banco recusa `vinculo_origem`);
++ *  • a prévia sabe o que o card exige (`exigidos` não nulo: config e condições carregadas) e algum campo de PREÇO é exigido E ainda não cumprido no card SALVO;
++ *  • quem salva edita o Planejamento e o módulo da família está ligado (o Importado também precisa do Produto Acabado ligado, para conferir a outra família — mesma guarda da auto-criação de depois);
++ *  • este Salvar NÃO grava a grade do comprado: com o cadastro criado antes, a grade do mesmo Salvar passaria a ser espelhada no produto (que nasce sem variantes) e o banco poderia recusar `grade_cor_sem_variante`.
++ *    Nesse caso o Salvar segue na ordem antiga (cadastro DEPOIS do núcleo), como sempre foi;
++ *  • (importado) o nome está preenchido, como na auto-criação de depois.
++ */
++export function decidirCadastroAntesDoSalvar(i: {
++  origem: string; origemSalva: string | null | undefined;
++  exigidos: readonly string[] | null; condSalva: Record<string, boolean> | null | undefined;
++  gravaGrade: boolean;
++  grupoId: string | null | undefined; categoriaId: string | null | undefined; nome: string | null | undefined;
++  paOn: boolean; piOn: boolean; podeEditarPlanejamento: boolean;
++}): DecisaoCadastroAntes {
++  const NAO: DecisaoCadastroAntes = { acao: "nao" };
++  if (i.origem !== "revenda" && i.origem !== "importado") return NAO;
++  if (i.origemSalva !== i.origem) return NAO;
++  if (!i.podeEditarPlanejamento || i.gravaGrade || !i.exigidos) return NAO;
++  const familia: FamiliaProduto = i.origem === "revenda" ? "acabado" : "importado";
++  if (familia === "acabado" ? !i.paOn : !(i.piOn && i.paOn)) return NAO;
++  if (familia === "importado" && !(i.nome ?? "").trim()) return NAO;
++  const cond = i.condSalva ?? {};
++  const precoTrava = i.exigidos.some((k) => CHAVES_PRECO_COMPRADO.includes(k) && cond[k] !== true);
++  if (!precoTrava) return NAO;
++  return i.grupoId && i.categoriaId ? { acao: "criar", familia, grupoId: i.grupoId, categoriaId: i.categoriaId } : { acao: "pedir_categoria", familia };
++}
++
++/**
++ * Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: +1; card com REF: +0 — provado no teste de integração). O Salvar que segue precisa do `rev` de DEPOIS da criação,
++ * senão o banco dá P0409. Só se aceita o `rev` relido quando é o congelado ou o congelado + 1: qualquer outro valor é outra pessoa salvando no meio, e aí o certo é o P0409 de verdade (a tela relê, mescla e tenta de novo).
++ * `null` = não aceita.
++ */
++export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null): number | null {
++  if (revCongelado === null || revRelido === null) return null;
++  return revRelido === revCongelado || revRelido === revCongelado + 1 ? revRelido : null;
++}
++
++/** O produto da família já existe para este card? Leitura com erro LANÇA (nunca vira "não tem" e cria um 2º espelho). */
++export async function compradoTemCadastro(familia: FamiliaProduto, modeloId: string): Promise<boolean> {
++  const { data, error } = await (supabase.from((familia === "acabado" ? "produtos_acabados" : "produtos_importados") as any) as any).select("id").eq("modelo_id", modeloId).maybeSingle();
++  if (error) throw error;
++  return !!data;
++}
++
++/** O `rev` de agora do card (leitura fresca). Erro lança. */
++export async function lerRevDoCard(modeloId: string): Promise<number | null> {
++  const { data, error } = await (supabase.from("modelos") as any).select("rev").eq("id", modeloId).single();
++  if (error) throw error;
++  const rev = (data as { rev?: unknown } | null)?.rev;
++  return typeof rev === "number" ? rev : null;
++}
++
++/** O que a tela manda em `criar_produto_no_card` (a auto-criação do Salvar e o botão "Criar produto acabado" usam estes mesmos campos). `ref` só quando há uma. */
++export function dadosDoCadastro(
++  d: { nome: string; categoria_principal_id: string | null; subcategoria1_id: string | null; subcategoria2_id: string | null; colecao_id: string | null; subcolecao?: string | null; semana?: string | null },
++  grupoId: string,
++  ref: string | null,
++): Record<string, unknown> {
++  return {
++    nome: d.nome,
++    ...(ref ? { ref } : {}),
++    grupo_id: grupoId,
++    categoria_id: d.categoria_principal_id,
++    subcategoria1_id: d.subcategoria1_id,
++    subcategoria2_id: d.subcategoria2_id,
++    colecao_id: d.colecao_id,
++    subcolecao: d.subcolecao || null,
++    semana: d.semana || null,
++  };
++}
++
++/**
++ * Cria o cadastro do card (a mesma `criar_produto_no_card` do botão e da auto-criação). Antes: o card já tem produto da outra família? então NÃO cria (devolve `"outra_familia"`; a auto-criação de depois avisa o texto de sempre).
++ * A REF: a que o card já tem; sem ela, a que a pessoa digitou no rascunho (`refDigitada`, só quando o campo está editável); sem nenhuma, o produto gera a dele e o vínculo a copia para o card.
++ * Qualquer erro SOBE como veio (leitura da REF, da outra família, a própria RPC): quem chama para e mostra.
++ */
++export async function criarCadastroAntesDoSalvar(i: {
++  familia: FamiliaProduto; modeloId: string; grupoId: string;
++  d: Parameters<typeof dadosDoCadastro>[0]; refDigitada: string;
++}): Promise<{ resultado: "criado"; refDoCard: string | null; refDigitada: string } | { resultado: "outra_familia" }> {
++  if (await outraFamiliaTemProduto(i.familia, i.modeloId)) return { resultado: "outra_familia" };
++  const refDoCard = await lerRefDoCard(i.modeloId);
++  await criarProdutoNoCard(i.familia, i.modeloId, dadosDoCadastro(i.d, i.grupoId, refDoCard || i.refDigitada || null));
++  return { resultado: "criado", refDoCard: refDoCard || null, refDigitada: i.refDigitada };
++}
+diff --git a/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts b/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+index 1932500d..57bbc79b 100644
+--- a/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
++++ b/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+@@ -14,20 +14,23 @@ import { supabase } from "@/integrations/supabase/client";
+ import { type Conflito } from "@/lib/colab/merge";
+ import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
+ import { PECA_TESTE_INERTE, type CapturaPT, type PecaTesteSave, type ResultadoSalvarPT } from "@/components/planejamento/planejamento-detail/usePecaTeste";
+ import { type MaoObraEditorLinha } from "@/components/planejamento/MaoObraEditor";
+ import { numOr0, draftFromModeloRow, type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
+ import { alinharIdsEquipe, idsEquipeAposSalvar } from "@/lib/equipe/merge-equipe";
+ import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
+ import { ehOrigemComprada } from "@/lib/origem";
+ import { erroValidacao } from "@/components/produto-acabado/shared";
+ import { criarProdutoNoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
++import {
++  compradoTemCadastro, criarCadastroAntesDoSalvar, decidirCadastroAntesDoSalvar, faltaPreco, lerRevDoCard, revDepoisDeCriarCadastro, textoCadastroCriadoAgora, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
++} from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
+ import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
+ import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
+ import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
+ import { lerGradeServidorComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
+ import { draftParaSalvar, normalizarDraftSalvo, CAMPOS_DEV_DRAFT, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
+ import {
+   FaltamObrigatoriosError, entradaDoSalvar, exigidosDoCard, faltamNoRascunho, faltasDoSalvarParaAviso, headerSoMudancas, moGravaNoSalvar, preverSalvar, textoParaSalvar, type ContextoObrig,
+ } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+ import { previaDoCardComLeituraFresca, type ClienteFresco } from "@/lib/obrigatorios/leitura-fresca-card";
+ import { precoEsvaziaCanal } from "@/lib/obrigatorios/preco-esvazia";
+@@ -331,20 +334,24 @@ export function usePlanejamentoSave({
+   // (mesma classe de bug que `draftLiveRef` resolve pro draft) — por isso todo acesso interno usa `fichaRef.current`.
+   const fichaRef = useRef(ficha);
+   fichaRef.current = ficha;
+   // E1 (delta da sobra §13.3) — o DIÁLOGO da confirmação da sobra pela proporção: estado aqui, render no `PlanejamentoDetail` (`ConfirmarSobraDialog`). `perguntaRef` guarda a Promise aberta do Salvar que
+   // está esperando a pessoa (Confirmar resolve, Cancelar rejeita `CanceladoPeloUsuario`); `confirmadasRef` = número da cor → a "foto" da linha NO MOMENTO de confirmar (`assinaturaSobra`) — o payload só
+   // manda `confirma_sobra: true` se a linha de agora ainda tem a mesma foto (retry do P0409 incluso). Zerada quando o núcleo grava e no Cancelar.
+   const [itensSobra, setItensSobra] = useState<ItemSobra[] | null>(null);
+   // Campos obrigatórios (Deploy E, Task 9) — as CHAVES que a última recusa do Salvar (a prévia daqui OU o banco) mandou preencher. O aviso do Sheet mostra a lista enquanto o rascunho ainda
+   // deixa o campo vazio; limpa quando um Salvar dá certo.
+   const [recusaObrig, setRecusaObrig] = useState<string[] | null>(null);
++  // Correção 2 do Deploy E (comprado sem cadastro × Preço exigido): a dica que acompanha a recusa do Salvar ("escolha a Categoria…" / "o cadastro foi criado, digite o Preço…"). O ref guarda o que o último Salvar
++  // decidiu (`soComPreco`: só vale se a recusa trouxer o Preço; `criou`: o cadastro nasceu NESTE Salvar, então o card mudou no banco); o state é o que o aviso do Sheet mostra. Limpos quando um Salvar dá certo.
++  const dicaCadastroRef = useRef<{ texto: string; soComPreco: boolean; criou: boolean } | null>(null);
++  const [dicaCadastro, setDicaCadastro] = useState<string | null>(null);
+   const perguntaRef = useRef<{ resolve: (r: ResultadoSobra) => void; reject: (e: unknown) => void } | null>(null);
+   const confirmadasRef = useRef<Map<number, string>>(new Map());
+   const perguntarSobra = (itens: ItemSobra[]) => new Promise<ResultadoSobra>((resolve, reject) => {
+     perguntaRef.current = { resolve, reject };
+     setItensSobra(itens);
+   });
+   const confirmarSobra = (r: ResultadoSobra) => {
+     const p = perguntaRef.current;
+     perguntaRef.current = null;
+     setItensSobra(null);
+@@ -491,20 +498,21 @@ export function usePlanejamentoSave({
+           bomRecarregando(chavesBomServidor(modeloId).map((k) => qc.isFetching({ queryKey: k }))),
+         );
+       const barradoPorGradeComprado = !!modeloId && gradeCompradoPeloBom && gradeRevendaDirty
+         && bomRecarregando(chavesBomServidor(modeloId).map((k) => qc.isFetching({ queryKey: k })));
+       if (barradoPorBom || barradoPorGradeComprado)
+         throw new Error("O BOM ainda está sendo conferido com o servidor — aguarde um instante e salve de novo.");
+       // Fonte do payload = o ESPELHO ao vivo do draft (bug-fix, receita do Dev — ver
+       // `draftParaSalvar` em helpers.ts para o porquê e o teste da semântica). A F3.2 usa este MESMO `d`
+       // (rascunho vivo) pra capturar o BOM/MO — não reimplementa o fix do retry (ruling do controlador).
+       const d = draftParaSalvar(draftLiveRef.current, draft);
++      dicaCadastroRef.current = null; // cada tentativa decide de novo (correção 2: cadastro antes do Preço)
+       // E2 — grade do COMPRADO com cor fora da proporção do produto: o aviso sai AQUI, antes de qualquer gravação (nenhuma chamada ao servidor). Vale para a revenda e para o importado (que grava a grade pelo BOM).
+       const gradeForaProporcao = isEdit && ehOrigemComprada(d.origem) ? (conferirGradeRef?.current?.() ?? null) : null;
+       if (gradeForaProporcao) throw erroValidacao(gradeForaProporcao);
+       // NCM só com 8 números (dono, 11/12/2026): preenchido e MUDADO precisa fechar 8 — recusa ANTES de qualquer gravação (o gatilho do banco
+       // também recusa, mas só depois de outras etapas do núcleo já terem entrado na fila). Só confere quando o NCM MUDOU em relação ao do
+       // servidor (`baseRef`; null no card novo = INSERT, que o banco confere sempre): salvar OUTRO campo de um card com NCM antigo curto
+       // ("111111") continua funcionando. Coluna que NÃO vai no payload (trava da Integração, ou sem permissão do Planejamento) nem é conferida.
+       if (podeEditarPlanejamento && !travaIntegracao?.has("ncm") && ncmMudouInvalido(d.ncm, baseRef.current?.draft.ncm))
+         throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
+       // Fix round 1 (C1, CRÍTICO) — `revCongelado` no MESMO ponto síncrono em que `d` é congelado. Antes, o
+@@ -657,20 +665,22 @@ export function usePlanejamentoSave({
+           // Pré-checagem = ANTES de qualquer gravação: aqui "nada foi salvo" é verdade (texto próprio, com a dica da família).
+           if (bloqueados.length > 0) throw new RecusaEsperadaError(textoBloqueioCategoriaCard(bloqueados[0]));
+         }
+       }
+       let savedId: string | null = isEdit ? modeloId : null;
+       // O preço do comprado deste Salvar (montado no ramo do card existente, mais abaixo; vazio no card novo, que grava o preço pelo passo separado depois da criação).
+       let montagemPreco: MontagemPreco = SEM_PRECO;
+       // CAMINHO DE VOLTA (Task 9B-fix): o banco recusou a função do preço porque o card ainda não tem o cadastro do produto comprado (`card_sem_produto_comprado`, as 2 formas) — o núcleo salvou SEM o `_preco` e o preço
+       // grava DEPOIS da auto-criação do produto, pelo passo separado (`gravarPrecoSeparado`), como antes da 9B. Vale também no card existente.
+       let precoPeloCaminhoAntigo = false;
++      // Correção 2 do Deploy E: o cadastro do produto que ESTE Salvar criou ANTES do núcleo (card comprado sem cadastro com o Preço exigido); vira o `autoProduto` do aviso de sucesso.
++      let criouCadastroAntes: { tela: "Produto Acabado" | "Produto Importado" } | null = null;
+       // Card NOVO: falhas dos passos pós-INSERT (tecidos/insumos/grade/M.O.), juntadas e lançadas UMA vez no fim (M1/M2).
+       const falhasCriacao: FalhaPosCriacao[] = [];
+       // #Erro marcado nas etapas seguintes: vem do retorno da RPC do núcleo (`revisao_marcada`); card novo nunca marca.
+       let etapasMarcadas: string[] = [];
+       if (isEdit && modeloId) {
+         // Integração (F4, Task 21, RULING) — colunas travadas OMITIDAS do payload aqui, no ÚLTIMO instante
+         // antes do UPDATE (depois de TODAS as regras acima já terem montado/normalizado o payload inteiro):
+         // reenviar o valor canonizado do Sheet (NCM formatado, título NULL-vs-calculado, medidas, REF) pode
+         // divergir byte a byte do valor gravado e disparar 42501 no gatilho do banco, derrubando o save do
+         // card INTEIRO. Omitir (não apenas desabilitar o input) faz o UPDATE nem tentar tocar a coluna.
+@@ -752,20 +762,70 @@ export function usePlanejamentoSave({
+         montagemPreco = ehOrigemComprada(d.origem)
+           ? montarPrecoComprado({ savedId: modeloId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, precoBase: precoBaseCongelado, revendaCongelada })
+           : SEM_PRECO;
+         let headerNucleo: Record<string, unknown> = payload;
+         // O cabeçalho do CAMINHO DE VOLTA (sem o `_preco`): decidido contando o preço como NÃO cumprido, igual a antes da 9B — com Preço exigido ainda vazio o núcleo recebe só o que mudou, e um Salvar só de preço não vira "outra mudança".
+         let headerNucleoSemPreco: Record<string, unknown> = payload;
+         // N6 (revisão final, regra 12): o `_preco` que ESVAZIA o preço fixo de um canal pode fazer o card voltar de coluna DEPOIS que o preço grava (o banco fotografa a posição depois do `_preco`), e a prévia lê a
+         // posição de antes: ela recusaria o que o banco aceita. Nesse Salvar a prévia NÃO decide (`exigidos = null`, como config ainda carregando) e o banco julga.
+         const ctxObrig = obrigRef?.current ?? null;
+         const exigidosObrig = precoEsvaziaCanal(montagemPreco.preco) ? null : exigidosDoCard(ctxObrig);
++        // CORREÇÃO 2 (Deploy E, achado da revisão final) — card COMPRADO sem cadastro do produto, com o PREÇO exigido na coluna e ainda vazio: o banco recusa `card_sem_produto_comprado` e o caminho de volta
++        // (núcleo sem `_preco`) recusa o Preço, então a auto-criação de DEPOIS do núcleo nunca era alcançada e a pessoa não saía do "preencha: Preço". Aqui o cadastro é criado ANTES, com o grupo e a Categoria
++        // do rascunho (`criar_produto_no_card`, o mesmo do botão e da auto-criação), e o Salvar segue como sempre — com preço, no Importado. No Produto Acabado os campos de preço só aparecem COM o cadastro: este Salvar
++        // cria o cadastro, o Sheet fica aberto com o rascunho, e a prévia logo abaixo recusa o Preço com a dica de digitá-lo e salvar de novo. Sem grupo/Categoria no rascunho só se avisa o que fazer.
++        // Decisão e guardas em `decidirCadastroAntesDoSalvar` (pura, testada). Leitura que falha ou criação que falha PARA (nada se decide por "vazio" de consulta que pode ter falhado); o cadastro, se nasceu, fica ligado ao card.
++        let revBaseSalvar = revCongelado;
++        {
++          const cat = categorias.find((c) => c.id === d.categoria_principal_id);
++          const decisao = decidirCadastroAntesDoSalvar({
++            origem: d.origem, origemSalva: baseCongelada?.origem, exigidos: exigidosObrig, condSalva: ctxObrig?.cond,
++            gravaGrade: gradeRevendaParaRpc !== null || bom.gradeExterna !== null,
++            grupoId: cat?.grupo_id, categoriaId: d.categoria_principal_id, nome: d.nome, paOn, piOn, podeEditarPlanejamento,
++          });
++          if (decisao.acao !== "nao") {
++            const tela = decisao.familia === "acabado" ? "Produto Acabado" : "Produto Importado";
++            try {
++              if (!(await compradoTemCadastro(decisao.familia, modeloId))) {
++                if (decisao.acao === "pedir_categoria") {
++                  dicaCadastroRef.current = { texto: TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO, soComPreco: true, criou: false };
++                } else {
++                  const refDigitada = podeEditarDev && refEditavel ? (d.ref ?? "").trim() : "";
++                  const criado = await criarCadastroAntesDoSalvar({ familia: decisao.familia, modeloId, grupoId: decisao.grupoId, d, refDigitada });
++                  if (criado.resultado === "criado") {
++                    criouCadastroAntes = { tela };
++                    dicaCadastroRef.current = { texto: textoCadastroCriadoAgora(tela, faltaPreco(exigidosObrig ?? [])), soComPreco: false, criou: true };
++                    // o produto e o card mudaram no banco: as telas que os leem se refazem (o `onSuccess` pode não rodar se o Salvar for recusado logo abaixo)
++                    for (const k of [["pa-produto-modelo", modeloId], ["plan-comprado-produto", modeloId], ["plan-kanban-cond", modeloId]]) void qc.invalidateQueries({ queryKey: k });
++                    // REF: o produto novo gerou a dele e o vínculo a copiou para o card. Sem REF digitada, o cabeçalho NÃO leva a `ref` vazia do rascunho (ela apagaria a que acabou de nascer).
++                    if (!refDigitada) delete payload.ref;
++                  }
++                }
++              }
++            } catch (eCad) {
++              if (eCad && typeof eCad === "object") (eCad as any).etapaFalha = "cadastro";
++              throw eCad;
++            }
++            if (criouCadastroAntes) {
++              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for o congelado ou o seguinte; outro valor = alguém salvou no meio (P0409 de verdade).
++              let revAgora: number | null = null;
++              try { revAgora = await lerRevDoCard(modeloId); } catch { revAgora = null; }
++              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora);
++              if (revOk === null) {
++                const conflito: any = new Error("conflito_versao: o registro foi salvo por outra pessoa");
++                conflito.code = "P0409";
++                throw conflito;
++              }
++              revBaseSalvar = revOk;
++            }
++          }
++        }
+         if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada && ctxObrig) {
+           const comprado = ehOrigemComprada(d.origem);
+           // A entrada da prévia para um par (exigidos, condições salvas): a conta de agora (cache da tela) e, se ela recusar, a refeita com o card relido.
+           const entradaCom = (exigidos: string[], condSalva: Record<string, boolean>) => entradaDoSalvar({
+             exigidos, condSalva, header: payload, base: baseCongelada as unknown as Record<string, unknown>,
+             bom: { gravar: bom.gravar, snapshot: bom.snapshot, snapshotBase: bom.snapshotBase, estado: bom.estado },
+             colaboradores: { enviados: podeEditarDev ? d.colaboradores : null, base: baseCongelada.colaboradores },
+             mo: { enviadas: moLinhasEnviadas, grava: moParaRpc !== null },
+             gradeComprado: comprado
+               ? { grava: gradeRevendaParaRpc !== null || bom.gradeExterna !== null, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) }
+@@ -785,35 +845,35 @@ export function usePlanejamentoSave({
+           if (faltamNoRascunho(entrada).length > 0) headerNucleo = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
+           // Caminho de volta: a MESMA entrada sem o preço (não vai no `_preco`, então não conta como cumprido). Não refaz a prévia (nada é lançado aqui): só escolhe o cabeçalho; quem recusa, se for o caso, é o banco.
+           if (montagemPreco.preco) {
+             const { precoNoSalvar: _semPreco, ...entradaSemPreco } = entrada;
+             if (faltamNoRascunho(entradaSemPreco).length > 0) headerNucleoSemPreco = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
+           }
+         }
+         let retornoNucleo: Awaited<ReturnType<typeof salvarCardPlanejamento>>;
+         try {
+           retornoNucleo = await salvarCardPlanejamento({
+-            modeloId, header: headerNucleo, revBase: revCongelado, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
++            modeloId, header: headerNucleo, revBase: revBaseSalvar, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
+             // Equipe (Cronograma & Pilotos dinâmico): estado completo da lista, só com permissão do Dev (sem ela o servidor mantém). Salvar
+             // sem mudança não escreve nada no banco (o `_core` compara) — não sobe o `rev` nem recria as linhas.
+             colaboradores: podeEditarDev ? d.colaboradores : null,
+             // Preço do comprado na MESMA transação (ver `montagemPreco` acima); `null` = o núcleo sozinho.
+             preco: montagemPreco.preco,
+           });
+         } catch (eNucleo) {
+           if (montagemPreco.preco && ehRecusaCardSemProdutoComprado(eNucleo)) {
+             // CAMINHO DE VOLTA — o banco recusou ANTES de gravar qualquer coisa (a função do preço confere o produto antes do passo que grava; a chamada é uma transação só): refazer não duplica nada. O núcleo salva SEM o
+             // `_preco` (mesmo `revCongelado`) e o preço grava no fim, depois da auto-criação do produto (`gravarPrecoSeparado`). Outra recusa qualquer (preço inválido/fechado, faltas, P0409) NÃO entra aqui.
+             precoPeloCaminhoAntigo = true;
+             try {
+               retornoNucleo = await salvarCardPlanejamento({
+-                modeloId, header: headerNucleoSemPreco, revBase: revCongelado, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
++                modeloId, header: headerNucleoSemPreco, revBase: revBaseSalvar, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
+                 colaboradores: podeEditarDev ? d.colaboradores : null,
+                 preco: null,
+               });
+             } catch (eVolta) {
+               if (eVolta && typeof eVolta === "object") (eVolta as any).etapaFalha = "nucleo";
+               throw eVolta;
+             }
+           } else {
+             // Falha do núcleo = NADA foi gravado (transação atômica). O `onError` mostra uma mensagem só; P0409 segue pro merge/retry.
+             if (eNucleo && typeof eNucleo === "object") (eNucleo as any).etapaFalha = "nucleo";
+@@ -912,21 +972,23 @@ export function usePlanejamentoSave({
+       // manual `criarProdutoAcabado` abaixo (grupo via categorias_produto.grupo_id +
+       // colecao_id/subcolecao/semana herdados do modelo). O botão manual continua existindo
+       // pros modelos antigos sem produto (ex.: cards revenda de antes desta mudança).
+       // Best-effort: qualquer erro aqui (inclusive a trava 1:1 `enforce_unique_fk` numa
+       // corrida de save duplo) é capturado e NUNCA quebra o save do card — o "Modelo salvo"
+       // já é verdade nesse ponto (header + MO já persistiram).
+       // P-53 A (fix 1, m-1) — a auto-criação do espelho é a MESMA ação do botão manual "Criar produto
+       // acabado" (ação de ciclo do Planejamento, gated por `perm.podeAcoesPlanejamento` na UI) — sem
+       // `podeEditarPlanejamento` aqui, quem só edita o Dev criaria o espelho pelo save de um campo
+       // do Dev (ex.: trocar a origem não é nem preciso; qualquer Salvar dispara este passo).
+-      let autoProduto: { criou: boolean; semColecao: boolean; tela?: string } | null = null;
++      let autoProduto: { criou: boolean; semColecao: boolean; tela?: string } | null = criouCadastroAntes
++        ? { criou: true, semColecao: !d.colecao_id, ...(criouCadastroAntes.tela === "Produto Importado" ? { tela: "Produto Importado" } : {}) }
++        : null;
+       if (savedId && d.origem === "revenda" && paOn && podeEditarPlanejamento) {
+         try {
+           const { data: existente, error: existenteErr } = await supabase
+             .from("produtos_acabados" as any)
+             .select("id")
+             .eq("modelo_id", savedId)
+             .maybeSingle();
+           // T7 M-1 (T18): leitura que falhou NUNCA vira "não existe" (criaria o 2º espelho). Lança → o catch abaixo mantém o save do card, avisa e NÃO cria.
+           if (existenteErr) throw existenteErr;
+           // F3.4 — R3 do G-plano F3.4 (invariante #13): nunca o 2º espelho. E2 (T6-f1d): confere o Produto Importado SEMPRE, com o módulo ligado ou não (módulo desligado: a RLS devolve vazio e o banco
+@@ -1047,20 +1109,21 @@ export function usePlanejamentoSave({
+         // o `savedDraft` tem que ecoar o valor CRU que já estava (não normalizar), senão o próximo merge acha
+         // "alguém salvou agora".
+         autoProduto, savedDraft: normalizarDraftSalvo(d, podeEditarPreco), savedId, etapasMarcadas,
+         consumoOuAviamento: bom.gravar && (bom.flags.consumo || bom.flags.aviamentos),
+         resolucaoTrava, precosServidorPosRpc, pecaTeste: etapaPT,
+       };
+     },
+     onSuccess: async (result) => {
+       // Campos obrigatórios (Task 9): um Salvar que deu certo apaga a recusa do anterior (o aviso fixo volta a ser a conta ao vivo).
+       setRecusaObrig(null);
++      setDicaCadastro(null);
+       // R9 (Ruling 11) — Salvar da Peça Teste SOZINHA: onSuccess mínimo (não re-baseia o draft do card nem chama o `onSaved` do host).
+       if (result && "somentePecaTeste" in result) {
+         const etapa = result.pecaTeste;
+         if (!etapa) { toast.info("Nenhuma alteração da Peça Teste para salvar."); return; }
+         avisarPecaTeste(etapa, false);
+         invalidarAposPecaTeste(qc, modeloId);
+         return;
+       }
+       const etapasMarcadas = result?.etapasMarcadas ?? [];
+       if (etapasMarcadas.length > 0) {
+@@ -1338,28 +1401,33 @@ export function usePlanejamentoSave({
+       if (!isEdit && result?.savedId) onCreated?.(result.savedId);
+     },
+     onError: async (e: any) => {
+       // Fix round 1 (m2/M-1 das revisões) — 42501 `integracao_travado:` significa que o estado local de
+       // `["integracao-estado", tenantId]` estava desatualizado (stale até 30s, ou o produto foi marcado DEPOIS
+       // que esta tela abriu — refetchOnMount cobre a abertura, não o meio da sessão): invalida a query pra o
+       // PRÓXIMO clique em Salvar já vir com a trava certa e omitir a coluna, em vez de repetir o mesmo 42501.
+       // m1 (final-review) — virou o helper compartilhado `invalidarEstadoSeTravado` (trava.ts), reusado por
+       // PA/PI/Plan.Produto (o code-review achou 3 telas sem este guard).
+       invalidarEstadoSeTravado(qc, e);
++      // Correção 2 do Deploy E: o cadastro nasceu neste Salvar (o `rev` e a REF do card mudaram no banco) e o Salvar não passou: o card se relê para o próximo Salvar sair pelo caminho com cadastro.
++      if (dicaCadastroRef.current?.criou) void qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
+       // CAMPOS OBRIGATÓRIOS (Deploy E, Task 9) — recusa por campo obrigatório vazio: a da PRÉVIA (`FaltamObrigatoriosError`, nada foi ao servidor) ou a do BANCO (P0001 `obrigatorios_faltando:`). Aviso fixo com a
+       // lista + um toast; SEM merge/retry de conflito (não é conflito: o rascunho fica intacto) e SEM o toast genérico. Vem ANTES de todo outro caminho. O card novo já inserido (falha numa porta de criação
+       // fora da janela do marcador) segue o ramo logo abaixo, que traduz o erro por `mensagemErro`.
+       // A do BANCO só conta quando veio do NÚCLEO (`etapaFalha === "nucleo"`, nada foi gravado): um P0001 de um passo de FORA do núcleo (que roda depois dele) não diz "Para salvar…" de um card que já salvou.
+       const faltasObrig = e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null;
+       if (faltasObrig !== null) {
+         setRecusaObrig(faltasObrig);
+-        toast.error(textoParaSalvar(faltasObrig));
++        // a dica do cadastro (escolher a Categoria / o cadastro foi criado): a de "escolher a Categoria" só quando a falta é o Preço
++        const dicaCad = dicaCadastroRef.current && (!dicaCadastroRef.current.soComPreco || faltaPreco(faltasObrig)) ? dicaCadastroRef.current.texto : null;
++        setDicaCadastro(dicaCad);
++        toast.error(dicaCad ? `${textoParaSalvar(faltasObrig)} ${dicaCad}` : textoParaSalvar(faltasObrig));
+         // Recusa do banco = o servidor foi acionado: um BOM alheio que chegou em voo pode ter deixado o cache velho (mesma razão do ramo genérico abaixo). A da prévia não saiu daqui.
+         if (!(e instanceof FaltamObrigatoriosError)) fichaRef.current.invalidarBom();
+         return;
+       }
+       // F3.1 — card NOVO já INSERIDO que falhou numa gravação seguinte (tecidos/grade/MO): mostra o erro, atualiza
+       // a lista e abre o Sheet do card criado — o usuário confere e salva de lá (UPDATE). Nunca um 2º INSERT.
+       if (!isEdit && criadoIdRef.current) {
+         // Ajuste (set/2026): mensagem específica por etapa quando dá pra identificar (marcada em
+         // `e.etapaFalha` no mutationFn acima) — a mão de obra digitada some na remontagem do Sheet
+         // (o MaoObraEditor reseta com o baseline do servidor), então o aviso precisa dizer isso.
+@@ -1563,20 +1631,25 @@ export function usePlanejamentoSave({
+       if (e?.etapaFalha === "nucleo") {
+         // 40P01: o texto já diz que nada se perdeu e que é só salvar de novo — sem o prefixo (diria "nada foi gravado" duas vezes).
+         // `mensagemErroAoContinuar`: o Salvar que troca a origem (ou outro campo que reposiciona o card) pode ser recusado pelo banco com `obrigatorios_faltando_mover`; a pessoa está salvando, não movendo ("Para continuar, preencha: …").
+         toast.error(textoCard === TEXTO_SALVOU_AO_MESMO_TEMPO ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErroAoContinuar(e, "Tente de novo.")}`);
+         return;
+       }
+       // Fix round 1 (M-3, review Task 22) — n1 (preço fixo do importado) é o ÚLTIMO passo do mutationFn: quando
+       // falha, o header/BOM/MO do resto do card JÁ comitaram. Mesmo padrão do `etapaFalha === "cad"` acima —
+       // mensagem específica em vez do fallback genérico "Erro", pra o usuário saber que só o PREÇO ficou de fora
+       // (e não precisa refazer o resto do card, só salvar de novo pra regravar o preço).
++      // Correção 2 do Deploy E: falha ao criar o cadastro do produto ANTES do núcleo (leitura de conferência, REF, a RPC) — o Salvar parou ali, NADA do card foi gravado e o rascunho segue na tela.
++      if (e?.etapaFalha === "cadastro") {
++        toast.error(`Não foi possível criar o cadastro do produto — nada foi salvo. ${textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, "Tente de novo.")}`);
++        return;
++      }
+       if (e?.etapaFalha === "preco") {
+         const detalhe = mensagemErro(e, "erro desconhecido");
+         toast.error(`O card foi salvo, mas o preço NÃO — salve de novo antes de fechar. (${detalhe})`);
+         return;
+       }
+       // Fix round 2 (N-2) — a RPC de preço fixo JÁ teve sucesso quando este erro acontece (só a RELEITURA
+       // pós-RPC falhou) — mensagem distinta de `etapaFalha==="preco"` pra não dizer que o preço não foi salvo
+       // quando ele FOI. `mensagemErro` some pra propósito: o texto é fixo, sem detalhe técnico (a falha é
+       // sempre transitória — rede/timeout na releitura — e o próximo Salvar resolve sozinho, mesmo sem toque).
+       if (e?.etapaFalha === "preco-leitura") {
+@@ -1646,21 +1719,21 @@ export function usePlanejamentoSave({
+       await save.mutateAsync(undefined);
+     } catch (e) {
+       if (e && typeof e === "object") (e as any).salvarFalhou = true;
+       throw e;
+     } finally {
+       // No P0409 o onError já disparou o retry, que segura `savingRef` até o fim dele.
+       if (!retryRef.current) savingRef.current = false;
+     }
+   };
+ 
+-  return { save, handleSave, salvarAntes, dialogoSobra: { itens: itensSobra, confirmar: confirmarSobra, cancelar: cancelarSobra }, recusaObrig };
++  return { save, handleSave, salvarAntes, dialogoSobra: { itens: itensSobra, confirmar: confirmarSobra, cancelar: cancelarSobra }, recusaObrig, dicaCadastro };
+ }
+ 
+ 
+ /** O que `montarPrecoComprado` decidiu para o card comprado neste Salvar. `preco` null = nada de preço a gravar. */
+ export type MontagemPreco = {
+   preco: PrecoComprado | null;
+   /** Os canais que o `preco` toca (varejo = `preco_venda`, atacado = `preco_atacado`): a prévia dos obrigatórios os conta como cumpridos. */
+   canais: { venda: boolean; atacado: boolean };
+ };
+ const SEM_PRECO: MontagemPreco = { preco: null, canais: { venda: false, atacado: false } };
+diff --git a/src/components/shared/AvisoObrigatorios.tsx b/src/components/shared/AvisoObrigatorios.tsx
+index ae3e5123..22d681f3 100644
+--- a/src/components/shared/AvisoObrigatorios.tsx
++++ b/src/components/shared/AvisoObrigatorios.tsx
+@@ -1,22 +1,22 @@
+ import { AlertTriangle } from "lucide-react";
+ import { rotulosDasFaltas } from "@/lib/obrigatorios/erro";
+ 
+ /**
+  * Campos obrigatórios em 2 níveis (Deploy E, Task 9) — o aviso fixo do Sheet ("Campos obrigatórios nesta etapa: NCM, Categoria.") e o da recusa do Salvar
+  * ("Para salvar, preencha: …"). `faltam` são as CHAVES dos campos (as do catálogo); a tela mostra o nome de cada um, sem repetir. Sem faltas não desenha nada.
+- * Acessibilidade: o aviso FIXO muda a cada tecla (`role="status"`, anúncio educado — um alerta repetiria o anúncio a cada mudança da lista); só a RECUSA do Salvar (`recusa`) é `role="alert"`.
++ * `dica` (só na recusa do Salvar): uma frase a mais dizendo o que fazer (ex.: escolher a Categoria para o cadastro do produto ser criado). Acessibilidade: o aviso FIXO muda a cada tecla (`role="status"`, anúncio educado — um alerta repetiria o anúncio a cada mudança da lista); só a RECUSA do Salvar (`recusa`) é `role="alert"`.
+  */
+-export function AvisoObrigatorios({ faltam, titulo = "Campos obrigatórios nesta etapa", recusa = false, className }: { faltam: readonly string[]; titulo?: string; recusa?: boolean; className?: string }) {
++export function AvisoObrigatorios({ faltam, titulo = "Campos obrigatórios nesta etapa", recusa = false, dica = null, className }: { faltam: readonly string[]; titulo?: string; recusa?: boolean; dica?: string | null; className?: string }) {
+   const rotulos = rotulosDasFaltas([...faltam]);
+   if (rotulos.length === 0) return null;
+   return (
+     <div
+       role={recusa ? "alert" : "status"}
+       data-testid="aviso-obrigatorios"
+       className={`flex shrink-0 items-start gap-2 border-t bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100${className ? ` ${className}` : ""}`}
+     >
+       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+-      <span>{titulo}: {rotulos.join(", ")}.</span>
++      <span>{titulo}: {rotulos.join(", ")}.{dica ? ` ${dica}` : ""}</span>
+     </div>
+   );
+ }
+diff --git a/src/lib/manual/conteudo/criacao.ts b/src/lib/manual/conteudo/criacao.ts
+index a4b49476..a51f7807 100644
+--- a/src/lib/manual/conteudo/criacao.ts
++++ b/src/lib/manual/conteudo/criacao.ts
+@@ -508,21 +508,21 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
+         ] },
+         p("NÃO trava: o Salvar da Explosão sem enviar, o PCP, o CQ, Lançar e desfazer o lançamento, o preço de venda na lista do Planejamento, o Exportar dados, o OTB e o Produto relacionado (conjunto)."),
+       ] },
+       { campo: "obrig_envio", rotulo: "Envio à Explosão e ao PCP", ajuda: [
+         p("Com o interruptor de envio ligado no card “Campos obrigatórios” (ele vem ligado), “Enviar à Explosão” e, na Explosão, “Enviar para PCP” e “Reenviar para PCP” exigem os obrigatórios que o card já alcançou, e a tela mostra a lista do que falta. O botão Salvar da Explosão NÃO confere, nem quando refaz a baixa de um produto que já foi enviado: só os botões de enviar conferem. Um card em Reprovado não vai ao PCP."),
+         p("Com o interruptor desligado, o envio deixa de conferir os obrigatórios. Mesmo assim ele continua impedido quando a coluna exigida vem antes da coluna do envio, porque nesse caso o card ainda não chegou lá."),
+       ] },
+       { campo: "obrig_produtos", rotulo: "Produto Acabado, Produto Importado e card comprado", ajuda: [
+         p("O Salvar de cada produto confere o card como ele está agora. O aviso mostra o produto e os campos que faltam, acima dos botões, e os outros produtos do lote seguem salvando. Na mão de obra dos cartões, o aviso diz “preencha no card do produto”."),
+         p("No Produto Acabado, o preço e o produto salvam numa gravação só: se algo falta, aparece “Nada foi salvo” e nada fica gravado. Um canal de preço fechado, com preço alterado, recusa o Salvar inteiro. Se você esvaziar um preço exigido, a tela não barra: quem decide é o servidor."),
+-        p("No card comprado (Produto Acabado ou Importado vindo do Sheet), o Salvar grava o preço e o card juntos. Se o card ainda não tem cadastro do produto, o Salvar salva o card, cria o cadastro do produto (precisa da categoria preenchida) e grava o preço logo em seguida, tudo no mesmo Salvar (em passos seguidos, não numa gravação só). Se o Preço é obrigatório nessa etapa, o preço só entra depois que o cadastro nasce; então um Salvar que muda outra coisa junto volta pedindo o Preço e nada é salvo."),
++        p("No card comprado (Produto Acabado ou Importado vindo do Sheet), o Salvar grava o preço e o card juntos. Se o card ainda não tem cadastro do produto, o Salvar salva o card, cria o cadastro do produto (precisa da categoria preenchida) e grava o preço logo em seguida, tudo no mesmo Salvar (em passos seguidos, não numa gravação só). Se o Preço é obrigatório nessa etapa e o card ainda não tem cadastro, com a Categoria escolhida o Salvar cria o cadastro primeiro e grava o preço no mesmo Salvar (Produto Importado). No Produto Acabado os campos de preço só aparecem depois que o cadastro existe: o primeiro Salvar cria o cadastro, o card continua aberto e você digita o Preço e salva de novo. Sem a Categoria, o aviso pede para escolhê-la."),
+         p("Coleção, Subcoleção e Lançamento (e, no Importado, a Categoria e as Subcategorias) se preenchem pelo Sheet do card. Mexer neles pela tela do produto, com obrigatório vazio, não salva."),
+       ] },
+       { campo: "obrig_corvo_isentas", rotulo: "O corvo e os campos que nunca são julgados", ajuda: [
+         p("O corvo mostra “Preencher: <campo>” para cada obrigatório que falta, e leva você até o campo. Veja a seção “O corvo”."),
+         p("Só aparecem para escolher os campos do produto. Não entram: ações com botão (fechar, lacrar, enviar a Ordem, lançar), aprovações de outra pessoa, a REF e os SKUs gerados pelo sistema. Outros campos são digitados mas nunca julgados: REF digitada à mão, markup, custo simulado, status do Planejamento, modelo base, motivo do cancelamento, Lacrado e proporções."),
+       ] },
+       { campo: "obrig_recusou", rotulo: "O que fazer quando o Salvar recusar", ajuda: [
+         { tipo: "lista", itens: [
+           "Leia o aviso: ele diz o produto e o campo que falta. Preencha esse campo (ou só os obrigatórios) e salve de novo.",
+           "Campo exigido travado pela Integração: destrave na Integração (quem administra o sistema desfaz a integração).",
+diff --git a/tests/unit/cadastro-antes-do-preco.test.ts b/tests/unit/cadastro-antes-do-preco.test.ts
+new file mode 100644
+index 00000000..253454c4
+--- /dev/null
++++ b/tests/unit/cadastro-antes-do-preco.test.ts
+@@ -0,0 +1,115 @@
++// Correção 2 do Deploy E: a decisão PURA de criar o cadastro do card comprado ANTES do Salvar (Preço exigido e vazio, sem cadastro) e o aceite do `rev` relido depois da criação.
++import { describe, it, expect, vi } from "vitest";
++import { readFileSync } from "node:fs";
++import { resolve } from "node:path";
++
++vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
++
++import {
++  dadosDoCadastro, decidirCadastroAntesDoSalvar, faltaPreco, revDepoisDeCriarCadastro, textoCadastroCriadoAgora, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
++} from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
++
++const base = {
++  origem: "importado", origemSalva: "importado", exigidos: ["preco_venda_preenchido", "ncm_preenchido"], condSalva: { preco_venda_preenchido: false } as Record<string, boolean>,
++  gravaGrade: false, grupoId: "g1", categoriaId: "c1", nome: "Camisa", paOn: true, piOn: true, podeEditarPlanejamento: true,
++};
++
++describe("decidirCadastroAntesDoSalvar", () => {
++  it("Importado com Preço exigido e vazio, grupo e Categoria no rascunho: cria", () => {
++    expect(decidirCadastroAntesDoSalvar(base)).toEqual({ acao: "criar", familia: "importado", grupoId: "g1", categoriaId: "c1" });
++  });
++  it("Produto Acabado (revenda): cria com a família 'acabado' e só precisa do módulo do Produto Acabado", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, origem: "revenda", origemSalva: "revenda", piOn: false })).toEqual({ acao: "criar", familia: "acabado", grupoId: "g1", categoriaId: "c1" });
++  });
++  it("sem grupo ou sem Categoria no rascunho: só pede a Categoria", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, categoriaId: null })).toEqual({ acao: "pedir_categoria", familia: "importado" });
++    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: null })).toEqual({ acao: "pedir_categoria", familia: "importado" });
++    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: undefined, categoriaId: undefined })).toEqual({ acao: "pedir_categoria", familia: "importado" });
++  });
++  it("atacado exigido e vazio também conta", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, exigidos: ["preco_atacado_preenchido"], condSalva: {} }).acao).toBe("criar");
++  });
++  it("Preço já cumprido no card salvo, ou nenhum preço exigido: não muda nada (o Salvar segue na ordem de sempre)", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, condSalva: { preco_venda_preenchido: true } }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, exigidos: ["ncm_preenchido"] }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, exigidos: [] }).acao).toBe("nao");
++  });
++  it("a prévia não sabe o que o card exige (config/condições ainda carregando): não decide", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, exigidos: null }).acao).toBe("nao");
++  });
++  it("card interno, ou origem que muda neste Salvar (a salva é outra): não", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, origem: "interno", origemSalva: "interno" }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, origemSalva: "interno" }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, origemSalva: null }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, origemSalva: undefined }).acao).toBe("nao");
++  });
++  it("sem permissão de editar o Planejamento ou com módulo desligado: não", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, podeEditarPlanejamento: false }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, piOn: false }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, paOn: false }).acao).toBe("nao"); // o Importado confere o Acabado: sem o módulo, indeterminado
++    expect(decidirCadastroAntesDoSalvar({ ...base, origem: "revenda", origemSalva: "revenda", paOn: false }).acao).toBe("nao");
++  });
++  it("o Salvar grava a grade do comprado: o cadastro fica para DEPOIS do núcleo, como sempre", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, gravaGrade: true }).acao).toBe("nao");
++  });
++  it("Importado sem nome: não (a auto-criação de depois também exige o nome)", () => {
++    expect(decidirCadastroAntesDoSalvar({ ...base, nome: "  " }).acao).toBe("nao");
++    expect(decidirCadastroAntesDoSalvar({ ...base, nome: null }).acao).toBe("nao");
++  });
++});
++
++describe("revDepoisDeCriarCadastro", () => {
++  it("aceita o congelado (card com REF: a criação não mexe no card) e o congelado + 1 (card sem REF: a REF do produto é copiada)", () => {
++    expect(revDepoisDeCriarCadastro(1, 1)).toBe(1);
++    expect(revDepoisDeCriarCadastro(1, 2)).toBe(2);
++  });
++  it("outro valor = alguém salvou no meio: não aceita (vira o P0409 de verdade)", () => {
++    expect(revDepoisDeCriarCadastro(1, 3)).toBeNull();
++    expect(revDepoisDeCriarCadastro(5, 4)).toBeNull();
++  });
++  it("sem `rev` congelado ou sem leitura: não aceita", () => {
++    expect(revDepoisDeCriarCadastro(null, 2)).toBeNull();
++    expect(revDepoisDeCriarCadastro(1, null)).toBeNull();
++  });
++});
++
++describe("textos e dados", () => {
++  it("a dica de Categoria diz o que fazer", () => {
++    expect(TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO).toBe("Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.");
++  });
++  it("o cadastro criado agora: com o Preço faltando manda digitá-lo; sem ele manda conferir o que falta", () => {
++    expect(textoCadastroCriadoAgora("Produto Acabado", true)).toBe("O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo.");
++    expect(textoCadastroCriadoAgora("Produto Importado", false)).toBe("O cadastro do Produto Importado foi criado. Confira o que falta e salve de novo.");
++  });
++  it("faltaPreco olha só os campos de preço", () => {
++    expect(faltaPreco(["ncm_preenchido"])).toBe(false);
++    expect(faltaPreco(["ncm_preenchido", "preco_atacado_preenchido"])).toBe(true);
++  });
++  it("dadosDoCadastro: os mesmos campos da auto-criação, `ref` só quando há", () => {
++    const d = { nome: "Camisa", categoria_principal_id: "c1", subcategoria1_id: null, subcategoria2_id: "s2", colecao_id: "col", subcolecao: "", semana: "S3" };
++    expect(dadosDoCadastro(d, "g1", null)).toEqual({ nome: "Camisa", grupo_id: "g1", categoria_id: "c1", subcategoria1_id: null, subcategoria2_id: "s2", colecao_id: "col", subcolecao: null, semana: "S3" });
++    expect(dadosDoCadastro(d, "g1", "R-1")).toMatchObject({ ref: "R-1" });
++  });
++});
++
++// ── âncoras de fonte: a ORDEM das chamadas no Salvar do Sheet (o que o teste de integração prova no banco, aqui amarrado ao código da tela) ─────────────────────────────────────────────────────────────────────────────
++describe("âncoras de fonte — usePlanejamentoSave", () => {
++  const fonte = readFileSync(resolve(__dirname, "../../src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts"), "utf8");
++  const codigo = fonte.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
++  it("o cadastro é criado ANTES da prévia dos obrigatórios e do núcleo, e o núcleo (e o caminho de volta) usam o `rev` de DEPOIS da criação", () => {
++    const pre = codigo.indexOf("decidirCadastroAntesDoSalvar({");
++    const previa = codigo.indexOf("const entradaCom = ");
++    const nucleo = codigo.indexOf("retornoNucleo = await salvarCardPlanejamento({");
++    expect(pre).toBeGreaterThan(0);
++    expect(pre).toBeLessThan(previa);
++    expect(previa).toBeLessThan(nucleo);
++    expect((codigo.match(/revBase: revBaseSalvar/g) ?? []).length).toBe(2);
++    expect(codigo).not.toMatch(/revBase: revCongelado/);
++  });
++  it("a criação que falha PARA (etapa 'cadastro'), a leitura de conferência lança, e a REF vazia do rascunho não apaga a que o vínculo copiou", () => {
++    expect(codigo).toContain('(eCad as any).etapaFalha = "cadastro"');
++    expect(codigo).toContain('e?.etapaFalha === "cadastro"');
++    expect(codigo).toContain("if (!refDigitada) delete payload.ref;");
++    expect(codigo).toContain("compradoTemCadastro(decisao.familia, modeloId)");
++  });
++});
+diff --git a/tests/unit/obrigatorios-salvar-tela.test.ts b/tests/unit/obrigatorios-salvar-tela.test.ts
+index 4782df0a..8ccb764d 100644
+--- a/tests/unit/obrigatorios-salvar-tela.test.ts
++++ b/tests/unit/obrigatorios-salvar-tela.test.ts
+@@ -371,19 +371,21 @@ describe("âncoras de fonte — correção do item A", () => {
+     expect(fim).toBeGreaterThan(ini);
+     const deps = f.slice(fim, f.indexOf("]);", fim));
+     // o que a conta lê e que muda: rascunho, base, BOM (estado e referência), M.O., grade do comprado, contexto do card/config, permissões
+     for (const d of ["draft", "baseDraft", "bomBaseObrig", "ficha.estado", "moLinhas", "moLinhasBase", "gradeRevenda", "gradeRevendaDirty", "kanbanCard.cond", "kanbanCard.condProntas", "obrigCfg.cfg", "veCustos", "custoFechado", "podeEditarMO"]) {
+       expect(deps, `dependência ${d}`).toContain(d);
+     }
+   });
+ 
+   it("M-6: o aviso da tela marca como alerta SÓ a recusa do Salvar (o título 'Para salvar, preencha')", () => {
+     const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+-    expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\} \/>/);
++    expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\}( dica=\{aviso\.titulo !== undefined \? dicaCadastro : null\})? \/>/);
++    // correção 2 do Deploy E: a dica do cadastro (escolher a Categoria) só acompanha a RECUSA, nunca o aviso fixo
++    expect(f).toContain("dica={aviso.titulo !== undefined ? dicaCadastro : null}");
+   });
+ 
+   it("M-5: o aviso da tela guarda o que o rascunho decidia QUANDO a recusa chegou e passa isso, com o que decide agora, ao `avisoDoSalvar`", () => {
+     const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+     expect(f).toMatch(/avisoDoSalvar\(\{ recusa: recusaObrig, fixo: faltamAoVivo, decididasNaRecusa: [^}]*decididasAgora: decididasAoVivo/);
+     expect(f).toMatch(/decididasAoVivo: [^\n]*condicoesRecalculadas\(/);
+   });
+ });
+=== b6489b01
+
+diff --git a/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts b/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
+index 4c87da4b..dd63d47a 100644
+--- a/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
++++ b/src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
+@@ -53,27 +53,28 @@ export function decidirCadastroAntesDoSalvar(i: {
+   const familia: FamiliaProduto = i.origem === "revenda" ? "acabado" : "importado";
+   if (familia === "acabado" ? !i.paOn : !(i.piOn && i.paOn)) return NAO;
+   if (familia === "importado" && !(i.nome ?? "").trim()) return NAO;
+   const cond = i.condSalva ?? {};
+   const precoTrava = i.exigidos.some((k) => CHAVES_PRECO_COMPRADO.includes(k) && cond[k] !== true);
+   if (!precoTrava) return NAO;
+   return i.grupoId && i.categoriaId ? { acao: "criar", familia, grupoId: i.grupoId, categoriaId: i.categoriaId } : { acao: "pedir_categoria", familia };
+ }
+ 
+ /**
+- * Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: +1; card com REF: +0 — provado no teste de integração). O Salvar que segue precisa do `rev` de DEPOIS da criação,
+- * senão o banco dá P0409. Só se aceita o `rev` relido quando é o congelado ou o congelado + 1: qualquer outro valor é outra pessoa salvando no meio, e aí o certo é o P0409 de verdade (a tela relê, mescla e tenta de novo).
+- * `null` = não aceita.
++ * Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card SEM REF: +1, com a REF gerada pelo produto ou a digitada; card que JÁ tinha REF: +0) — medido no banco em
++ * `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts` ("nova_ordem_da_tela", nos 3 casos). O Salvar que segue precisa do `rev` de DEPOIS da criação, senão o banco dá P0409. Só se aceita o `rev` relido quando
++ * é EXATAMENTE o esperado para o caso (`cardTinhaRef` = o card já tinha REF quando o cadastro foi criado: congelado + 0; senão congelado + 1). Qualquer outro valor — inclusive o "+1" de uma gravação de OUTRA pessoa no meio,
++ * que não pode passar por o incremento da própria criação — vira `null` = P0409 de verdade (a tela relê, junta e tenta de novo). Sugestão para depois (fora desta rodada, mexe no banco): a RPC devolver o `rev` novo.
+  */
+-export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null): number | null {
++export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null, cardTinhaRef: boolean): number | null {
+   if (revCongelado === null || revRelido === null) return null;
+-  return revRelido === revCongelado || revRelido === revCongelado + 1 ? revRelido : null;
++  return revRelido === revCongelado + (cardTinhaRef ? 0 : 1) ? revRelido : null;
+ }
+ 
+ /** O produto da família já existe para este card? Leitura com erro LANÇA (nunca vira "não tem" e cria um 2º espelho). */
+ export async function compradoTemCadastro(familia: FamiliaProduto, modeloId: string): Promise<boolean> {
+   const { data, error } = await (supabase.from((familia === "acabado" ? "produtos_acabados" : "produtos_importados") as any) as any).select("id").eq("modelo_id", modeloId).maybeSingle();
+   if (error) throw error;
+   return !!data;
+ }
+ 
+ /** O `rev` de agora do card (leitura fresca). Erro lança. */
+diff --git a/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts b/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+index 57bbc79b..1f9b7704 100644
+--- a/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
++++ b/src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+@@ -666,21 +666,21 @@ export function usePlanejamentoSave({
+           if (bloqueados.length > 0) throw new RecusaEsperadaError(textoBloqueioCategoriaCard(bloqueados[0]));
+         }
+       }
+       let savedId: string | null = isEdit ? modeloId : null;
+       // O preço do comprado deste Salvar (montado no ramo do card existente, mais abaixo; vazio no card novo, que grava o preço pelo passo separado depois da criação).
+       let montagemPreco: MontagemPreco = SEM_PRECO;
+       // CAMINHO DE VOLTA (Task 9B-fix): o banco recusou a função do preço porque o card ainda não tem o cadastro do produto comprado (`card_sem_produto_comprado`, as 2 formas) — o núcleo salvou SEM o `_preco` e o preço
+       // grava DEPOIS da auto-criação do produto, pelo passo separado (`gravarPrecoSeparado`), como antes da 9B. Vale também no card existente.
+       let precoPeloCaminhoAntigo = false;
+       // Correção 2 do Deploy E: o cadastro do produto que ESTE Salvar criou ANTES do núcleo (card comprado sem cadastro com o Preço exigido); vira o `autoProduto` do aviso de sucesso.
+-      let criouCadastroAntes: { tela: "Produto Acabado" | "Produto Importado" } | null = null;
++      let criouCadastroAntes: { tela: "Produto Acabado" | "Produto Importado"; cardTinhaRef: boolean } | null = null;
+       // Card NOVO: falhas dos passos pós-INSERT (tecidos/insumos/grade/M.O.), juntadas e lançadas UMA vez no fim (M1/M2).
+       const falhasCriacao: FalhaPosCriacao[] = [];
+       // #Erro marcado nas etapas seguintes: vem do retorno da RPC do núcleo (`revisao_marcada`); card novo nunca marca.
+       let etapasMarcadas: string[] = [];
+       if (isEdit && modeloId) {
+         // Integração (F4, Task 21, RULING) — colunas travadas OMITIDAS do payload aqui, no ÚLTIMO instante
+         // antes do UPDATE (depois de TODAS as regras acima já terem montado/normalizado o payload inteiro):
+         // reenviar o valor canonizado do Sheet (NCM formatado, título NULL-vs-calculado, medidas, REF) pode
+         // divergir byte a byte do valor gravado e disparar 42501 no gatilho do banco, derrubando o save do
+         // card INTEIRO. Omitir (não apenas desabilitar o input) faz o UPDATE nem tentar tocar a coluna.
+@@ -785,38 +785,38 @@ export function usePlanejamentoSave({
+           if (decisao.acao !== "nao") {
+             const tela = decisao.familia === "acabado" ? "Produto Acabado" : "Produto Importado";
+             try {
+               if (!(await compradoTemCadastro(decisao.familia, modeloId))) {
+                 if (decisao.acao === "pedir_categoria") {
+                   dicaCadastroRef.current = { texto: TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO, soComPreco: true, criou: false };
+                 } else {
+                   const refDigitada = podeEditarDev && refEditavel ? (d.ref ?? "").trim() : "";
+                   const criado = await criarCadastroAntesDoSalvar({ familia: decisao.familia, modeloId, grupoId: decisao.grupoId, d, refDigitada });
+                   if (criado.resultado === "criado") {
+-                    criouCadastroAntes = { tela };
++                    criouCadastroAntes = { tela, cardTinhaRef: !!criado.refDoCard };
+                     dicaCadastroRef.current = { texto: textoCadastroCriadoAgora(tela, faltaPreco(exigidosObrig ?? [])), soComPreco: false, criou: true };
+                     // o produto e o card mudaram no banco: as telas que os leem se refazem (o `onSuccess` pode não rodar se o Salvar for recusado logo abaixo)
+                     for (const k of [["pa-produto-modelo", modeloId], ["plan-comprado-produto", modeloId], ["plan-kanban-cond", modeloId]]) void qc.invalidateQueries({ queryKey: k });
+                     // REF: o produto novo gerou a dele e o vínculo a copiou para o card. Sem REF digitada, o cabeçalho NÃO leva a `ref` vazia do rascunho (ela apagaria a que acabou de nascer).
+                     if (!refDigitada) delete payload.ref;
+                   }
+                 }
+               }
+             } catch (eCad) {
+               if (eCad && typeof eCad === "object") (eCad as any).etapaFalha = "cadastro";
+               throw eCad;
+             }
+             if (criouCadastroAntes) {
+-              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for o congelado ou o seguinte; outro valor = alguém salvou no meio (P0409 de verdade).
++              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for EXATAMENTE o esperado (+0 se o card já tinha REF, +1 se não); outro valor = alguém salvou no meio (P0409 de verdade).
+               let revAgora: number | null = null;
+               try { revAgora = await lerRevDoCard(modeloId); } catch { revAgora = null; }
+-              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora);
++              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef);
+               if (revOk === null) {
+                 const conflito: any = new Error("conflito_versao: o registro foi salvo por outra pessoa");
+                 conflito.code = "P0409";
+                 throw conflito;
+               }
+               revBaseSalvar = revOk;
+             }
+           }
+         }
+         if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada && ctxObrig) {
+diff --git a/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts b/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
+index 0743aa6c..bda519c8 100644
+--- a/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
++++ b/tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
+@@ -185,51 +185,81 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
+         // de volta à coluna de origem: o Preço já está gravado, então o limite deixa passar
+         if (auto) await rpc(c, "public.kanban_mover($1::uuid, $2::text)", [card, "em_modelagem"]);
+         else await mudarStatusComoUsuario(c, card, "em_modelagem");
+         expect(await status()).toBe("em_modelagem");
+         await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "de volta com o preço" } })).resolves.toMatchObject({ modelo_id: card });
+       });
+     });
+   }
+ 
+   // CORREÇÃO 2 (Deploy E, achado da revisão final): a tela agora CRIA O CADASTRO ANTES do Salvar (Categoria do rascunho) quando o Preço é exigido e o card comprado não tem cadastro; depois segue o caminho com preço.
+-  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: 1 → 2); com o `rev` velho o Salvar
+-  // dá P0409. A tela, por isso, relê o `rev` DEPOIS de criar (e só o aceita se for o de antes ou o de antes + 1; outro valor = alguém salvou no meio, volta ao P0409 de verdade).
++  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card sem REF: +1; card que já tinha REF: +0 — medido aqui, nos 3 casos);
++  // com o `rev` velho o Salvar dá P0409. A tela relê o `rev` DEPOIS de criar e só o aceita se for EXATAMENTE o esperado para o caso (`revDepoisDeCriarCadastro`: +0 com REF no card, +1 sem); qualquer outro valor é
++  // outra pessoa salvando no meio e volta ao P0409 de verdade.
+   const refs = async (c: Client, origem: OrigemComprada, card: string) =>
+     (await um<{ card: string | null; produto: string | null }>(c, `SELECT m.ref AS card, p.ref AS produto FROM public.modelos m LEFT JOIN public.${tabelaProduto(origem)} p ON p.modelo_id = m.id WHERE m.id = $1`, [card]));
+   const revDe = async (c: Client, card: string): Promise<number> => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
++  /** Os 3 jeitos de a REF chegar: o card já tem uma; não tem e a pessoa nada digitou (o produto gera a dele); não tem e a pessoa digitou no rascunho (a tela manda a digitada em `criar_produto_no_card`). `delta` = quanto o `rev` sobe. */
++  const CASOS_REF = [
++    { id: "sem REF no card", cardRef: null, refDigitada: null, delta: 1 },
++    { id: "COM REF no card", cardRef: "ITEST-REF-FIXA", refDigitada: null, delta: 0 },
++    { id: "REF digitada no rascunho", cardRef: null, refDigitada: "ITEST-REF-DIGITADA", delta: 1 },
++  ] as const;
++  const poRef = async (c: Client, card: string, ref: string): Promise<void> => semJwt(c, async () => {
++    await c.query("SET LOCAL session_replication_role = replica");
++    await c.query("UPDATE public.modelos SET ref = $2 WHERE id = $1", [card, ref]);
++    await c.query("SET LOCAL session_replication_role = origin");
++  });
+   for (const origem of ["revenda", "importado"] as const) {
+-    for (const comRef of [false, true]) {
+-      it(`nova_ordem_da_tela (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): cria o cadastro pela Categoria do rascunho; o Salvar com o rev congelado ANTES dá P0409 e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
++    for (const k of CASOS_REF) {
++      it(`nova_ordem_da_tela (${NOME[origem]}, ${k.id}): cria o cadastro pela Categoria do rascunho; o rev sobe EXATAMENTE ${k.delta}; o Salvar com o rev congelado ANTES dá P0409 (quando sobe) e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
+         await withTx(async (c) => {
+           const { card, cat } = await palco(c, origem);
+-          if (comRef) {
+-            await semJwt(c, async () => { await c.query("SET LOCAL session_replication_role = replica"); await c.query("UPDATE public.modelos SET ref = 'ITEST-REF-FIXA' WHERE id = $1", [card]); await c.query("SET LOCAL session_replication_role = origin"); });
+-          }
++          if (k.cardRef) await poRef(c, card, k.cardRef);
+           const revAntes = await revDe(c, card);
+           // sem cadastro, o Salvar com preço continua recusado (é o que a tela evita criando antes o cadastro)
+           await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
+ 
+-          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
++          const ref = k.cardRef ?? k.refDigitada; // a tela manda a REF que o card já tem, ou a digitada
++          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(ref ? { ref } : {}) });
+           expect(typeof produto).toBe("string");
+           const revDepois = await revDe(c, card);
+-          expect([revAntes, revAntes + 1], "a criação do cadastro sobe o rev em no máximo 1").toContain(revDepois);
+-          // eslint-disable-next-line no-console
+-          console.log(`[${origem}${comRef ? " com REF" : ""}] rev antes=${revAntes} depois da criação=${revDepois}`);
+-          if (revDepois !== revAntes) {
++          expect(revDepois - revAntes, `o rev sobe ${k.delta} (${k.id})`).toBe(k.delta);
++          if (k.delta > 0) {
+             await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0409" });
+           }
+ 
+           // a tela segue com o rev RELIDO depois da criação
+           await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revDepois)).resolves.toMatchObject({ modelo_id: card });
+           const depois = await foto(c, origem, card);
+           expect(depois.categoria).toBe(cat.cat);
+           expect(Number(depois.preco)).toBe(150);
+           expect(depois.cadastros).toBe(1);
+           const r = await refs(c, origem, card);
+           expect(r.card, "a REF do card é a do produto").toBe(r.produto);
+           expect(r.card).not.toBeNull();
++          if (ref) expect(r.card).toBe(ref);
++        });
++      });
++    }
++
++    // OUTRA PESSOA grava o card ENTRE o congelamento do rev e a criação do cadastro: o rev relido não é o esperado (a tela vira P0409 de verdade). Prova no banco: o rev de depois NÃO bate com o esperado em nenhum dos 2 casos de REF,
++    // e salvar com o rev congelado dá P0409 (o Salvar não passa por cima da gravação alheia).
++    for (const comRef of [false, true]) {
++      it(`outra_pessoa_grava_no_meio (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): o rev relido depois da criação NÃO é o esperado (congelado + ${comRef ? 0 : 1}) e o Salvar com o rev congelado dá P0409`, async () => {
++        await withTx(async (c) => {
++          const { card, cat } = await palco(c, origem);
++          if (comRef) await poRef(c, card, "ITEST-REF-FIXA");
++          const revCongelado = await revDe(c, card);
++          const esperado = revCongelado + (comRef ? 0 : 1);
++          // a outra pessoa grava o card (o rev sobe por gatilho)
++          await semJwt(c, async () => { await c.query("UPDATE public.modelos SET observacoes_gerais = 'outra pessoa' WHERE id = $1", [card]); });
++          expect(await revDe(c, card), "a gravação alheia sobe o rev").toBeGreaterThan(revCongelado);
++          await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
++          const relido = await revDe(c, card);
++          expect(relido, "o rev relido NÃO bate com o esperado: a tela não o aceita").not.toBe(esperado);
++          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revCongelado)).rejects.toMatchObject({ code: "P0409" });
+         });
+       });
+     }
+   }
+ });
+diff --git a/tests/unit/cadastro-antes-do-preco.test.ts b/tests/unit/cadastro-antes-do-preco.test.ts
+index 253454c4..855343ff 100644
+--- a/tests/unit/cadastro-antes-do-preco.test.ts
++++ b/tests/unit/cadastro-antes-do-preco.test.ts
+@@ -51,32 +51,43 @@ describe("decidirCadastroAntesDoSalvar", () => {
+   });
+   it("o Salvar grava a grade do comprado: o cadastro fica para DEPOIS do núcleo, como sempre", () => {
+     expect(decidirCadastroAntesDoSalvar({ ...base, gravaGrade: true }).acao).toBe("nao");
+   });
+   it("Importado sem nome: não (a auto-criação de depois também exige o nome)", () => {
+     expect(decidirCadastroAntesDoSalvar({ ...base, nome: "  " }).acao).toBe("nao");
+     expect(decidirCadastroAntesDoSalvar({ ...base, nome: null }).acao).toBe("nao");
+   });
+ });
+ 
+-describe("revDepoisDeCriarCadastro", () => {
+-  it("aceita o congelado (card com REF: a criação não mexe no card) e o congelado + 1 (card sem REF: a REF do produto é copiada)", () => {
+-    expect(revDepoisDeCriarCadastro(1, 1)).toBe(1);
+-    expect(revDepoisDeCriarCadastro(1, 2)).toBe(2);
+-  });
+-  it("outro valor = alguém salvou no meio: não aceita (vira o P0409 de verdade)", () => {
+-    expect(revDepoisDeCriarCadastro(1, 3)).toBeNull();
+-    expect(revDepoisDeCriarCadastro(5, 4)).toBeNull();
++describe("revDepoisDeCriarCadastro (SÓ o incremento esperado para o caso)", () => {
++  it("card que JÁ tinha REF: a criação não mexe no card — só o rev IGUAL ao congelado passa", () => {
++    expect(revDepoisDeCriarCadastro(1, 1, true)).toBe(1);
++    expect(revDepoisDeCriarCadastro(7, 7, true)).toBe(7);
++  });
++  it("card SEM REF: a criação copia a REF do produto para o card (+1) — só o congelado + 1 passa", () => {
++    expect(revDepoisDeCriarCadastro(1, 2, false)).toBe(2);
++    expect(revDepoisDeCriarCadastro(7, 8, false)).toBe(8);
++  });
++  it("OUTRA PESSOA grava no meio: o +1 dela NÃO passa por o incremento da criação (card com REF: +1 ≠ +0; card sem REF: +2 ≠ +1) — vira P0409", () => {
++    expect(revDepoisDeCriarCadastro(1, 2, true)).toBeNull(); // só a gravação alheia (+1) num card que já tinha REF
++    expect(revDepoisDeCriarCadastro(1, 3, true)).toBeNull();
++    expect(revDepoisDeCriarCadastro(1, 3, false)).toBeNull(); // a alheia (+1) + a da criação (+1)
++    expect(revDepoisDeCriarCadastro(1, 4, false)).toBeNull();
++  });
++  it("o rev não pode ficar atrás nem faltar o incremento esperado", () => {
++    expect(revDepoisDeCriarCadastro(5, 4, true)).toBeNull();
++    expect(revDepoisDeCriarCadastro(5, 4, false)).toBeNull();
++    expect(revDepoisDeCriarCadastro(5, 5, false)).toBeNull(); // card sem REF e o rev não subiu: algo estranho, não segue
+   });
+   it("sem `rev` congelado ou sem leitura: não aceita", () => {
+-    expect(revDepoisDeCriarCadastro(null, 2)).toBeNull();
+-    expect(revDepoisDeCriarCadastro(1, null)).toBeNull();
++    expect(revDepoisDeCriarCadastro(null, 2, false)).toBeNull();
++    expect(revDepoisDeCriarCadastro(1, null, true)).toBeNull();
+   });
+ });
+ 
+ describe("textos e dados", () => {
+   it("a dica de Categoria diz o que fazer", () => {
+     expect(TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO).toBe("Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.");
+   });
+   it("o cadastro criado agora: com o Preço faltando manda digitá-lo; sem ele manda conferir o que falta", () => {
+     expect(textoCadastroCriadoAgora("Produto Acabado", true)).toBe("O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo.");
+     expect(textoCadastroCriadoAgora("Produto Importado", false)).toBe("O cadastro do Produto Importado foi criado. Confira o que falta e salve de novo.");
+@@ -103,13 +114,14 @@ describe("âncoras de fonte — usePlanejamentoSave", () => {
+     expect(pre).toBeGreaterThan(0);
+     expect(pre).toBeLessThan(previa);
+     expect(previa).toBeLessThan(nucleo);
+     expect((codigo.match(/revBase: revBaseSalvar/g) ?? []).length).toBe(2);
+     expect(codigo).not.toMatch(/revBase: revCongelado/);
+   });
+   it("a criação que falha PARA (etapa 'cadastro'), a leitura de conferência lança, e a REF vazia do rascunho não apaga a que o vínculo copiou", () => {
+     expect(codigo).toContain('(eCad as any).etapaFalha = "cadastro"');
+     expect(codigo).toContain('e?.etapaFalha === "cadastro"');
+     expect(codigo).toContain("if (!refDigitada) delete payload.ref;");
++    expect(codigo).toContain("revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef)");
+     expect(codigo).toContain("compradoTemCadastro(decisao.familia, modeloId)");
+   });
+ });
