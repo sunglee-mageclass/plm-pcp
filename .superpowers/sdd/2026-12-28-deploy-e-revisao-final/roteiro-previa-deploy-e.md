@@ -38,7 +38,7 @@ Se algo diferente acontecer, anote o passo.
 
 ## 4. Parte (d) — Grade do PA/PI e do card, em mão dupla
 Cada card tem 2 cores (Cor M1 = 60 peças, Cor M2 = 40) e proporção P:M = 1:1.
-1. "PREVIA (d1) PA sem OC": mude a grade da Cor M1 no card (P 40, M 40) e Salve; abra o Produto Acabado dele (botão "Ver no Produto Acabado"); mude lá a Cor M2 (P 25, M 25) e Salve; volte ao card. → Mesma grade nos dois, nas duas direções.
+1. "PREVIA (d1) PA sem OC": no card, digite **80** no campo "Total" da Cor M1 (a linha se refaz pela proporção) e Salve; abra o Produto Acabado dele (botão "Ver no Produto Acabado"); lá digite **50** no Total da Cor M2 e Salve; volte ao card. → Mesma grade nos dois, nas duas direções.
 2. No mesmo card, digite uma cor fora da proporção (Cor M1: P 40, M 10). → "Verifique a proporção.", com a linha certa e "Usar sugestão". Zere a Cor M2 e Salve → a meta Programada dela some (esperado; diga se não quer).
 3. "PREVIA (d3) PA com OC encomendada" (OC **PRV-D3**). → Grade do card só leitura, "Ajuste pela OC nº PRV-D3."; em Entrada e Saída → OC Produto Acabado, abra a PRV-D3, mude a grade da Cor M1 (P 35, M 35) e Salve: card e produto acompanham.
 4. "PREVIA (d4) PA recebido" (OC **PRV-D4**, já recebida). → "Este produto já foi recebido: a grade planejada não muda mais."; "Planejada × Real"; real ainda não lançada = "—".
@@ -50,13 +50,13 @@ Se algo diferente acontecer, anote o passo.
 1. Os dois navegadores (sua conta e dbg-editor-a), mesma loja, **mesmo card** ("PREVIA (d1) PA sem OC"). → Faixa azul "também está nesta tela" com o **nome** da outra pessoa e anel no campo; entra logo (no máximo ~6 s). No 2º navegador abra 2 abas do card, entre num campo e feche uma aba → o campo libera em até 10 s.
 2. "PREVIA (d3) PA com OC encomendada". → Excluir cinza; o "i" diz "Este card tem produto em pedido de compra (OC nº PRV-D3). Para excluir o card, tire antes o produto da OC." (vale até para o senhor).
 3. "PREVIA (d4) PA recebido": no Produto Acabado dele, aba da OC vinculada. → "Desvincular OC" cinza ("Este item da OC já foi recebido e não pode ser desligado do produto."); Excluir produto diz "…já tem grade real… não pode ser excluído", sem botão Excluir.
-4. "PREVIA (b4) Revenda sem produto" (Categoria já escolhida): abra a seção "Produto Acabado" e clique "Criar produto acabado" **sem salvar antes**. → "Produto acabado criado e vinculado."; o produto nasce ligado ao card; se falhar, nada é criado e a tela diz o motivo.
+4. "PREVIA (b4) Revenda sem produto" (Categoria já escolhida): abra a seção "Produto Acabado" e clique "Criar produto acabado" **sem salvar antes**. → "Produto acabado criado e vinculado."; a tela vai para o Produto Acabado e o produto nasce ligado ao card; se falhar, nada é criado e a tela diz o motivo.
 5. Janela de 360 px: Planejamento, selecione 2 cards. → A barra de baixo cabe sem estourar.
 
 Se algo diferente acontecer, anote o passo.
 
 ## 6. Parte (e) — Setas ao vivo (o senhor + dbg-editor-a; janelas do mesmo tamanho no início)
-1. Os dois abrem o **mesmo card** (ex.: "Peça M1-2"); um mexe o mouse. → O outro vê a seta com o nome dele.
+1. Os dois abrem o **mesmo card** (ex.: "PREVIA (d1) PA sem OC"); um mexe o mouse. → O outro vê a seta com o nome dele.
 2. Um passa o mouse num campo (Plan. Tecido: consumo m/pç ou % Loss); mude o tamanho da janela do outro. → A seta cai no mesmo campo; fora de campo, com janelas diferentes, ela some.
 3. Um para 5 s; depois rola sem mexer o mouse. → A seta some e volta ao mexer. Faça em **Chrome e em Firefox** e anote cada um.
 4. Outro card, outra coleção ou OC, e card/OC nova não salva. → Nenhuma seta.

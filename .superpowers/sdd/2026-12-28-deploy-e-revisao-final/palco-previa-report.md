@@ -18,7 +18,7 @@ Como: cards por INSERT sem login (como os "C2": não ganham a isenção de cria�
 | PREVIA (d5) PA custo fechado | 9e8d7996-833e-4890-af2b-32c8b2ad13ac | 0d70a32e-ff37-4ea9-aad3-23187dcb5c4b | PRV-D5 `823a69b2-30dc-4a79-936d-93c48fd02636` | `oc` + custo fechado, REF DBD10000017 |
 | PREVIA (e1) PI com OC | 31552151-caed-4c32-9ac9-c6f7493c502f | 23ca185a-54e2-4327-9116-fc07cf00f131 | PRV-E1 `6edb8fe6-5e04-40e9-ad40-8f0bb015bb4f` | `oc`, REF DBD10000019 |
 
-PA/PI: 2 cores (Cor M1 = 60, Cor M2 = 40), proporção P:M = 1:1, preço 249,90 (já no produto e no card, para o Preço obrigatório não recusar o Salvar). Existentes reaproveitados no roteiro (não mexi): `C2 PA sem categoria` `dfae35dc-…`, `C2 PI sem categoria` `a6908346-…`.
+PA/PI: 2 cores (Cor M1 = 60, Cor M2 = 40), proporção 38|P : 40|M = 1:1 (as chaves da loja, ver CORREÇÃO abaixo), preço 249,90 (já no produto e no card, para o Preço obrigatório não recusar o Salvar). Existentes reaproveitados no roteiro (não mexi): `C2 PA sem categoria` `dfae35dc-…`, `C2 PI sem categoria` `a6908346-…`.
 
 ## Conferido no banco (dentro da transação, antes do COMMIT, e de novo depois)
 - Estado de cada comprado pela regra do banco (`_grade_comprado_dono`): d1 livre, d3/d5/e1 `oc`, d4 `real`, d5 custo fechado. Grade do card = 100 peças em todos; REF do card = REF do produto; `cards_com_oc` devolve os 4 cards com OC.
@@ -40,3 +40,15 @@ PA/PI: 2 cores (Cor M1 = 60, Cor M2 = 40), proporção P:M = 1:1, preço 249,90 
 - "OC chega enquanto A edita a grade": sem passo simples de navegador; passou para "Claude já conferiu" (testes automáticos).
 - dbg-leitor (só leitura) e "no celular" da seta: fora (o roteiro só cita dbg-editor-a).
 - Aviso de cards parados (pergunta) e "próx.: falta X" ficam como perguntas ao dono, sem dado.
+
+## CORREÇÃO no mesmo dia (achada na revisão antes de entregar): chaves de tamanho
+A 1ª carga gravou proporção e grade com as chaves "P"/"M", mas a loja usa `34|PPP … 44|GG` e a tela só mostra coluna de tamanho que está em `tamanhos_grade` E na proporção do produto (`useGradeComprado.ts:126`): o bloco 4 ficaria sem coluna. Corrigido em `palco-previa-correcao-chaves.sql` (uma transação, COMMIT): P→`38|P`, M→`40|M` SÓ nas linhas "PREVIA" que eu criei (5 produtos, 5 grades de card, itens das 4 OCs PRV-*); gatilhos desligados só durante a troca (nada numérico mudou) e religados antes das conferências. Nenhuma linha anterior à PREVIA foi tocada. Conferido: chaves só `38|P`/`40|M` em produto, card e OC; soma das grades = 500 (5 × 100); estados iguais (livre/oc/real/oc+custo fechado). Comportamento, como `authenticated` + dbg-editor-a (desfeito): grade do d1 dentro da proporção SALVOU; fora dela RECUSOU `grade_fora_proporcao`; excluir o card d3 → `card_com_oc`; "Desvincular OC" do d4 → `item_recebido_produto` (a 999808 está viva); excluir o produto d4 pela RPC direta → "Desvincule a OC PRV-D4 antes de excluir." (a tela, para item recebido, mostra o texto de grade real sem botão Excluir: `ProdutoCard.tsx:1224`).
+
+## NÃO testado (leia antes de confiar)
+- **Nada foi visto no navegador.** Tudo acima é banco (as mesmas RPCs da tela, como authenticated) e leitura de código. A prévia 5190 não foi aberta.
+- O Salvar do **PI com OC (e1)** e o de grade do PI não foram simulados (só o PA d1).
+- Texto do **corvo** ("Preencher: NCM") e do "Para sair desta etapa, preencher NCM": vêm do Manual/código; o banco confirmou só a recusa (`obrigatorios_faltando` / `obrigatorios_faltando_mover … ncm_preenchido`).
+- Passo 1e (Categoria sem Grupo): só lido no código (`cadastro-antes-do-preco.ts`); Categoria M1 aparece na lista sem Grupo escolhido (`InfoGeraisSecao.tsx:271`), mas não foi clicado.
+- **Salvar da OC pela tela (4.3 e 4.5):** as OCs foram criadas sem fornecedor e sem datas de nota (só o que o banco exige); não conferi se o diálogo da OC pede algum campo de cabeçalho para salvar. Se pedir, o dono vê a mensagem no passo.
+- Bloco 1 com a conta do dono (super admin): a prova anterior foi com dbg-editor-a; o roteiro manda repetir no 2º navegador se faltar campo de preço.
+- Setas na Explosão e na OC de Tecido: sem dado (ver acima).
