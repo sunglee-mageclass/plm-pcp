@@ -27,6 +27,8 @@ interface Cena {
   p: PalcoCqPcp;
   /** salva como o `editor`; devolve o jsonb da RPC */
   salvar: (linhas: unknown, o?: { confirmar?: boolean; rev?: number | null }) => Promise<any>;
+  /** igual, mas com o TEXTO JSON pronto (para mandar numero que o `JSON.stringify` nunca gera: `38.500`, `38.5000...`) */
+  salvarCru: (json: string, o?: { confirmar?: boolean; rev?: number | null }) => Promise<any>;
   conta: () => Promise<number>;
   linhasGravadas: () => Promise<any[] | null>;
 }
@@ -35,14 +37,15 @@ async function cena(fn: (x: Cena) => Promise<void>, palco: Parameters<typeof pal
   await withTx(async (c) => {
     await aplicaCqPcp(c);
     const p = await palcoCqPcp(c, palco);
-    const salvar: Cena["salvar"] = (linhas, o = {}) =>
+    const salvarCru: Cena["salvarCru"] = (json, o = {}) =>
       comoUsuario(c, p.editor, async () => {
-        const r = await c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, $3, $4) AS r", [p.modeloId, JSON.stringify(linhas), o.confirmar ?? false, o.rev ?? null]);
+        const r = await c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, $3, $4) AS r", [p.modeloId, json, o.confirmar ?? false, o.rev ?? null]);
         return r.rows[0].r;
       });
+    const salvar: Cena["salvar"] = (linhas, o = {}) => salvarCru(JSON.stringify(linhas), o);
     const conta = async () => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).n);
     const linhasGravadas = async () => (await c.query("SELECT linhas FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).rows[0]?.linhas ?? null;
-    await fn({ c, p, salvar, conta, linhasGravadas });
+    await fn({ c, p, salvar, salvarCru, conta, linhasGravadas });
   });
 }
 
@@ -169,6 +172,58 @@ describe.skipIf(!RODA)("cq-pcp-validacao (I1): o servidor so aceita o formato fe
           expect(r.linhas[0].medidas).toEqual([{ tam: "38", cm }]);
           rev = r.rev;
         }
+      }),
+    T_MAX,
+  );
+
+  it(
+    "cm_escala_gigante: 38.5 seguido de milhares de zeros, 38.500, 0.000 e 0.001 -> 'cq_pcp_linhas_invalidas: cm' (no maximo 2 casas, no TEXTO da entrada)",
+    () =>
+      cena(async ({ salvarCru, conta }) => {
+        const com = (cmCru: string) => `[{"chave":"busto","rotulo":"BUSTO","manual":false,"medidas":[{"tam":"38","cm":${cmCru}}]}]`;
+        for (const cmCru of ["38.5" + "0".repeat(5000), "38.500", "0.000", "0.001", "9999.990", "1" + "0".repeat(10) + ".5"]) {
+          await expect(salvarCru(com(cmCru)), `cm=${cmCru.slice(0, 20)}... (${cmCru.length} caracteres)`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: cm"));
+        }
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "cm_valor_canonico: 38.50 grava 38.5, 38.00 grava 38, 0.00 grava 0 e 100.0 grava 100 (sem zero a mais guardado)",
+    () =>
+      cena(async ({ c, p, salvarCru }) => {
+        const linha = (chave: string, rotulo: string, cmCru: string) => `{"chave":"${chave}","rotulo":"${rotulo}","manual":false,"medidas":[{"tam":"38","cm":${cmCru}}]}`;
+        const r = await salvarCru(`[${[linha("busto", "BUSTO", "38.50"), linha("cintura", "CINTURA", "38.00"), linha("quadril", "QUADRIL", "0.00"), linha("ombro_a_ombro", "OMBRO A OMBRO", "100.0")].join(",")}]`);
+        expect(r.linhas.map((l: any) => l.medidas[0].cm)).toEqual([38.5, 38, 0, 100]);
+        const t = await c.query(
+          "SELECT m ->> 'cm' AS cm FROM public.producao_cq_pcp q, jsonb_array_elements(q.linhas) l, jsonb_array_elements(l -> 'medidas') m WHERE q.modelo_id = $1 ORDER BY l ->> 'chave'",
+          [p.modeloId],
+        );
+        // ordem por chave: busto, cintura, ombro_a_ombro, quadril
+        expect(t.rows.map((x: any) => x.cm)).toEqual(["38.5", "38", "100", "0"]);
+        expect((await c.query("SELECT length(linhas::text) AS n FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).rows[0].n).toBeLessThan(600);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "payload_acima_do_teto: payload de mais de 128 KB (pg_column_size) -> 'cq_pcp_linhas_invalidas: limite' antes de olhar cada linha; abaixo do teto, com as 80 linhas, grava",
+    () =>
+      cena(async ({ c, salvar, conta }) => {
+        const TETO = 131072;
+        const tamanho = async (v: unknown) => Number((await c.query("SELECT pg_column_size($1::jsonb) AS n", [JSON.stringify(v)])).rows[0].n);
+        const grade = (cols: number) =>
+          Array.from({ length: 80 }, (_, i) => ({ chave: `m-${i}`, rotulo: `L${i}`, manual: true, medidas: Array.from({ length: cols }, (_, j) => ({ tam: `T${j}`, cm: 12.5 })) }));
+        const grande = grade(40); // dentro das contagens (80 linhas, 40 medidas), mas acima do teto de bytes
+        const cabe = grade(25);
+        expect(await tamanho(grande), "precondicao: o grande passa do teto").toBeGreaterThan(TETO);
+        expect(await tamanho(cabe), "precondicao: o que cabe fica abaixo do teto").toBeLessThan(TETO);
+        await expect(salvar(grande)).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: limite"));
+        expect(await conta()).toBe(0);
+        const r = await salvar(cabe);
+        expect(r.linhas).toHaveLength(80);
+        expect(r.linhas[79].medidas).toHaveLength(25);
       }),
     T_MAX,
   );

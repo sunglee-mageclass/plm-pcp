@@ -286,6 +286,22 @@ describe.skipIf(!RODA)("cq-pcp-ciclo: registro de md5, ida 2x, NEUTRO, volta LIF
   );
 
   it(
+    "palco_origens: o palco monta interno, revenda e importado com a Expedicao liberada (a Tarefa 4 usa as 3 origens)",
+    () =>
+      withTx(async (c) => {
+        await aplicaCqPcp(c);
+        for (const origem of ["interno", "revenda", "importado"] as const) {
+          const p = await palcoCqPcp(c, { origem });
+          expect((await um<{ o: string }>(c, "SELECT origem AS o FROM public.modelos WHERE id = $1", [p.modeloId])).o).toBe(origem);
+          expect((await um<{ l: boolean }>(c, "SELECT public._cq_liberado($1) AS l", [p.cadId])).l, `Expedicao liberada (${origem})`).toBe(true);
+          const r = await comoUsuario(c, p.editor, async () => (await c.query("SELECT public.salvar_cq_pcp($1, '[]'::jsonb, false, NULL) AS r", [p.modeloId])).rows[0].r);
+          expect(r.status, origem).toBe("pendente");
+        }
+      }),
+    T_MAX,
+  );
+
+  it(
     "portao_barra_e_libera: Expedicao pendente -> cq_pcp_expedicao_pendente; confirmada -> grava (o portao unico faz o mesmo que o predicado antigo)",
     () =>
       withTx(async (c) => {
