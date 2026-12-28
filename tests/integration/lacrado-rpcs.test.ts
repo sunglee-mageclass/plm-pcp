@@ -652,6 +652,9 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
   it("16) o _down da 470000 RECUSA com a 510000 viva: a guarda enxerga `lacrado_pedido_travado` (fn_lacrado_oc_item), nao so `lacrado_grade_travada`; LIFO (510000, 500000, 480000) libera", async () => {
     await withTx(async (c) => {
       await aplicaLacrado(c); // 469000 -> 510000, tudo vivo
+      // Deploy E (parte d, 999740): `_reabrir_lacrado_core` esta no texto da 999740 e a guarda do `_down` da 470000 recusa ESSE texto ANTES de olhar a 510000. Ordem de volta do Deploy E
+      // (docs/regras/deploys-e-volta.md): 999740_down antes da 470000_down. O caso testa a guarda da 510000, nao a da 999740: tira a 999740 daqui (como `aplicaSo470`).
+      await desfazE2_740DoLacradoSePreciso(c);
       await c.query("SET LOCAL lock_timeout = '3s'");
       const tenta = async (arq: string) => {
         await c.query("SAVEPOINT lr_510");

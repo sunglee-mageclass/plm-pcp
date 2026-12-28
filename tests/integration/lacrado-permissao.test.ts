@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso, voltaLacradoDepoisDe } from "./lacrado-helpers";
+import { LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso, voltaLacradoDepoisDe, desfazE2_740DoLacradoSePreciso } from "./lacrado-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -37,6 +37,24 @@ const U = {
   alvo: "0c0c0c0c-0000-4000-8000-0000000f0204", // usuário comum que recebe permissões
   superAdm: "0c0c0c0c-0000-4000-8000-0000000f0205", // super admin SEM a chave
 } as const;
+
+/**
+ * Estado "ANTES da frente" = a chave `criacao_planejamento:fechar_lacrado` AINDA NAO EXISTIA: nenhuma linha dela em user_permissions/papel_permissoes. A cópia local já tem a delegação viva (64º) E linhas
+ * concedidas depois pelo dono na prévia (9 em 20/dez): a guarda `lacrado469_dep` da ida RECUSA qualquer linha da chave e a contagem "SEM backfill" parte de 0. Classe X (dado da cópia, não regra): o teste
+ * limpa as linhas da chave DENTRO da própria txn (ROLLBACK ao fim, a cópia não muda), sem JWT como migration/psql. Não afrouxa a guarda: o caso 6 segue semeando 1 linha e exigindo a recusa.
+ */
+async function semLinhasDaChave(c: Client): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query(`DELETE FROM public.user_permissions WHERE pagina = $1`, [K]);
+    await c.query(`DELETE FROM public.papel_permissoes WHERE pagina = $1`, [K]);
+  });
+}
+/** `withTx` que parte do estado "a chave ainda não existia" (ver `semLinhasDaChave`). */
+const txSemLinhasDaChave = <T,>(fn: (c: Client) => Promise<T>): Promise<T> =>
+  withTx(async (c) => {
+    await semLinhasDaChave(c);
+    return fn(c);
+  });
 
 const md5De = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m ?? null;
@@ -140,7 +158,7 @@ const DIRETO = /^preco_sem_delegacao: so pelas telas de permissao$/;
 
 describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco", () => {
   it("1) registro: o ANTES é o texto vivo da cópia e a ida troca SÓ a lista (5ª chave no fim) + o comentário '4 chaves'; md5 DEPOIS pinado; ACL; 1 assinatura", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await paraAntes(c);
       expect(await md5De(c, EXIGE)).toBe(ANTES_EXIGE);
       expect(await md5De(c, PERMSO)).toBe(ANTES_PERMSO);
@@ -178,7 +196,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("2) delegação (set_user_permissions, salvar_papel, definir_papel_usuario): sem a chave = 42501 preco_sem_delegacao: <chave> (inclusive tenant_admin e só-VER); com a chave grava; super admin grava", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await soPermissao(c);
       await semeia(c);
       await daAChave(c);
@@ -209,7 +227,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("3) retirar também exige a chave: alvo que já a tem — admin sem ela não retira (42501), reenviar inalterada passa; com a chave retira", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await soPermissao(c);
       await semeia(c);
       await daAChave(c);
@@ -221,7 +239,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("4) escrita DIRETA da chave em user_permissions/papel_permissoes como authenticated = 42501 (INSERT, UPDATE que a cria e DELETE); sem JWT passa (migration/psql); as 4 chaves antigas seguem iguais", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await soPermissao(c);
       await semeia(c);
       const pCom = await papel(c, "LP direto", [K]);
@@ -249,7 +267,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("5) SEM backfill: a ida não cria nenhuma linha com a chave (nem para admin); idempotente (2ª vez = mesmo md5)", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await paraAntes(c);
       const conta = async () =>
         Number(
@@ -266,7 +284,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("6) a ida RECUSA se já houver linha com a chave em user_permissions ou papel_permissoes (P0001 lacrado469_dep, NADA muda); com tudo no DEPOIS a reaplicação é no-op e não olha as linhas", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await paraAntes(c);
       await semeia(c);
       for (const onde of ["user_permissions", "papel_permissoes"] as const) {
@@ -295,7 +313,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("7) a 470000 RECUSA sem a 469000 (P0001 lacrado470_dep; nada nasce) e recusa também com UMA das 2 funções fora do DEPOIS", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await paraAntes(c);
       const objetos = async () =>
         um<{ f: number; col: number; trg: number }>(
@@ -330,8 +348,11 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("8) o _down da 469000 RECUSA enquanto fechar_lacrado/reabrir_lacrado existirem (nada muda); depois do _down da 470000 volta; 2ª vez = no-op; ida de novo = mesmos md5", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await voltaLacradoDepoisDe(c, "470000"); // estado "SÓ até a 470000": com o 64º inteiro vivo (480000/500000/510000 por cima) o `_down` da 470000 que este caso aplica recusa (LIFO); no 63º é no-op
+      // Deploy E (parte d, 999740): `_reabrir_lacrado_core` esta no texto da 999740 e a guarda do `_down` da 470000 recusa ESSE texto. Ordem de volta do Deploy E
+      // (docs/regras/deploys-e-volta.md): 999740_down antes da 470000_down. Este caso testa a ordem 470000 x 469000, nao a da 999740: tira a 999740 daqui (como `aplicaSo470` do `lacrado-rpcs`).
+      await desfazE2_740DoLacradoSePreciso(c);
       await aplicaLacrado(c, "470000");
       expect(await lacradoViva(c, "470000")).toBe(true);
       expect(await lacradoViva(c, "480000")).toBe(false);
@@ -363,7 +384,7 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
   });
 
   it("9) guardas de texto: função com texto desconhecido recusa a ida e o _down (P0001, nada muda)", async () => {
-    await withTx(async (c) => {
+    await txSemLinhasDaChave(async (c) => {
       await soPermissao(c);
       for (const sig of [EXIGE, PERMSO]) {
         const base = [await md5De(c, EXIGE), await md5De(c, PERMSO)];
