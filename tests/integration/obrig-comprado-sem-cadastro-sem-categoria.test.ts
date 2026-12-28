@@ -11,7 +11,7 @@
  * Duas saídas (as DUAS exercitadas aqui; o Salvar sozinho NÃO sai, e nenhuma das duas é avisada pela tela):
  *   • Produto Acabado (só ele): o botão "Criar produto acabado" (`useRevendaPlanejamento.ts:122-163`, `RevendaSetores.tsx:296-306`) cria o cadastro com a Categoria do RASCUNHO (ainda não salva) e liga ao card na mesma
  *     transação (`criar_produto_no_card`); com o cadastro de pé, o Salvar seguinte é o (1) e passa. O Importado NÃO tem esse botão (o único `criarProdutoNoCard` fora do Salvar é o da revenda).
- *   • Os dois: MOVER O CARD para uma coluna ANTES da que exige o Preço (arrastar no quadro do Desenvolvimento: `UPDATE modelos.status_desenvolvimento` com a chave do kanban desligada, ou `kanban_mover` com ela ligada; no Sheet,
+ *   • Os dois (exercitado aqui só no Importado, o que não tem botão): MOVER O CARD para uma coluna ANTES da que exige o Preço (arrastar no quadro do Desenvolvimento: `UPDATE modelos.status_desenvolvimento` com a chave do kanban desligada, ou `kanban_mover` com ela ligada; no Sheet,
  *     "Mover para…"). Lá o Preço não é exigido: o Salvar do caminho de volta passa, o cadastro nasce, o preço grava, e o card volta à coluna de origem (agora com o Preço cumprido).
  *
  * Cada caso: txn nova (`withTx`, BEGIN…ROLLBACK), SÓ na cópia local. O que cada teste afirma é o que o BANCO responde a cada chamada da ordem acima; a decisão de cada passo da tela vem do código lido (acima).
