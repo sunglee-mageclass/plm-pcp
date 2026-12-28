@@ -90,7 +90,7 @@ upd_modelo_id() { sql1 "SELECT string_agg(t || '=' || has_column_privilege('auth
   passo "6. Volta --sim --desfazer-acerto (site simulado = 69º) → VOLTOU"
   env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v69.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim --desfazer-acerto > "$SP/volta.txt" 2>&1 || { tail -40 "$SP/volta.txt"; echo "FALHOU: volta"; exit 1; }
   grep -E '^(A volta fará|── |<<<|>>> _e2|OK: o site|=== VOLTA|AVISO)' "$SP/volta.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-240
-  grep -A12 'DESFAZER DO ACERTO' "$SP/volta.txt" | grep -v '^>>>\|^<<<' | cut -c1-200 | head -10
+  { grep -A12 -E 'DESFAZER DO ACERTO|desfazer do acerto: o backup' "$SP/volta.txt" || true; } | grep -v '^>>>\|^<<<' | cut -c1-200 | head -10
   "$KIT_DIR/passo0.sh" --local-copia "$DB" > "$SP/p0-4.txt" 2>&1 || { tail -20 "$SP/p0-4.txt"; echo FALHOU; exit 1; }
   sit "$SP/p0-4.txt" VOLTOU
   echo "   UPDATE de modelo_id por authenticated: $(upd_modelo_id)"
