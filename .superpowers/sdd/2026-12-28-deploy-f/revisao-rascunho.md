@@ -45,8 +45,8 @@ Tudo o que foi PROVADO e está certo:
   - com a 999910 viva, o `_down_drop` recusa ao varrer `prosrc`, que inclui comentários (`_auditoria_numjson_ok`);
   - `999910_down` → `999900_down` → `_down_drop` termina limpo: 0 tabela, 0 coluna `cq_pcp_*`, 0 função;
   - `salvar_config_loja` volta a `e7133f6e` e `_auditoria_numjson_ok` volta a `9f2df315`.
-- **Ida:** a ida sobre o 70º passa nas pós-condições e é idempotente (aplicada 2×).
-- **Guardas por md5:** batem com o estado real. As pós-condições conferem DEFINER, `search_path`, ACL e RLS sem FORCE, REPLICA IDENTITY FULL, ausência de UNIQUE, os 4 gatilhos, a publicação e o texto da policy.
+- **Ida:** a ida sobre o 70º passa nas pós-condições e é idempotente (aplicada 2×). A ida por cima do NEUTRO (depois do `_down`, sem o `_down_drop`) NÃO foi testada: entra nos testes da migration corrigida.
+- **Guardas por md5:** batem com o estado da CÓPIA LOCAL. A lição do Deploy E (`deploys-e-volta.md`) diz que o texto e os papéis da produção podem diferir, então o Passo 0 do kit do F tem de conferir. As pós-condições conferem DEFINER, `search_path`, ACL e RLS sem FORCE, REPLICA IDENTITY FULL, ausência de UNIQUE, os 4 gatilhos, a publicação e o texto da policy.
 - **`salvar_config_loja` é sucessora fiel do 70º.** O diff contra `pg_get_functiondef` de `e7133f6e` dá só 3 trechos: +4 chaves em `c_permitidas` (37→41), +1 `WHEN` booleano (`cq_pcp_config_invalida`, ASCII) e +4 linhas no `UPDATE`. Nenhuma chave foi perdida.
 - **Acesso:**
   - leitor sem permissão → `42501 sem_permissao_pagina`;
@@ -59,7 +59,7 @@ Tudo o que foi PROVADO e está certo:
   - módulo `producao` desligado → `modulo_desligado: producao`.
 - **Gate `cqLiberado` no servidor:**
   - modelo sem CQ confirmado → `cq_pcp_expedicao_pendente`;
-  - PA/PI passam pelo mesmo caminho, porque o recebimento da OC cria `cad` + `controle_qualidade`.
+  - Pelas regras, PA/PI passam pelo mesmo caminho (NÃO testado com um PA/PI): o recebimento da OC cria `cad` + `controle_qualidade` pendente (`produto-acabado-importado.md:36`), e o CQ só entra depois que a Expedição confirma.
 - **`rev`/P0409:**
   - 2º gravador com `rev` velho ou `NULL` → `P0409 conflito_versao: cq_pcp`;
   - Salvar em confirmado → `cq_pcp_ja_confirmado`;
@@ -123,9 +123,9 @@ Tudo o que foi PROVADO e está certo:
 
 ### MENORES
 - `999900:765-789` copia o predicado de `_cq_liberado(cad_id)` em vez de chamá-lo. O resultado é igual hoje, mas a regra de `cq-e-direcionamento.md:20` e da invariante 6 é "não duplicar o predicado". Trocar por `public._cq_liberado(cd.id)` junto com I1.
-- Os interruptores `cq_pcp_*` não valem no servidor. Com PA desligado, o Editar grava e confirma o PA pela API (provado). O desenho diz "só oculta", então isso é decisão, não defeito.
+- Os interruptores `cq_pcp_*` não valem no servidor. Provado com um modelo PP (`interno`): com `cq_pcp_pp/pa/pi` todos desligados, o Editar ainda gravou e confirmou (até com lista vazia). Pelo código, PA e PI se comportam igual, mas isso não foi testado. O desenho diz "só oculta", então isso é decisão, não defeito.
 - `tam` não é conferido contra a grade do produto. O `rotulo` de linha fixa é livre (ex.: `busto` com rótulo "CINTURA"). A regra de Acessórios não existe no servidor.
-- Salvar sem mudança sobe `rev` e cria linha "Editou" só com `rev`/`updated_at`.
+- Salvar sem mudança sobe o `rev` sempre (pelo código, `999900:922`). Se isso também cria uma linha na Auditoria, não foi testado.
 - A lista de erros do desenho (`spec:73`) não traz `cq_pcp_desativado` (neutras do `_down`) nem `cq_pcp_duplicado` (gatilho 1:1).
 - `_down_drop:49-50`: `SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;` não serve para nada.
 - `mod-antidrift.test.ts` já falha no 70º puro, sem a 999900 (`mod3_kanban_colecao … _avaliar_condicoes_kanban_core md5 bd6b4dcc`), igual com e sem o rascunho. Não é achado do F, mas impede provar os `DONOS` dos 2 wrappers por esse teste agora.
@@ -174,6 +174,7 @@ Reescrever do zero repetiria o que já está bom e provado. Depois das correçõ
 4. Acessórios: coluna única "UN" e sem as 5 linhas de roupa? E precisa também do interruptor PP/PA/PI ligado?
 5. Os filtros usam a Categoria PRINCIPAL do produto?
 6. Confirma que o erro do Dashboard saiu do F e foi para o Deploy H?
+7. Auditoria: ao Confirmar e ao Reabrir, aparecem "Confirmou CQ do PCP" / "Reabriu CQ do PCP" com quem, quando e as medidas (de → para)?
 
 ## O que foi rodado
 - `pg_dump` → `revcqpcp`.
