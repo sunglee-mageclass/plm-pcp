@@ -18,3 +18,5 @@
 - Ruling: furo igual no "Lançado" (pré-existente) fica FORA do F; levar ao dono depois da pergunta 2/2.
 - Ruling: worktree deploy-e NÃO pode ser apagada até o 71º no ar (volta do 70º depende do pins.txt dela).
 - Planejador retomado para aplicar as correções no plano.
+- Plano corrigido b69c7da4 (I-A..I-C + menores); títulos "Task N" ef06d0e0. Workspace do SDD: .superpowers/sdd/2026-12-28-cq-pcp/ (briefs/reports); ESTE arquivo segue como ledger.
+- Task 1: implementer Sonnet despachado, BASE ef06d0e0, brief task-1-brief.md → task-1-report.md.
