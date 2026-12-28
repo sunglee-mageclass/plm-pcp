@@ -24,11 +24,12 @@
 --      OUTRO papel que nao o dono (a chave revoga so o do dono e a segb890_pos recusaria).
 --   4  linhas que apontam para cadastro de OUTRA loja ou de loja nula nos 40 pares (6 tabelas; gerados de pg_constraint como a 999801 faz; IS DISTINCT FROM, nunca <>). Qualquer numero > 0 = PARE (a 999801
 --      recusaria). Pares diferentes de 40 = PARE. As 6 colunas com gatilho proprio entram a parte, so informativas.
---   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE; ausente = PARE na janela e INFO na rodada antes);
+--   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE; ausente = PARE na janela e INFO na rodada antes;
+--      o TEXTO ALTERNATIVO ACEITO da lista dep, so onde ela tem um, = OK nas 2 rodadas: hoje so o _seg_exige_pagina com os comentarios da 20261101100000);
 --      funcoes da propria (b) (md5 de prosrc), a da 999808 inclusive (o texto de FREIO da volta, so com _down, tambem da PARE).
 --   6  informativas: cards com produto em OC (hoje excluiveis), produtos em OC sem card, produtos ligados a card Interno em QUALQUER estado (> 0 = ALERTA: passam a nao entrar em pedido; a linha antiga nao e
 --      revalidada), produtos em estado real sem OC (passam a nao excluir).
---   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY e LOCK TABLE, apply_rls, private_only, search_path (com realtime nele = PARE-RT:
+--   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY (superusuario, membro do dono ou supautils.policy_grants, linha 713) e LOCK TABLE, apply_rls, private_only, search_path (com realtime nele = PARE-RT:
 --      o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria), versao do Postgres.
 --   8  aplicacao pela metade: gatilhos/funcoes/policies das 6 migrations 801..807 e a chave 999890. Situacao: ANTES (nada da (b) existe: ponto de partida certo), DEPOIS (tudo existe: ida ja feita) ou MISTO (= PARE; inclui FREIO
 --      pos-volta, chave viva sem o resto e chave PELA METADE, so uma das 2 tabelas revogada). A 999808 (gatilho trg_aae_item_recebido_produto em ocs_p_acabado_itens e ocs_importado_itens + fn_seg_item_recebido_produto)
@@ -124,19 +125,23 @@ fn_802_v AS (
   SELECT f.sig, f.antes, f.depois, md5(pg_get_functiondef(to_regprocedure(f.sig))) AS vivo FROM fn_802 f
 ),
 dep AS (
-  -- (assinatura, md5 esperado na janela, md5 do texto de PRODUCAO DE HOJE quando a funcao ja existe e e DIFERENTE; NULL = nasce nas partes (a)/(c)/(d)/E2 ou nao muda)
+  -- (assinatura, md5 esperado na janela, md5 do texto de PRODUCAO DE HOJE quando a funcao ja existe e e DIFERENTE; NULL = nasce nas partes (a)/(c)/(d)/E2 ou nao muda,
+  --  md5 de um TEXTO ALTERNATIVO ACEITO = mesma funcao, mesmo comportamento, so outro texto (OK nas 2 rodadas); NULL = nenhum: so o esperado vale)
   -- hoje: os 2 _salvar_produto_*_core sao o ANTES da 999720 (cabecalho da 999720; e2_grade_passo0.sql md5_pre_e = NULL).
+  -- alternativo de _seg_exige_pagina: 85eff003... = o texto ORIGINAL da migration 20261101100000_seg_s3a_helper_gates_entrada.sql (com as linhas de comentario
+  --   dentro do corpo; e o que a producao tem e o que as guardas da S3 conferem); ee2e3b2e... = o mesmo corpo sem os comentarios (copia local). Nenhuma migration
+  --   do Deploy E redefine nem confere o md5 dela (a 999000 so exige que exista).
   SELECT * FROM (VALUES
-    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c', NULL),
-    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba', NULL),
-    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442', 'dfe00a468a421b75e84a3c7f092fff24'),
-    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535', 'cdab275333f699b98b7a1380ce780a6e'),
-    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', NULL),
-    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42', NULL),
-    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285', NULL)) AS t(sig, esperado, hoje)
+    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c', NULL, NULL),
+    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba', NULL, NULL),
+    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442', 'dfe00a468a421b75e84a3c7f092fff24', NULL),
+    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535', 'cdab275333f699b98b7a1380ce780a6e', NULL),
+    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', NULL, NULL),
+    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42', NULL, NULL),
+    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285', NULL, '85eff0037e61fdecefb46154ac9479d2')) AS t(sig, esperado, hoje, alt)
 ),
 dep_v AS (
-  SELECT d.sig, d.esperado, d.hoje, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
+  SELECT d.sig, d.esperado, d.hoje, d.alt, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
 ),
 -- as funcoes da propria (b) (md5 de prosrc, como as pos-condicoes); aceita so o texto DEPOIS
 fn_b AS (
@@ -198,6 +203,30 @@ rt_v AS (
          (SELECT count(*) FROM pg_class c WHERE (c.oid = r.msg OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = r.msg))
              AND (has_table_privilege(current_user, c.oid, 'UPDATE') OR has_table_privilege(current_user, c.oid, 'DELETE') OR has_table_privilege(current_user, c.oid, 'TRUNCATE'))) AS n_tabelas_lock
     FROM rt r
+),
+-- supautils.policy_grants (Supabase hospedado): o papel do kit (postgres) NAO e membro do dono de realtime.messages, mas a extensao supautils o deixa criar policy
+-- nas tabelas reservadas listadas para ele neste ajuste, um JSON {"papel": ["esquema.tabela", ...]}. Leitura segura: so se o ajuste aparece em pg_settings
+-- (ajuste que o papel nao pode ler nao aparece la; current_setting daria ERRO), vazio = ausente; JSON invalido (pg_input_is_valid, chamado por query_to_xml:
+-- num Postgres sem ela o resultado e falso, nunca ERRO), que nao e objeto, ou sem lista (array) para current_user = falso. Falso continua PARE-RT na linha 707.
+rt_pg AS (
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = 'supautils.policy_grants')
+              THEN nullif(btrim(current_setting('supautils.policy_grants', true)), '') END AS bruto
+),
+rt_pg_v AS (
+  SELECT g.bruto,
+         CASE WHEN g.bruto IS NULL OR to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NULL THEN false
+              ELSE coalesce((xpath('/row/v/text()', query_to_xml(format('SELECT pg_catalog.pg_input_is_valid(%L, %L)::text AS v', g.bruto, 'jsonb'), false, true, '')))[1]::text = 'true', false)
+         END AS json_ok
+    FROM rt_pg g
+),
+rt_pg_r AS (
+  SELECT v.bruto, v.json_ok,
+         -- tudo num CASE so (a conversao ::jsonb so roda depois de json_ok); IS TRUE: nunca NULL
+         (CASE WHEN NOT v.json_ok THEN false
+               WHEN jsonb_typeof(v.bruto::jsonb) IS DISTINCT FROM 'object' THEN false
+               WHEN jsonb_typeof(v.bruto::jsonb -> current_user::text) IS DISTINCT FROM 'array' THEN false
+               ELSE (v.bruto::jsonb -> current_user::text) ? 'realtime.messages' END) IS TRUE AS lista_tem
+    FROM rt_pg_v v
 ),
 -- ===== 8. aplicacao pela metade =====
 marc AS (
@@ -328,9 +357,10 @@ linhas AS (
   UNION ALL SELECT 510, '5', 'dependencia: ' || sig,
          CASE WHEN vivo IS NULL THEN 'AUSENTE' || CASE WHEN (SELECT antes FROM modo) THEN ' (rodada ANTES: nasce na E2 ou nas partes (a)/(c)/(d); normal)' ELSE '' END
               WHEN vivo = esperado THEN 'igual ao esperado (' || left(vivo, 8) || ')'
+              WHEN vivo = alt THEN 'texto alternativo aceito (' || left(vivo, 8) || '; mesma funcao, so outro texto; esperado ' || left(esperado, 8) || ' tambem vale)'
               WHEN vivo = hoje THEN 'texto de producao de hoje (' || left(vivo, 8) || '); a E2 ainda nao entrou (esperado ' || left(esperado, 8) || ')'
               ELSE 'OUTRO (' || vivo || ', esperado ' || esperado || ')' END,
-         CASE WHEN vivo = esperado THEN 'OK'
+         CASE WHEN vivo = esperado OR vivo = alt THEN 'OK'
               WHEN (SELECT antes FROM modo) AND (vivo IS NULL OR vivo = hoje) THEN 'INFO'
               ELSE 'PARE' END FROM dep_v
   UNION ALL SELECT 520, '5', 'funcao da (b) ' || mig || ': ' || sig, CASE WHEN vivo IS NULL THEN 'ausente (normal antes da ida)' WHEN vivo = esperado THEN 'DEPOIS (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ') = FREIO ou outra frente' END,
@@ -353,8 +383,19 @@ linhas AS (
   UNION ALL SELECT 704, '7', 'policy estranha em realtime.messages (segb805_policy_desconhecida)', coalesce(pol_estranhas, 'nenhuma'), CASE WHEN pol_estranhas IS NOT NULL THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 705, '7', 'maior versao de realtime.schema_migrations', coalesce(versao, 'nao legivel'), 'INFO' FROM rt_v
   UNION ALL SELECT 706, '7', 'dono de realtime.messages', coalesce(dono, 'n/a'), 'INFO' FROM rt_v
-  UNION ALL SELECT 707, '7', 'papel do kit pode CREATE POLICY em realtime.messages (e dono, ou superusuario)', CASE WHEN msg IS NULL THEN 'n/a' ELSE (SELECT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE'))::text FROM papeis p) END,
-         CASE WHEN msg IS NULL THEN 'PARE-RT' WHEN (SELECT NOT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE')) FROM papeis p) THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+  UNION ALL SELECT 707, '7', 'papel do kit pode CREATE POLICY em realtime.messages (superusuario, ou membro do dono, ou realtime.messages na sua lista de supautils.policy_grants)',
+         CASE WHEN msg IS NULL THEN 'n/a'
+              ELSE (SELECT ((p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE') OR g.lista_tem) IS TRUE)::text
+                           || ' (superusuario=' || p.eu_super::text || '; membro do dono=' || pg_has_role(current_user, dono_oid, 'USAGE')::text
+                           || '; supautils.policy_grants=' || g.lista_tem::text || ')' FROM papeis p, rt_pg_r g) END,
+         -- fail-closed: so OK se a expressao inteira for TRUE (NULL = PARE-RT)
+         CASE WHEN msg IS NULL THEN 'PARE-RT'
+              WHEN (SELECT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE') OR g.lista_tem) IS TRUE FROM papeis p, rt_pg_r g) THEN 'OK'
+              ELSE 'PARE-RT' END FROM rt_v
+  UNION ALL SELECT 713, '7', 'realtime.messages na lista de supautils.policy_grants do papel do kit (' || current_user || ')',
+         CASE WHEN g.bruto IS NULL THEN 'ausente (ajuste inexistente, vazio ou nao legivel)'
+              WHEN NOT g.json_ok THEN 'false (o ajuste nao e JSON valido)'
+              ELSE g.lista_tem::text END, 'INFO' FROM rt_pg_r g
   UNION ALL SELECT 708, '7', 'papel do kit pode LOCK TABLE (UPDATE/DELETE/TRUNCATE) na tabela e nas particoes', n_tabelas_lock || ' de ' || n_tabelas_msg, CASE WHEN msg IS NULL OR n_tabelas_lock < n_tabelas_msg THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 709, '7', 'md5 de realtime.apply_rls', coalesce(md5_apply_rls, 'ausente') || ' (copia local: 0335e7b08cfc7e9a188c598586510d32)', CASE WHEN md5_apply_rls IS DISTINCT FROM '0335e7b08cfc7e9a188c598586510d32' THEN 'ALERTA' ELSE 'OK' END FROM rt_v
   UNION ALL SELECT 710, '7', 'private_only de _realtime.tenants', coalesce(private_only, 'nao legivel'), 'INFO' FROM rt_v

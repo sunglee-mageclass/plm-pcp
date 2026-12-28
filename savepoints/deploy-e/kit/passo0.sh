@@ -92,31 +92,59 @@ if [ "$SIT" = "INESPERADO" ]; then
 fi
 
 # ── Em PRE-IDA (só no modo completo): as 2 consultas da frente, rodada de ANTES ──
+# (28/dez, causa 3) As 2 consultas rodam SEMPRE por inteiro e mostram TODAS as linhas PARE/PARE-RT/ALERTA; cada motivo de PARE é só ANOTADO (MOTIVOS)
+# e o veredito sai no fim: qualquer motivo = pare (exit 1, como antes). Fail-closed: erro de SQL/conexão, veredito fora do formato ou linha 1 da 5a
+# diferente de "ok" também contam como motivo.
+MOTIVOS=""; N_MOTIVOS=0
+anota_pare() { MOTIVOS="${MOTIVOS}  PARE: $1
+"; N_MOTIVOS=$((N_MOTIVOS + 1)); echo "PARE (anotado; as outras conferências continuam): $1"; }
+# linhas-problema da e2 (saída alinhada; tira os espaços de cada coluna antes de cortar): md5 OUTRO, AUSENTE que não é função nova, e todo campo que começa por PARE
+e2_linhas_problema() { printf '%s\n' "$CONS_SAIDA" | awk -F'|' '{ for (i = 1; i <= NF; i++) gsub(/^ +| +$/, "", $i); p = 0
+    if ($1 == "2 md5" && ($5 == "OUTRO" || ($5 == "AUSENTE" && $4 != "nova"))) p = 1
+    for (i = 1; i <= NF; i++) if ($i ~ /^PARE/) p = 1
+    if (p) { s = $1; for (i = 2; i <= NF; i++) if ($i != "") s = s " | " $i; print s } }' | cut -c1-300 | head -40 || true; }
 if [ -z "$MODO" ] && [ "$SIT" = "PRE-IDA" ]; then
   echo "== seg_b_passo0.sql -v momento=antes (parte b; só informativa, NÃO libera a 999800: a ida repete com momento=janela) =="
   roda_consulta "$SEGB_PASSO0_REL" antes
-  [ "$CONS_RC" = "0" ] || { printf '%s\n' "$CONS_SAIDA" | tail -n 15; pare "seg_b_passo0.sql (momento=antes) falhou com código $CONS_RC (erro de SQL/conexão)."; }
-  printf '%s\n' "$CONS_SAIDA" | grep -E '\| (PARE|PARE-RT|ALERTA|AVISO) *$' | cut -c1-260 | head -40 || true
-  SB="$(segb_ultima)"; echo "$SB" | cut -c1-300
-  case "$SB" in
-    *"| PARE-RT") pare "seg_b_passo0 (antes) = PARE-RT: algo do Realtime Authorization falta ou mudou; a 999805 é OBRIGATÓRIA neste deploy: PARE e chame o coordenador." ;;
-    *"| PARE") pare "seg_b_passo0 (antes) = PARE: a parte (b) recusaria. Leve o texto acima ao coordenador." ;;
-    "- | VEREDITO | OK (rodada ANTES"*"| INFO") echo "OK    seg_b (antes): sem PARE." ;;
-    *) pare "seg_b_passo0 (antes): última linha fora do formato esperado (\"- | VEREDITO | OK (rodada ANTES … | INFO\")." ;;
-  esac
+  if [ "$CONS_RC" != "0" ]; then
+    printf '%s\n' "$CONS_SAIDA" | tail -n 15
+    anota_pare "seg_b_passo0.sql (momento=antes) falhou com código $CONS_RC (erro de SQL/conexão)."
+  else
+    printf '%s\n' "$CONS_SAIDA" | grep -E '\| (PARE|PARE-RT|ALERTA|AVISO) *$' | cut -c1-260 | head -40 || true
+    SB="$(segb_ultima)"; echo "$SB" | cut -c1-300
+    case "$SB" in
+      *"| PARE-RT") anota_pare "seg_b_passo0 (antes) = PARE-RT: algo do Realtime Authorization falta ou mudou; a 999805 é OBRIGATÓRIA neste deploy: PARE e chame o coordenador." ;;
+      *"| PARE") anota_pare "seg_b_passo0 (antes) = PARE: a parte (b) recusaria. Leve o texto acima ao coordenador." ;;
+      "- | VEREDITO | OK (rodada ANTES"*"| INFO") echo "OK    seg_b (antes): sem PARE." ;;
+      *) anota_pare "seg_b_passo0 (antes): última linha fora do formato esperado (\"- | VEREDITO | OK (rodada ANTES … | INFO\")." ;;
+    esac
+  fi
   echo
   echo "== e2_grade_passo0.sql (parte d; rodada de ANTES; a ida repete com -v momento=pre710 logo antes da 999710) =="
   roda_consulta "$E2_PASSO0_REL" ""
-  [ "$CONS_RC" = "0" ] || { printf '%s\n' "$CONS_SAIDA" | tail -n 15; pare "e2_grade_passo0.sql falhou com código $CONS_RC (erro de SQL/conexão)."; }
-  E2V="$(e2_veredito)"; echo "VEREDITO e2: $E2V"
-  case "$E2V" in
-    "OK so ANTES das partes"*|"OK: todas no ANTES"*) echo "OK    e2: ponto de partida certo." ;;
-    *) pare "e2_grade_passo0: veredito '$E2V' (esperado 'OK so ANTES das partes…' antes da ida). Leve ao coordenador." ;;
-  esac
-  L5A1="$(e2_5a_linha1)"
-  [ "$L5A1" = "ok" ] || pare "e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local ($L5A1): a conta do preço FECHADO (linha 22) não vale aqui. Nada foi gravado; leve ao coordenador."
-  echo "OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale)."
+  if [ "$CONS_RC" != "0" ]; then
+    printf '%s\n' "$CONS_SAIDA" | tail -n 15
+    anota_pare "e2_grade_passo0.sql falhou com código $CONS_RC (erro de SQL/conexão)."
+  else
+    e2_linhas_problema
+    E2V="$(e2_veredito)"; echo "VEREDITO e2: $E2V"
+    case "$E2V" in
+      "OK so ANTES das partes"*|"OK: todas no ANTES"*) echo "OK    e2: ponto de partida certo." ;;
+      *) anota_pare "e2_grade_passo0: veredito '$E2V' (esperado 'OK so ANTES das partes…' antes da ida). Leve ao coordenador." ;;
+    esac
+    L5A1="$(e2_5a_linha1)"
+    if [ "$L5A1" = "ok" ]; then
+      echo "OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale)."
+    else
+      anota_pare "e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local ($L5A1): a conta do preço FECHADO (linha 22) não vale aqui. Nada foi gravado; leve ao coordenador."
+    fi
+  fi
   echo
+  if [ "$N_MOTIVOS" -gt 0 ]; then
+    echo "PASSO 0 (PRE-IDA): as 2 consultas rodaram por inteiro; $N_MOTIVOS motivo(s) de PARE:"
+    printf '%s' "$MOTIVOS"
+    pare "$N_MOTIVOS motivo(s) de PARE nas consultas da frente (lista acima; seg_b e e2 rodaram por inteiro). Nada foi gravado; leve ao coordenador."
+  fi
 fi
 
 # ── RESUMO HUMANO ──
