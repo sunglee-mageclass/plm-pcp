@@ -27,9 +27,9 @@ import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } f
  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
- * Contagem ATUAL = 32 (a lista branca da RPC tem 34): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
+ * Contagem ATUAL = 35 (a lista branca da RPC tem 37; o teste `tests/unit/config-loja-colab.test.ts` fixa o 35): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
  * `direcionamento_regras` + `direcionamento_leitura`, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao`, no Corvo (fase 2, `20261231460000`),
- * `kanban_transicoes` + `revenda_kanban_transicoes` e, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio`.
+ * `kanban_transicoes` + `revenda_kanban_transicoes`, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio` e, no card que nasce no Desenvolvimento (Deploy E, parte c, `20261231999700`), `nasce_dev_pp` + `nasce_dev_pa` + `nasce_dev_pi`.
  */
 export const COLUNAS_PAGINA = [
   "timezone",
