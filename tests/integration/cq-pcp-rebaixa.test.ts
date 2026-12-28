@@ -559,6 +559,44 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
     T_MAX,
   );
 
+  it(
+    "apagar_o_cq_da_expedicao: DELETE direto de controle_qualidade (o CAD segue) -> sem CQ da Expedicao o portao fecha: CQ do PCP 'pendente', medidas iguais, 1 linha de Auditoria; sem JWT o autor e 'Sistema'",
+    () =>
+      cena(async (x) => {
+        const antes = (await x.cq())!;
+        await semUsuario(x.c);
+        await x.c.query("DELETE FROM public.controle_qualidade WHERE cad_id = $1", [x.p.cadId]);
+        expect(Number((await um<{ n: string }>(x.c, "SELECT count(*) AS n FROM public.cad WHERE id = $1", [x.p.cadId])).n), "o CAD segue").toBe(1);
+        expect(await x.liberado()).toBe(false);
+        const dep = (await x.cq())!;
+        expect(dep.status).toBe("pendente");
+        expect(dep.linhas).toEqual(antes.linhas);
+        expect(dep.rev).toBe(antes.rev + 1);
+        expect(dep.confirmado_em).toBeNull();
+        expect(dep.reaberto_por, "sem JWT").toBeNull();
+        expect(dep.reaberto_por_nome).toBe("Sistema");
+        expect(await x.motivo()).toHaveLength(1);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "excluir_modelo_com_cad: DELETE do modelo com o CAD ainda existindo e tudo confirmado -> a FK cad.modelo_id (NO ACTION) recusa; nada muda (CQ do PCP confirmado, 0 linha de motivo)",
+    () =>
+      cena(async (x) => {
+        const antes = (await x.cq())!;
+        await semUsuario(x.c);
+        await falha(x.c.query("SAVEPOINT s_del").then(() => x.c.query("DELETE FROM public.modelos WHERE id = $1", [x.p.modeloId])), /violates foreign key constraint/);
+        await x.c.query("ROLLBACK TO SAVEPOINT s_del");
+        const dep = (await x.cq())!;
+        expect(dep.status).toBe("confirmado");
+        expect(dep.rev).toBe(antes.rev);
+        expect(await x.motivo()).toHaveLength(0);
+        expect(await x.liberado()).toBe(true);
+      }),
+    T_MAX,
+  );
+
   it.each([false, true])(
     "wipe_com_cq_confirmado (_full=%s): _wipe_tenant_core numa loja com CQ do PCP confirmado termina sem erro e limpa tudo (o wipe roda com session_replication_role = replica: os gatilhos nem disparam)",
     (full) =>
