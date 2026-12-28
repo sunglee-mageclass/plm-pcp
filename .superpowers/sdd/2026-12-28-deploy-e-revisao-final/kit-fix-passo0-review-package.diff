@@ -1,0 +1,328 @@
+0765cf01 docs(deploy-e): relatorio da correcao do Passo 0 (conferencias finais)
+a3f5165e docs(deploy-e): ensaio final2 (base nova ensaiodeploye3, HEAD e73a2de6, TUDO CONFERE) + relatorio da correcao do Passo 0
+e73a2de6 kit(deploy-e): repin depois da correcao do Passo 0 (seg_b_passo0 novo sha256; SITE_REF e658713f, so supabase/consultas mudou desde 548c8557)
+e658713f fix(kit-deploy-e): Passo 0 que parou na producao (nada gravado)
+diff --git a/savepoints/deploy-e/kit/passo0.sh b/savepoints/deploy-e/kit/passo0.sh
+index 566f47aa..d1b06d78 100755
+--- a/savepoints/deploy-e/kit/passo0.sh
++++ b/savepoints/deploy-e/kit/passo0.sh
+@@ -85,45 +85,73 @@ fi
+ if [ "$(n base69_falhas)" != "nenhuma" ] || [ "$(n base69_690000)" != "LIGADA" ]; then
+   pare "o 69º (permissão própria do Mural) NÃO está inteiro neste banco (funções fora do texto do 69º: $(n base69_falhas); chave 690000: $(n base69_690000)). O Deploy E parte do 69º. Nada foi aplicado."
+ fi
+ if [ "$SIT" = "INESPERADO" ]; then
+   echo "O banco não casa com NENHUM ponto da ida nem da volta do Deploy E. Mais perto: posição $(n cadeia_mais_perto) (posição:objetos diferentes). Diferenças:"
+   grep '^DIFERENCA ' <<<"$NORM" | cut -c1-300 | head -30 || true
+   pare "estado INESPERADO (objeto do Deploy E com texto que nenhum passo da ida/volta produz). Nada foi aplicado — avise o coordenador."
+ fi
+ 
+ # ── Em PRE-IDA (só no modo completo): as 2 consultas da frente, rodada de ANTES ──
++# (28/dez, causa 3) As 2 consultas rodam SEMPRE por inteiro e mostram TODAS as linhas PARE/PARE-RT/ALERTA; cada motivo de PARE é só ANOTADO (MOTIVOS)
++# e o veredito sai no fim: qualquer motivo = pare (exit 1, como antes). Fail-closed: erro de SQL/conexão, veredito fora do formato ou linha 1 da 5a
++# diferente de "ok" também contam como motivo.
++MOTIVOS=""; N_MOTIVOS=0
++anota_pare() { MOTIVOS="${MOTIVOS}  PARE: $1
++"; N_MOTIVOS=$((N_MOTIVOS + 1)); echo "PARE (anotado; as outras conferências continuam): $1"; }
++# linhas-problema da e2 (saída alinhada; tira os espaços de cada coluna antes de cortar): md5 OUTRO, AUSENTE que não é função nova, e todo campo que começa por PARE
++e2_linhas_problema() { printf '%s\n' "$CONS_SAIDA" | awk -F'|' '{ for (i = 1; i <= NF; i++) gsub(/^ +| +$/, "", $i); p = 0
++    if ($1 == "2 md5" && ($5 == "OUTRO" || ($5 == "AUSENTE" && $4 != "nova"))) p = 1
++    for (i = 1; i <= NF; i++) if ($i ~ /^PARE/) p = 1
++    if (p) { s = $1; for (i = 2; i <= NF; i++) if ($i != "") s = s " | " $i; print s } }' | cut -c1-300 | head -40 || true; }
+ if [ -z "$MODO" ] && [ "$SIT" = "PRE-IDA" ]; then
+   echo "== seg_b_passo0.sql -v momento=antes (parte b; só informativa, NÃO libera a 999800: a ida repete com momento=janela) =="
+   roda_consulta "$SEGB_PASSO0_REL" antes
+-  [ "$CONS_RC" = "0" ] || { printf '%s\n' "$CONS_SAIDA" | tail -n 15; pare "seg_b_passo0.sql (momento=antes) falhou com código $CONS_RC (erro de SQL/conexão)."; }
+-  printf '%s\n' "$CONS_SAIDA" | grep -E '\| (PARE|PARE-RT|ALERTA|AVISO) *$' | cut -c1-260 | head -40 || true
+-  SB="$(segb_ultima)"; echo "$SB" | cut -c1-300
+-  case "$SB" in
+-    *"| PARE-RT") pare "seg_b_passo0 (antes) = PARE-RT: algo do Realtime Authorization falta ou mudou; a 999805 é OBRIGATÓRIA neste deploy: PARE e chame o coordenador." ;;
+-    *"| PARE") pare "seg_b_passo0 (antes) = PARE: a parte (b) recusaria. Leve o texto acima ao coordenador." ;;
+-    "- | VEREDITO | OK (rodada ANTES"*"| INFO") echo "OK    seg_b (antes): sem PARE." ;;
+-    *) pare "seg_b_passo0 (antes): última linha fora do formato esperado (\"- | VEREDITO | OK (rodada ANTES … | INFO\")." ;;
+-  esac
++  if [ "$CONS_RC" != "0" ]; then
++    printf '%s\n' "$CONS_SAIDA" | tail -n 15
++    anota_pare "seg_b_passo0.sql (momento=antes) falhou com código $CONS_RC (erro de SQL/conexão)."
++  else
++    printf '%s\n' "$CONS_SAIDA" | grep -E '\| (PARE|PARE-RT|ALERTA|AVISO) *$' | cut -c1-260 | head -40 || true
++    SB="$(segb_ultima)"; echo "$SB" | cut -c1-300
++    case "$SB" in
++      *"| PARE-RT") anota_pare "seg_b_passo0 (antes) = PARE-RT: algo do Realtime Authorization falta ou mudou; a 999805 é OBRIGATÓRIA neste deploy: PARE e chame o coordenador." ;;
++      *"| PARE") anota_pare "seg_b_passo0 (antes) = PARE: a parte (b) recusaria. Leve o texto acima ao coordenador." ;;
++      "- | VEREDITO | OK (rodada ANTES"*"| INFO") echo "OK    seg_b (antes): sem PARE." ;;
++      *) anota_pare "seg_b_passo0 (antes): última linha fora do formato esperado (\"- | VEREDITO | OK (rodada ANTES … | INFO\")." ;;
++    esac
++  fi
+   echo
+   echo "== e2_grade_passo0.sql (parte d; rodada de ANTES; a ida repete com -v momento=pre710 logo antes da 999710) =="
+   roda_consulta "$E2_PASSO0_REL" ""
+-  [ "$CONS_RC" = "0" ] || { printf '%s\n' "$CONS_SAIDA" | tail -n 15; pare "e2_grade_passo0.sql falhou com código $CONS_RC (erro de SQL/conexão)."; }
+-  E2V="$(e2_veredito)"; echo "VEREDITO e2: $E2V"
+-  case "$E2V" in
+-    "OK so ANTES das partes"*|"OK: todas no ANTES"*) echo "OK    e2: ponto de partida certo." ;;
+-    *) pare "e2_grade_passo0: veredito '$E2V' (esperado 'OK so ANTES das partes…' antes da ida). Leve ao coordenador." ;;
+-  esac
+-  L5A1="$(e2_5a_linha1)"
+-  [ "$L5A1" = "ok" ] || pare "e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local ($L5A1): a conta do preço FECHADO (linha 22) não vale aqui. Nada foi gravado; leve ao coordenador."
+-  echo "OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale)."
++  if [ "$CONS_RC" != "0" ]; then
++    printf '%s\n' "$CONS_SAIDA" | tail -n 15
++    anota_pare "e2_grade_passo0.sql falhou com código $CONS_RC (erro de SQL/conexão)."
++  else
++    e2_linhas_problema
++    E2V="$(e2_veredito)"; echo "VEREDITO e2: $E2V"
++    case "$E2V" in
++      "OK so ANTES das partes"*|"OK: todas no ANTES"*) echo "OK    e2: ponto de partida certo." ;;
++      *) anota_pare "e2_grade_passo0: veredito '$E2V' (esperado 'OK so ANTES das partes…' antes da ida). Leve ao coordenador." ;;
++    esac
++    L5A1="$(e2_5a_linha1)"
++    if [ "$L5A1" = "ok" ]; then
++      echo "OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale)."
++    else
++      anota_pare "e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local ($L5A1): a conta do preço FECHADO (linha 22) não vale aqui. Nada foi gravado; leve ao coordenador."
++    fi
++  fi
+   echo
++  if [ "$N_MOTIVOS" -gt 0 ]; then
++    echo "PASSO 0 (PRE-IDA): as 2 consultas rodaram por inteiro; $N_MOTIVOS motivo(s) de PARE:"
++    printf '%s' "$MOTIVOS"
++    pare "$N_MOTIVOS motivo(s) de PARE nas consultas da frente (lista acima; seg_b e e2 rodaram por inteiro). Nada foi gravado; leve ao coordenador."
++  fi
+ fi
+ 
+ # ── RESUMO HUMANO ──
+ ge1() { case "$1" in ""|*[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ]; }
+ echo "RESUMO DO PASSO 0:"
+ echo "  OK    69º no ar neste banco: 17 funções no texto do 69º e a chave 690000 (Auditoria exige autor) LIGADA."
+ echo "  OK    situação: $SIT (posição ${POS} de 0..$POS_VOLTOU na cadeia; $(n objetos_do_deploy) objetos do Deploy E conferidos)."
+ echo "  INFO  999800 (tabelas _bkp_ fechadas): $M800 — $(n bkp_tabelas) tabela(s) _bkp_, $(n bkp_sem_rls) sem RLS, $(n bkp_com_grant) com grant a todos/anon/authenticated."
+ echo "  INFO  acerto da E2: $(n acerto_pendente) linha(s) 'acerta' pendente(s), $(n acerto_pulados) pulada(s), $(n acerto_bkp_linhas) no backup do acerto (AUSENTE = a 999760 ainda não entrou)."
+ echo "  OK    dados hoje: $(n lojas) loja(s), $(n modelos) modelo(s), $(n produtos_acabados) Produto(s) Acabado(s), $(n produtos_importados) Importado(s), $(n ocs_p_acabado_itens)+$(n ocs_importado_itens) item(ns) de OC, $(n audit_log) na Auditoria."
+diff --git a/savepoints/deploy-e/kit/pins.txt b/savepoints/deploy-e/kit/pins.txt
+index 0b26c25f..8015fff5 100644
+--- a/savepoints/deploy-e/kit/pins.txt
++++ b/savepoints/deploy-e/kit/pins.txt
+@@ -1,12 +1,12 @@
+ # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy E (70º): SITE_REF + sha256 dos 92 arquivos SQL/passo0 + EXPECT além do 69º (efe1d315).
+-SITE_REF 548c8557
++SITE_REF e658713f
+ FILE supabase/migrations/20261231993000_obrig_config.sql ec8b67354b7c772f5da528bcded439bbb71cfd60c7c22f8f34befda9f56b93b3
+ FILE supabase/migrations/20261231994000_obrig_regua_veredito.sql e401de5d54473bb130046b6738f7c5e438bf2cbb6469ad0446edeec3bea93b76
+ FILE supabase/migrations/20261231995000_obrig_trava_rpcs.sql 87a8ddabd37f9945a8f3affadbcf41b8349ba50fcfdcbce0461fa0f8eae86149
+ FILE supabase/migrations/20261231995500_obrig_trava_pa_pi.sql 84eb7a745274f2a8f255b29b3feac58db0b397356d013b7ad5275b90c33847f7
+ FILE supabase/migrations/20261231995700_obrig_portas_criacao.sql 68968792c13d78b51932b7b74de314ab61429d4e03427fc52f1eddf87a53dab3
+ FILE supabase/migrations/20261231996000_obrig_trava_direta.sql 377b4d63358e6c0f5fdde92b99b669438d3e3f3cbcb75dc2bf489fc55157cd2e
+ FILE supabase/migrations/20261231997000_obrig_editar_em_massa.sql 93130532b090039d9279d1f23eb7b6d538303c05d6ab152862c6f93678129eed
+ FILE supabase/migrations/20261231997500_obrig_importar_integracao.sql ae8e01ec151287f0c39cb4c28f3b997b2822051b523e04458150064c8fc23518
+ FILE supabase/migrations/20261231998000_obrig_envio.sql d3a9f8acee0bf975e535d9bc518db95c613c8ce7b659f93e5251405434e94a99
+ FILE supabase/migrations/20261231998500_obrig_saida_coluna.sql 6172d8258ce8389192520c3501f3acc167cd7b30eb48fc63068e50e823c8ac13
+@@ -82,21 +82,21 @@ FILE supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql 9ad39c
+ FILE supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql f09d7c73a67377758c69de14ae0125d07da0d45e9dd4ab55fbc85b3b2447b19d
+ FILE supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql 80cb00417ab09f5e3315cae5889b2da32bea376be50387c0b3b15d589d56153d
+ FILE supabase/rollback/20261231999760_e2_grade_acerto_down_drop.sql d201cbb7e4bfde6ceca00173f773e6ac9df2e0c4d29a11e8db6cfdef0854287b
+ FILE supabase/rollback/20261231999801_seg_b_loja_fk_down_drop.sql ee523aba4b94149c35a2c1ec0f41561022ecd47c589912f2d08c0f43cb375c6d
+ FILE supabase/rollback/20261231999803_seg_b_card_com_oc_down_drop.sql 32b44a1573e10f74a85d2af3493c86523893a1469b99fc29a3e54fda7ecab40d
+ FILE supabase/rollback/20261231999804_seg_b_criar_e_ligar_down_drop.sql 8a0768e4e3f43e2d73d0a03f620e32bb270206cf16f3630d0d75014650aa3345
+ FILE supabase/rollback/20261231999805_seg_b_presenca_privada_down_drop.sql 0f67a8aad9c018e740fcd23d6ee52692b5011e1a3858cb97569cd440cc9ef5fc
+ FILE supabase/rollback/20261231999807_seg_b_produto_grade_real_down_drop.sql c25f9ba634e6c9667e5cdcbf57dfc4fa3825683f42368dc6f8905ad193f932f5
+ FILE supabase/rollback/20261231999808_seg_b_item_recebido_produto_down_drop.sql 8193ef047a8f2b54af2123923e82f698935ce2e97529ca4380c914c2e066b306
+ FILE supabase/consultas/e2_grade_passo0.sql f8c6b5e728ad185c266fba0a395affe8f75c18472802a903e6202bebd3a28662
+-FILE supabase/consultas/seg_b_passo0.sql d0aea5057fe071751afddaf2dd5d14d80c62daefdfd207ad38d8a8df8f4a5372
++FILE supabase/consultas/seg_b_passo0.sql d6955ccb86fdcb5428bb816720ece0185e29e2c1507786e0215467f6e361c171
+ FILE savepoints/deploy-e/kit/passo0.sql 028877880181efcf16b3577216bf15ca10e926cd92de1c9b49c5036aa30a41b9
+ FILE savepoints/deploy-e/kit/retrato.sql 16981d209020b3b6049303abf33ea014658b48ee3bf22edc8471b85d1409b136
+ EXPECT .claude/agents/architect-system.md
+ EXPECT .claude/agents/data-engineer.md
+ EXPECT .claude/agents/debug-expert.md
+ EXPECT .claude/agents/devops-specialist.md
+ EXPECT .claude/agents/qa-engineer.md
+ EXPECT .claude/agents/release-shipper.md
+ EXPECT .claude/agents/security-auditor.md
+ EXPECT .gitignore
+diff --git a/supabase/consultas/seg_b_passo0.sql b/supabase/consultas/seg_b_passo0.sql
+index b0fbf6fe..401cba8d 100644
+--- a/supabase/consultas/seg_b_passo0.sql
++++ b/supabase/consultas/seg_b_passo0.sql
+@@ -17,25 +17,26 @@
+ --   AVISO     nao trava a ida, mas muda o texto que se publica (ver modelo_servico_mo, parte 2).
+ --   INFO / OK so informacao / conferido.
+ -- Partes (1..9 na coluna "parte"):
+ --   1  tabelas de public SEM RLS (fora do prefixo _bkp_ = PARE: a 999800 recusaria) e TODAS as _bkp_ (dono e grants; PARE se o papel do kit nao pode mexer ou o grant foi dado por outro papel: a pos-condicao
+ --      segb800_bkp_com_grant abortaria a ida). Sequencias _bkp_*_id_seq so informativas (decisao: sem REVOKE).
+ --   2  modelos, parcelas e modelo_servico_mo: RLS, FORCE e o texto de cada policy. modelo_servico_mo COM policy = a copia derivou: AVISO e NAO publicar a frase nova de seguranca.md.
+ --   3  relacl e attacl de produtos_acabados/produtos_importados: qual dos 2 formatos (so GRANT de coluna, ou GRANT de tabela) a chave 999890 vai encontrar; ALERTA se o UPDATE (de tabela ou de modelo_id) foi dado por
+ --      OUTRO papel que nao o dono (a chave revoga so o do dono e a segb890_pos recusaria).
+ --   4  linhas que apontam para cadastro de OUTRA loja ou de loja nula nos 40 pares (6 tabelas; gerados de pg_constraint como a 999801 faz; IS DISTINCT FROM, nunca <>). Qualquer numero > 0 = PARE (a 999801
+ --      recusaria). Pares diferentes de 40 = PARE. As 6 colunas com gatilho proprio entram a parte, so informativas.
+---   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE; ausente = PARE na janela e INFO na rodada antes);
++--   5  md5 vivo: 3 funcoes da 999802 (md5 de pg_get_functiondef: ANTES ou DEPOIS) e as dependencias que a (b) so consome (md5 de pg_get_functiondef; outro valor = PARE; ausente = PARE na janela e INFO na rodada antes;
++--      o TEXTO ALTERNATIVO ACEITO da lista dep, so onde ela tem um, = OK nas 2 rodadas: hoje so o _seg_exige_pagina com os comentarios da 20261101100000);
+ --      funcoes da propria (b) (md5 de prosrc), a da 999808 inclusive (o texto de FREIO da volta, so com _down, tambem da PARE).
+ --   6  informativas: cards com produto em OC (hoje excluiveis), produtos em OC sem card, produtos ligados a card Interno em QUALQUER estado (> 0 = ALERTA: passam a nao entrar em pedido; a linha antiga nao e
+ --      revalidada), produtos em estado real sem OC (passam a nao excluir).
+---   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY e LOCK TABLE, apply_rls, private_only, search_path (com realtime nele = PARE-RT:
++--   7  Realtime Authorization (so a 999805 e o site da presenca): tabela, RLS, policies, realtime.topic(), versao, dono, poder de CREATE POLICY (superusuario, membro do dono ou supautils.policy_grants, linha 713) e LOCK TABLE, apply_rls, private_only, search_path (com realtime nele = PARE-RT:
+ --      o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria), versao do Postgres.
+ --   8  aplicacao pela metade: gatilhos/funcoes/policies das 6 migrations 801..807 e a chave 999890. Situacao: ANTES (nada da (b) existe: ponto de partida certo), DEPOIS (tudo existe: ida ja feita) ou MISTO (= PARE; inclui FREIO
+ --      pos-volta, chave viva sem o resto e chave PELA METADE, so uma das 2 tabelas revogada). A 999808 (gatilho trg_aae_item_recebido_produto em ocs_p_acabado_itens e ocs_importado_itens + fn_seg_item_recebido_produto)
+ --      fica FORA dessa conta e tem linha propria: pela metade, gatilho ligado a outra funcao ou presente sem as 801..807 = PARE; ausente com as 801..807 ja aplicadas = PARE tambem (aplicacao pela metade: ida interrompida ou volta so da 999808).
+ --   9  Storage (so leitura, informativo): buckets publicos e policies de storage.objects.
+ -- O script NUNCA referencia objeto de realtime/_realtime/storage por nome fixo no SQL: usa to_regclass + has_table_privilege e query_to_xml, para dizer "PARE-RT" em vez de morrer se faltar algo.
+ -- Os md5 abaixo vem das migrations (cabecalhos e pos-condicoes) e das dependencias fixadas em tests/integration/e2-grade-helpers.ts, obrig-5b-md5.ts e e2_grade_passo0.sql.
+ -- Regra do projeto: banco de producao so pelo kit; URL em ~/.sistrama/producao-db-url (nunca /tmp/dburl.txt).
+ \set QUIET on
+ \pset format unaligned
+@@ -117,33 +118,37 @@ cruz AS MATERIALIZED (
+ fn_802 AS (
+   SELECT * FROM (VALUES
+     ('public.fn_modelo_markup_congela()', '0bff70c5a8911ebf0cc9dc3ce829d3ad', 'c76e5c546b805e0c7cca08da184874cf'),
+     ('public.fn_modelo_ref_auto()', '6d68b20b0e5086a9a9dc0c87a8b42c69', '665defd8df5243442ea1ec8e37dec0c7'),
+     ('public._ref_montar_sigla(uuid,text,uuid,uuid,uuid,uuid)', '8b6ec6bb734dffef19bdc7dd5b5622be', '60ef45d20768e4bad1e06a91244bbe1e')) AS t(sig, antes, depois)
+ ),
+ fn_802_v AS (
+   SELECT f.sig, f.antes, f.depois, md5(pg_get_functiondef(to_regprocedure(f.sig))) AS vivo FROM fn_802 f
+ ),
+ dep AS (
+-  -- (assinatura, md5 esperado na janela, md5 do texto de PRODUCAO DE HOJE quando a funcao ja existe e e DIFERENTE; NULL = nasce nas partes (a)/(c)/(d)/E2 ou nao muda)
++  -- (assinatura, md5 esperado na janela, md5 do texto de PRODUCAO DE HOJE quando a funcao ja existe e e DIFERENTE; NULL = nasce nas partes (a)/(c)/(d)/E2 ou nao muda,
++  --  md5 de um TEXTO ALTERNATIVO ACEITO = mesma funcao, mesmo comportamento, so outro texto (OK nas 2 rodadas); NULL = nenhum: so o esperado vale)
+   -- hoje: os 2 _salvar_produto_*_core sao o ANTES da 999720 (cabecalho da 999720; e2_grade_passo0.sql md5_pre_e = NULL).
++  -- alternativo de _seg_exige_pagina: 85eff003... = o texto ORIGINAL da migration 20261101100000_seg_s3a_helper_gates_entrada.sql (com as linhas de comentario
++  --   dentro do corpo; e o que a producao tem e o que as guardas da S3 conferem); ee2e3b2e... = o mesmo corpo sem os comentarios (copia local). Nenhuma migration
++  --   do Deploy E redefine nem confere o md5 dela (a 999000 so exige que exista).
+   SELECT * FROM (VALUES
+-    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c', NULL),
+-    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba', NULL),
+-    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442', 'dfe00a468a421b75e84a3c7f092fff24'),
+-    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535', 'cdab275333f699b98b7a1380ce780a6e'),
+-    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', NULL),
+-    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42', NULL),
+-    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285', NULL)) AS t(sig, esperado, hoje)
++    ('public._grade_comprado_dono(text,uuid)', '03b53cc325a82bf94da070af5671e03c', NULL, NULL),
++    ('public._grade_comprado_travar(uuid[],text,uuid[])', '94c7861e896800225a44483c124ff6ba', NULL, NULL),
++    ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442', 'dfe00a468a421b75e84a3c7f092fff24', NULL),
++    ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535', 'cdab275333f699b98b7a1380ce780a6e', NULL),
++    ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', NULL, NULL),
++    ('public._obrig_depois(jsonb,boolean)', 'baabe990ac6edee0740b6297526dae42', NULL, NULL),
++    ('public._seg_exige_pagina(text[])', 'ee2e3b2e35c272bb2f44791564d9d285', NULL, '85eff0037e61fdecefb46154ac9479d2')) AS t(sig, esperado, hoje, alt)
+ ),
+ dep_v AS (
+-  SELECT d.sig, d.esperado, d.hoje, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
++  SELECT d.sig, d.esperado, d.hoje, d.alt, md5(pg_get_functiondef(to_regprocedure(d.sig))) AS vivo FROM dep d
+ ),
+ -- as funcoes da propria (b) (md5 de prosrc, como as pos-condicoes); aceita so o texto DEPOIS
+ fn_b AS (
+   SELECT * FROM (VALUES
+     ('801', 'public.fn_seg_loja_fk()', '237c956e02cba88e73a21061bb645993'),
+     ('803', 'public.fn_seg_card_com_oc()', 'e4169028baed5fa9e6b615cab54b833c'),
+     ('804', 'public.fn_seg_vinculo_origem()', 'e048b0ed4960a76512d31c10ed71bce2'),
+     ('804', 'public.fn_seg_oc_card_interno()', 'ec88802f51426f5c940fd26fee9b268b'),
+     ('804', 'public.criar_produto_no_card(text,uuid,jsonb)', 'e1bae0436ea2872059ecbd121cf9b579'),
+     ('804', 'public._criar_produto_no_card_core(text,uuid,jsonb)', 'c7e94617eff3fae7c9b6f48a7089212a'),
+@@ -192,20 +197,44 @@ rt_v AS (
+               THEN (xpath('/row/v/text()', query_to_xml('SELECT max(version)::text AS v FROM realtime.schema_migrations', false, true, '')))[1]::text END AS versao,
+          CASE WHEN r.tn IS NOT NULL AND has_table_privilege(current_user, r.tn, 'SELECT')
+               THEN (xpath('/row/v/text()', query_to_xml('SELECT string_agg(DISTINCT private_only::text, '','') AS v FROM _realtime.tenants', false, true, '')))[1]::text END AS private_only,
+          (SELECT string_agg(md5(pg_get_functiondef(p.oid)), ',') FROM pg_proc p WHERE p.pronamespace = to_regnamespace('realtime') AND p.proname = 'apply_rls') AS md5_apply_rls,
+          -- tabela e particoes (inclui particoes por heranca)
+          (SELECT count(*) FROM pg_class c WHERE c.oid = r.msg OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = r.msg)) AS n_tabelas_msg,
+          (SELECT count(*) FROM pg_class c WHERE (c.oid = r.msg OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = r.msg))
+              AND (has_table_privilege(current_user, c.oid, 'UPDATE') OR has_table_privilege(current_user, c.oid, 'DELETE') OR has_table_privilege(current_user, c.oid, 'TRUNCATE'))) AS n_tabelas_lock
+     FROM rt r
+ ),
++-- supautils.policy_grants (Supabase hospedado): o papel do kit (postgres) NAO e membro do dono de realtime.messages, mas a extensao supautils o deixa criar policy
++-- nas tabelas reservadas listadas para ele neste ajuste, um JSON {"papel": ["esquema.tabela", ...]}. Leitura segura: so se o ajuste aparece em pg_settings
++-- (ajuste que o papel nao pode ler nao aparece la; current_setting daria ERRO), vazio = ausente; JSON invalido (pg_input_is_valid, chamado por query_to_xml:
++-- num Postgres sem ela o resultado e falso, nunca ERRO), que nao e objeto, ou sem lista (array) para current_user = falso. Falso continua PARE-RT na linha 707.
++rt_pg AS (
++  SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = 'supautils.policy_grants')
++              THEN nullif(btrim(current_setting('supautils.policy_grants', true)), '') END AS bruto
++),
++rt_pg_v AS (
++  SELECT g.bruto,
++         CASE WHEN g.bruto IS NULL OR to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NULL THEN false
++              ELSE coalesce((xpath('/row/v/text()', query_to_xml(format('SELECT pg_catalog.pg_input_is_valid(%L, %L)::text AS v', g.bruto, 'jsonb'), false, true, '')))[1]::text = 'true', false)
++         END AS json_ok
++    FROM rt_pg g
++),
++rt_pg_r AS (
++  SELECT v.bruto, v.json_ok,
++         -- tudo num CASE so (a conversao ::jsonb so roda depois de json_ok); IS TRUE: nunca NULL
++         (CASE WHEN NOT v.json_ok THEN false
++               WHEN jsonb_typeof(v.bruto::jsonb) IS DISTINCT FROM 'object' THEN false
++               WHEN jsonb_typeof(v.bruto::jsonb -> current_user::text) IS DISTINCT FROM 'array' THEN false
++               ELSE (v.bruto::jsonb -> current_user::text) ? 'realtime.messages' END) IS TRUE AS lista_tem
++    FROM rt_pg_v v
++),
+ -- ===== 8. aplicacao pela metade =====
+ marc AS (
+   -- (modulo, objeto, existe)
+   SELECT '801' AS mod, t.tab || '.' || g.g AS obj, EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgrelid = to_regclass('public.' || t.tab) AND x.tgname = g.g AND NOT x.tgisinternal) AS existe,
+          EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgrelid = to_regclass('public.' || t.tab) AND x.tgname = g.g AND NOT x.tgisinternal
+                    AND x.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_seg_loja_fk()')) AS de_outro
+     FROM unnest(ARRAY['modelos', 'produtos_acabados', 'produtos_importados', 'produto_acabado_variantes', 'produto_importado_variantes', 'categorias_produto']) AS t(tab)
+    CROSS JOIN (VALUES ('trg_aab_loja_fk_ins'), ('trg_aab_loja_fk_upd')) AS g(g)
+   UNION ALL SELECT '801', 'fn_seg_loja_fk()', to_regprocedure('public.fn_seg_loja_fk()') IS NOT NULL, false
+   UNION ALL SELECT '803', 'modelos.trg_aac_oc_card_excluir', EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgrelid = to_regclass('public.modelos') AND x.tgname = 'trg_aac_oc_card_excluir' AND NOT x.tgisinternal),
+@@ -321,23 +350,24 @@ linhas AS (
+     FROM (VALUES ('produtos_acabados', 'trg_pa_modelo_tenant', 'modelo_id'), ('produtos_acabados', 'trg_pa_cat_material_tenant', 'categoria_tecido_id'), ('produtos_acabados', 'trg_pa_cat_material_tenant', 'material_aviamento_id'),
+                  ('produtos_importados', 'trg_pi_modelo_tenant', 'modelo_id'), ('produtos_importados', 'trg_pi_cat_material_tenant', 'categoria_tecido_id'), ('produtos_importados', 'trg_pi_cat_material_tenant', 'material_aviamento_id')) AS x(tab, gat, col)
+     WHERE EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.' || x.tab) AND t.tgname = x.gat AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgtype = 23
+                     AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr::int2[]) AND a.attname = x.col))
+   -- 5 md5
+   UNION ALL SELECT 500, '5', '999802: ' || sig, CASE WHEN vivo IS NULL THEN 'AUSENTE' WHEN vivo = antes THEN 'ANTES (' || left(vivo, 8) || ')' WHEN vivo = depois THEN 'DEPOIS (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ')' END,
+          CASE WHEN vivo IS NULL OR (vivo <> antes AND vivo <> depois) THEN 'PARE' ELSE 'OK' END FROM fn_802_v
+   UNION ALL SELECT 510, '5', 'dependencia: ' || sig,
+          CASE WHEN vivo IS NULL THEN 'AUSENTE' || CASE WHEN (SELECT antes FROM modo) THEN ' (rodada ANTES: nasce na E2 ou nas partes (a)/(c)/(d); normal)' ELSE '' END
+               WHEN vivo = esperado THEN 'igual ao esperado (' || left(vivo, 8) || ')'
++              WHEN vivo = alt THEN 'texto alternativo aceito (' || left(vivo, 8) || '; mesma funcao, so outro texto; esperado ' || left(esperado, 8) || ' tambem vale)'
+               WHEN vivo = hoje THEN 'texto de producao de hoje (' || left(vivo, 8) || '); a E2 ainda nao entrou (esperado ' || left(esperado, 8) || ')'
+               ELSE 'OUTRO (' || vivo || ', esperado ' || esperado || ')' END,
+-         CASE WHEN vivo = esperado THEN 'OK'
++         CASE WHEN vivo = esperado OR vivo = alt THEN 'OK'
+               WHEN (SELECT antes FROM modo) AND (vivo IS NULL OR vivo = hoje) THEN 'INFO'
+               ELSE 'PARE' END FROM dep_v
+   UNION ALL SELECT 520, '5', 'funcao da (b) ' || mig || ': ' || sig, CASE WHEN vivo IS NULL THEN 'ausente (normal antes da ida)' WHEN vivo = esperado THEN 'DEPOIS (' || left(vivo, 8) || ')' ELSE 'OUTRO (' || vivo || ') = FREIO ou outra frente' END,
+          CASE WHEN vivo IS NOT NULL AND vivo <> esperado THEN 'PARE' ELSE 'OK' END FROM fn_b_v
+   UNION ALL SELECT 530, '5', 'pre-requisito: ' || sig, CASE WHEN to_regprocedure(sig) IS NULL THEN 'AUSENTE' ELSE 'existe' END, CASE WHEN to_regprocedure(sig) IS NULL THEN 'PARE' ELSE 'OK' END FROM pre_dep
+   UNION ALL SELECT 531, '5', 'pre-requisito: tabelas users e user_roles', CASE WHEN to_regclass('public.users') IS NULL OR to_regclass('public.user_roles') IS NULL THEN 'AUSENTE' ELSE 'existem' END,
+          CASE WHEN to_regclass('public.users') IS NULL OR to_regclass('public.user_roles') IS NULL THEN 'PARE' ELSE 'OK' END
+   -- 6 informativas
+   UNION ALL SELECT 600, '6', 'cards com produto em OC (hoje excluiveis; passam a recusar com card_com_oc)', cards_com_oc::text, 'INFO' FROM inf
+   UNION ALL SELECT 601, '6', 'produtos em OC sem card', prod_oc_sem_card::text, 'INFO' FROM inf
+@@ -346,22 +376,33 @@ linhas AS (
+          CASE WHEN pa_real_sem_oc IS NULL OR pi_real_sem_oc IS NULL THEN 'n/d (_grade_comprado_dono ainda nao existe: nasce na E2; medir de novo na rodada janela)' ELSE pa_real_sem_oc || ' / ' || pi_real_sem_oc END,
+          CASE WHEN pa_real_sem_oc IS NULL OR pi_real_sem_oc IS NULL THEN 'INFO' WHEN pa_real_sem_oc + pi_real_sem_oc > 0 THEN 'INFO' ELSE 'OK' END FROM inf
+   -- 7 Realtime
+   UNION ALL SELECT 700, '7', 'realtime.messages existe', CASE WHEN msg IS NULL THEN 'NAO' ELSE 'sim' END, CASE WHEN msg IS NULL THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 701, '7', 'realtime.messages com RLS ligada', coalesce(rls::text, 'n/a'), CASE WHEN msg IS NULL OR rls IS NOT TRUE THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 702, '7', 'realtime.topic() existe', CASE WHEN topico IS NULL THEN 'NAO' ELSE 'sim' END, CASE WHEN topico IS NULL THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 703, '7', 'policies no esquema realtime / em realtime.messages / as 2 da (b) (ALERTA = ha policy que nao e da (b): olhar antes)', pol_esquema || ' / ' || pol_msg || ' / ' || pol_minhas, CASE WHEN pol_esquema - pol_minhas <> 0 THEN 'ALERTA' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 704, '7', 'policy estranha em realtime.messages (segb805_policy_desconhecida)', coalesce(pol_estranhas, 'nenhuma'), CASE WHEN pol_estranhas IS NOT NULL THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 705, '7', 'maior versao de realtime.schema_migrations', coalesce(versao, 'nao legivel'), 'INFO' FROM rt_v
+   UNION ALL SELECT 706, '7', 'dono de realtime.messages', coalesce(dono, 'n/a'), 'INFO' FROM rt_v
+-  UNION ALL SELECT 707, '7', 'papel do kit pode CREATE POLICY em realtime.messages (e dono, ou superusuario)', CASE WHEN msg IS NULL THEN 'n/a' ELSE (SELECT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE'))::text FROM papeis p) END,
+-         CASE WHEN msg IS NULL THEN 'PARE-RT' WHEN (SELECT NOT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE')) FROM papeis p) THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
++  UNION ALL SELECT 707, '7', 'papel do kit pode CREATE POLICY em realtime.messages (superusuario, ou membro do dono, ou realtime.messages na sua lista de supautils.policy_grants)',
++         CASE WHEN msg IS NULL THEN 'n/a'
++              ELSE (SELECT ((p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE') OR g.lista_tem) IS TRUE)::text
++                           || ' (superusuario=' || p.eu_super::text || '; membro do dono=' || pg_has_role(current_user, dono_oid, 'USAGE')::text
++                           || '; supautils.policy_grants=' || g.lista_tem::text || ')' FROM papeis p, rt_pg_r g) END,
++         -- fail-closed: so OK se a expressao inteira for TRUE (NULL = PARE-RT)
++         CASE WHEN msg IS NULL THEN 'PARE-RT'
++              WHEN (SELECT (p.eu_super OR pg_has_role(current_user, dono_oid, 'USAGE') OR g.lista_tem) IS TRUE FROM papeis p, rt_pg_r g) THEN 'OK'
++              ELSE 'PARE-RT' END FROM rt_v
++  UNION ALL SELECT 713, '7', 'realtime.messages na lista de supautils.policy_grants do papel do kit (' || current_user || ')',
++         CASE WHEN g.bruto IS NULL THEN 'ausente (ajuste inexistente, vazio ou nao legivel)'
++              WHEN NOT g.json_ok THEN 'false (o ajuste nao e JSON valido)'
++              ELSE g.lista_tem::text END, 'INFO' FROM rt_pg_r g
+   UNION ALL SELECT 708, '7', 'papel do kit pode LOCK TABLE (UPDATE/DELETE/TRUNCATE) na tabela e nas particoes', n_tabelas_lock || ' de ' || n_tabelas_msg, CASE WHEN msg IS NULL OR n_tabelas_lock < n_tabelas_msg THEN 'PARE-RT' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 709, '7', 'md5 de realtime.apply_rls', coalesce(md5_apply_rls, 'ausente') || ' (copia local: 0335e7b08cfc7e9a188c598586510d32)', CASE WHEN md5_apply_rls IS DISTINCT FROM '0335e7b08cfc7e9a188c598586510d32' THEN 'ALERTA' ELSE 'OK' END FROM rt_v
+   UNION ALL SELECT 710, '7', 'private_only de _realtime.tenants', coalesce(private_only, 'nao legivel'), 'INFO' FROM rt_v
+   UNION ALL SELECT 711, '7', 'versao do Postgres / search_path do papel do kit',
+          current_setting('server_version') || ' / ' || current_setting('search_path')
+            || CASE WHEN 'realtime' = ANY (current_schemas(false)) THEN ' (realtime no search_path: o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria; tire-o do search_path do papel do kit)' ELSE ' (a ida compara o texto exato da policy)' END,
+          CASE WHEN 'realtime' = ANY (current_schemas(false)) THEN 'PARE-RT' ELSE 'INFO' END
+   UNION ALL SELECT 712, '7', 'esquema realtime: USAGE de anon / authenticated (conferir tambem no painel: realtime e _realtime FORA da API exposta)', has_schema_privilege('anon', 'realtime', 'USAGE')::text || ' / ' || has_schema_privilege('authenticated', 'realtime', 'USAGE')::text, 'INFO'
+     WHERE EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'realtime')
+   -- 8 aplicacao pela metade
