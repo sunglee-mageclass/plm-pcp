@@ -423,9 +423,18 @@ export const tabelaProduto = (o: OrigemComprada): string => (o === "revenda" ? "
 /** Card COMPRADO (revenda = Produto Acabado, importado = Produto Importado) com o produto ligado, ainda sem grupo, categoria nem subcategorias. */
 export async function criarCardComprado(c: Client, origem: OrigemComprada, campos: Record<string, unknown> = {}, autor?: string | null): Promise<string> {
   const id = await criarCard(c, { origem, campos, autor });
-  await entraComo(c, null);
-  await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, id]);
+  await ligarProdutoAoCard(c, origem, id);
   return id;
+}
+
+/**
+ * Liga um produto (sem cor, sem variante) ao card comprado. No app real o produto nasce DEPOIS da grade inicial e das outras portas de criação (`usePlanejamentoSave`: `salvar_grade_revenda_inicial` roda
+ * com o card ainda sem produto; `criarProdutoNoCard` vem em seguida): os testes das portas que provam a grade inicial de um card comprado criam o card com `criarCard({ origem })`, rodam a porta e só então chamam isto.
+ * (Com o produto JÁ ligado e sem cor, a grade v1 esbarra em `grade_cor_sem_variante`, trava da 999730: `_grade_comprado_card_para_produto`.)
+ */
+export async function ligarProdutoAoCard(c: Client, origem: OrigemComprada, idCard: string): Promise<void> {
+  await entraComo(c, null);
+  await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, idCard]);
 }
 
 /** Grupo, categoria e subcategorias do PRODUTO ligado ao card. */

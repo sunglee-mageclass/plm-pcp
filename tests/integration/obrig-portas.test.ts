@@ -15,11 +15,12 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  OBRIG_FILA, T, U_COMUM, U_SUPER, bom, criarCadastros, criarCard as criarCardBase, criarCardComprado as criarCompradoBase, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados,
+  OBRIG_FILA, T, U_COMUM, U_SUPER, bom, criarCadastros, criarCard as criarCardBase, criarCardComprado as criarCompradoBase, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, ligarProdutoAoCard,
   obrigViva, portaDuplicar, prepararLoja, salvarBom, salvarEquipe, salvarGradeRevendaInicial, salvarInsumosIniciais, salvarMo, salvarMoInicial, salvarNucleo, vencerMarcador, type Cadastros,
 } from "./obrig-helpers";
 import { OBRIG_5700_MD5, md5OuSucessorS3c, s3cViva, voltaObrig5700SePreciso } from "./seg-s3c-helpers";
 import { S3C_MD5 } from "./seg-s3c-dados";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG_995 = "supabase/migrations/20261231995000_obrig_trava_rpcs.sql";
@@ -248,11 +249,12 @@ describe.skipIf(!RODA)("obrig-portas — criação em coluna exigida (C13: criar
       await salvarMoInicial(c, interno, MO(serv));
       expect([await n(c, "modelo_aviamentos", interno), await n(c, "modelo_colaboradores", interno), await n(c, "modelo_etiquetas", interno), await n(c, "modelo_servico_mo", interno)]).toEqual([1, 1, 1, 1]);
       await esperaRecusa(salvarNucleo(c, interno, { header: { nome: "Outro nome" } }), interno, ["ncm_preenchido"]);
-      // comprado (Produto Acabado): equipe, M.O. e grade
-      const comprado = await criarCardComprado(c, "revenda");
+      // comprado (Produto Acabado): equipe, M.O. e grade. Como no app, a grade inicial roda ANTES de o produto existir (o produto nasce ligado ao card depois); a grade do card sobrevive à ligação
+      const comprado = await criarCard(c, { origem: "revenda" });
       await salvarEquipe(c, comprado, EQUIPE(cad));
       await salvarMoInicial(c, comprado, MO(serv));
       await salvarGradeRevendaInicial(c, comprado, GRADE_UN);
+      await ligarProdutoAoCard(c, "revenda", comprado);
       expect([await n(c, "modelo_colaboradores", comprado), await n(c, "modelo_servico_mo", comprado), await n(c, "modelo_grades", comprado)]).toEqual([1, 1, 1]);
       await esperaRecusa(salvarNucleo(c, comprado, { header: { nome: "Outro nome" } }), comprado, ["ncm_preenchido"]);
     });
@@ -287,7 +289,7 @@ describe.skipIf(!RODA)("obrig-portas — criação em coluna exigida (C13: criar
   it("grade_inicial_so_sem_grade: a 1ª grade da revenda grava sem conferir; a 2ª chamada recusa com grade_inicial_ja_existe; card interno não é de revenda", async () => {
     await withTx(async (c) => {
       await prepara(c);
-      const card = await criarCardComprado(c, "revenda");
+      const card = await criarCard(c, { origem: "revenda" }); // sem produto: a grade inicial roda antes de ele existir (como no app)
       await salvarGradeRevendaInicial(c, card, GRADE_UN);
       expect(await n(c, "modelo_grades", card)).toBe(1);
       await recusa(salvarGradeRevendaInicial(c, card, [{ variante_numero: 1, grades: { UN: 9 }, grade_total: 9 }]), "grade_inicial_ja_existe");
@@ -464,7 +466,7 @@ describe.skipIf(!RODA)("obrig-portas — marcador de criação escrito só pelo 
       await esperaRecusa(salvarInsumosIniciais(c, eq, [{ etiqueta_id: cad.etq, consumo: 1 }]), eq, ["ncm_preenchido"]);
       expect([await n(c, "modelo_aviamentos", eq), await n(c, "modelo_colaboradores", eq), await n(c, "modelo_etiquetas", eq)]).toEqual([0, 0, 0]);
       // grade da revenda (Produto Acabado)
-      const pa = await criarCardComprado(c, "revenda");
+      const pa = await criarCard(c, { origem: "revenda" }); // sem produto (a grade inicial roda antes de ele existir)
       await vencerMarcador(c, pa);
       await esperaRecusa(salvarGradeRevendaInicial(c, pa, GRADE_UN), pa, ["ncm_preenchido"]);
       expect(await n(c, "modelo_grades", pa)).toBe(0);
@@ -493,7 +495,7 @@ describe.skipIf(!RODA)("obrig-portas — marcador de criação escrito só pelo 
       await vencerMarcador(c, dup);
       await portaDuplicar(c, dup, { header: {}, bom: BOM_COMPLETO(cad), etiquetas: [INSUMO(cad)] });
       expect([await n(c, "modelo_tecidos", dup), await n(c, "modelo_etiquetas", dup)]).toEqual([1, 1]);
-      const pa = await criarCardComprado(c, "revenda", { ncm: NCM1 });
+      const pa = await criarCard(c, { origem: "revenda", campos: { ncm: NCM1 } }); // sem produto (a grade inicial roda antes de ele existir)
       await vencerMarcador(c, pa);
       await salvarGradeRevendaInicial(c, pa, GRADE_UN);
       expect(await n(c, "modelo_grades", pa)).toBe(1);
@@ -722,6 +724,7 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
 describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
   it("registro: o cabeçalho ACCEPTED-MD5 bate com o texto vivo dos 4 wrappers, das 3 portas e da função dos gatilhos, e com OBRIG_5700_MD5 (o pino da S3c)", async () => {
     await withTx(async (c) => {
+      await desfazE2SePreciso(c); // o cabeçalho descreve o texto da 995700: a 999720/999730 (grade E2) redefinem `salvar_modelo_bom` e `salvar_grade_revenda_inicial` por cima (4º elo, pinado nas suítes e2-grade)
       await garante(c);
       const cab = ler(MIG).slice(0, ler(MIG).indexOf("SET client_encoding"));
       const linhas = cab.split("\n");
@@ -740,6 +743,7 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
 
   it("ida 2× é idempotente; a volta (_down) devolve os 4 textos de antes (md5 literais), deixa as 3 portas recusando com porta_inicial_indisponivel e a função dos gatilhos NEUTRA; 2× é no-op; a ida sobre a volta volta ao DEPOIS; o ACL fica", async () => {
     await withTx(async (c) => {
+      await desfazE2SePreciso(c); // a ida e o `_down` da 995700 só aceitam o texto da própria época: a grade E2 (999720/999730) sai antes (LIFO)
       await garante(c);
       const depois = Object.fromEntries(await Promise.all([...QUATRO, ...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
       const acl = async () => (await c.query("SELECT proname AS n, proacl::text AS a FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1) ORDER BY 1", [["salvar_modelo_servico_mo", "salvar_modelo_bom", "salvar_colaboradores_iniciais", "salvar_insumos_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", "salvar_card_planejamento_inicial", "fn_modelo_obrig_criacao"]])).rows;
@@ -879,6 +883,7 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
 
   it("elo_s3c: o pino da S3c reconhece a 995700 como o 3º elo (s3cViva, md5OuSucessorS3c) e voltaObrig5700SePreciso devolve exatamente o DEPOIS da S3c nas 2 RPCs dela; 2× = no-op", async () => {
     await withTx(async (c) => {
+      await desfazE2SePreciso(c); // com a 999730 viva o `salvar_modelo_bom` está no 4º elo (52dea1d7), fora desta cadeia de 3
       await garante(c);
       expect(await s3cViva(c)).toBe(true); // com a 995700 por cima, a sentinela (salvar_modelo_servico_mo) segue reconhecendo a S3c
       for (const sig of [SIG_MO, SIG_BOM]) {
