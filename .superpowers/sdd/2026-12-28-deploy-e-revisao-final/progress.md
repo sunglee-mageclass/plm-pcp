@@ -1,0 +1,3 @@
+# Ledger — revisao final do Deploy E (82dfa744..f1901c0a)
+- Despachadas 2 revisoes Opus em paralelo (banco, telas) com entradas de funcoes/telas cruzadas.
+- Telas (dde4282e, revisao-telas.md): APROVA 0C/0I/3M (M1 audit-legivel.ts:327 ehValorOculto, erra p/ o lado fechado; M2 aba escondida 1-2 quadros; M3 comentario config-loja-colab.ts:30 32→35) + pergunta de texto do Manual (card comprado sem cadastro + Preco obrigatorio: Manual "salve o preco primeiro" x recusa "salve primeiro sem o preco"; 9B-fix ja faz sozinho). Ruling: M3 + texto do Manual entram na onda unica de correcao junto do banco (conferir no codigo qual frase vale); M1/M2 ficam (sem efeito de dado), vao ao relatorio.
