@@ -58,3 +58,38 @@ Nenhum print em `correcao-2-prints/`; o Debugger (5199) NÃO foi subido; nada a 
 - Montar o caso (SQL na cópia local, como `prepararLoja`/`palco` de `tests/integration/obrig-helpers.ts`): módulos PA e PI ligados; Preço (`preco_venda_preenchido`) exigido a partir de `em_modelagem` no fluxo comprado (`colunasComprado`); o usuário do navegador com a permissão `criacao_planejamento:preco_venda` (como `darPreco` no teste); 1 card `origem='revenda'` e 1 `origem='importado'`, sem cadastro (sem linha em `produtos_acabados`/`produtos_importados`), sem Categoria, em `em_modelagem`, "antigos" (`vencerMarcador`).
 - PI: abrir o card no Sheet de `/criacao/planejamento`, escolher a Categoria, digitar o preço, Salvar → esperado: UM Salvar, Sheet aberto, toast "produto criado", cadastro + categoria + `preco_venda` no banco. PA: Salvar com a Categoria → cadastro criado, Sheet aberto, campos de preço aparecem, aviso com "O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo."; digitar o preço e Salvar → grava. Também: card sem Categoria → recusa com "escolha a Categoria".
 - Conferir no banco (`psql postgresql://postgres:postgres@127.0.0.1:54422/postgres`): `modelos.categoria_principal_id`, `preco_venda`, `ref` = REF do produto, e a linha em `produtos_*`. Prints em `.superpowers/sdd/2026-12-28-deploy-e-revisao-final/correcao-2-prints/`. No fim `servidor.sh descer` e `palco.sh apagar` (se criou).
+
+---
+
+## Rodada 1 (revisor forte: RESSALVAS) — commit `62a2ae90`
+Só tela; nada em `supabase/`; não toquei em `lacrado-*`, `fechamento-*` nem na porta 5199 (o navegador é de outro agente).
+
+### I-1 — o P0409 ainda podia ser furado (REF gravada por outra pessoa no meio) — CORRIGIDO
+- `cadastro-antes-do-preco.ts`: `lerCardEProdutoDepoisDeCriar` relê, DEPOIS da criação, `rev` + `ref` do card (uma consulta em `modelos`) e a `ref` do produto criado (`produtos_*` pelo `modelo_id`, em paralelo); erro lança. `conferirCardDepoisDeCriarCadastro` (pura, substitui `revDepoisDeCriarCadastro`) só devolve o `rev` quando as DUAS condições valem: (a) REF do card = REF do produto (as duas preenchidas, comparadas aparadas); (b) `rev` = congelado + (card já tinha REF ? 0 : 1). Qualquer outra coisa = `null`.
+- `usePlanejamentoSave.ts:~808-825`: usa essa conferência; `null` (ou a releitura falhar) = P0409 sintético, o fluxo de recarregar/juntar/tentar de novo que já existe roda. Inclui a REF NÃO copiada para o card (REF travada pela Integração, `enviado_cad`): card sem REF ≠ produto → P0409 (lado seguro).
+- **Confirmado: no Salvar seguinte o card já tem cadastro e segue o caminho normal.** O passo novo decide "criar/pedir Categoria" pelo Preço ainda exigido e então lê `compradoTemCadastro`; com cadastro de pé (`true`) não cria nada, não grava dica e a execução cai direto na prévia e no `salvar_card_comprado_com_preco` com o rev relido (o retry automático do P0409 reentra no `mutationFn` do zero, com o rev novo). Provado no banco: depois da criação o Salvar com preço passa (os 6 casos "nova_ordem_da_tela").
+- Testes de integração (`obrig-comprado-sem-cadastro-sem-categoria`, 15 → **17**): `outra_pessoa_grava_a_REF_no_meio` para PA e PI — a outra pessoa grava `ref` + outro campo entre a leitura da REF e a criação; o banco mostra rev relido = congelado + 1 (PARECE o esperado), `card.ref = REF-DA-OUTRA` ≠ `produto.ref`; `conferirCardDepoisDeCriarCadastro` com os valores REAIS do banco = `null`; o Salvar com o rev congelado dá `P0409`. Nos 6 casos "nova_ordem_da_tela" a mesma função, com os valores reais, aceita exatamente o `rev` que o banco produziu.
+- **Resta, sem conserto possível na tela** (confirmado pelo teste): nesse mesmo cenário raro o cadastro JÁ nasceu com uma REF gerada diferente da que a outra pessoa gravou no card (o vínculo não sobrescreve REF de card). O P0409 impede a perda da gravação alheia, mas card e produto ficam com REFs diferentes até alguém corrigir a REF. Fechar de verdade = banco (a criação usar a REF do card dentro da própria transação / devolver o rev), já anotado para depois do Deploy E.
+
+### M-1 — leitura de conferência que falha dizia "Não foi possível criar o cadastro" — CORRIGIDO
+Etapa nova `cadastro-leitura` (`marcarEtapa`): `compradoTemCadastro`, `outraFamiliaTemProduto` e `lerRefDoCard` (as leituras ANTES de criar) marcam essa etapa; só a RPC `criar_produto_no_card` marca `cadastro`. O `onError` mostra "Não foi possível conferir o cadastro do produto — nada foi salvo. Tente de novo." (ou o texto próprio de `ErroLeituraRefCard`). O Salvar continua parando; nunca decide "vazio" de leitura que falhou. Cobertura: unit (texto sem "criar", `marcarEtapa`) + âncoras de fonte no hook.
+
+### M-2 — a dica mandava digitar o Preço a quem não pode — CORRIGIDO
+`podeDigitarPreco = podeEditarPreco || podeEditarPrecoAtacado` (as mesmas permissões que o Salvar do comprado já usa; `PlanejamentoDetail` as passa ao hook). `textoCadastroCriadoAgora(tela, faltaPreco, podeDigitarPreco)`: sem a permissão e com o Preço faltando → "O cadastro do … foi criado. O Preço precisa de quem pode editá-lo."; e `textoEscolhaCategoria(podeDigitarPreco)`: sem a permissão → "Escolha a Categoria: o cadastro do produto é criado no Salvar. O Preço precisa de quem pode editá-lo." Cobertura: unit.
+
+### Conferência (um arquivo por vez, `DATABASE_URL` local; estado `62a2ae90`)
+| arquivo | resultado |
+|---|---|
+| `integration/obrig-comprado-sem-cadastro-sem-categoria` | **17** (era 15) |
+| `integration/obrig-preco-comprado` / `obrig-campos-integracao` / `obrig-portas` / `obrig-inicio-kanban` / `card-nasce-desenvolvimento` | 42 / 19 / 41 / 17 / 8 (iguais) |
+| `unit/cadastro-antes-do-preco` | **26** (era 21) |
+| `unit/obrigatorios-salvar-tela`, `produto-sem-card`, `preco-comprado-no-nucleo-hook`, `obrigatorios-salvar-hook`, `manual-estrutura` | 56, 21, 46, 23, 7 |
+
+`npm run build` OK; `npx tsc --noEmit | grep TS2304` vazio (0).
+
+### Decisões do coordenador (não mexidas)
+PA continua com dois Salvar; Salvar com grade fica fora do passo novo; devolver o rev pela RPC fica para depois do Deploy E.
+
+### Preocupações
+1. A REF divergente no cenário raro (acima) só fecha no banco; a tela só evita a perda da gravação alheia.
+2. A prova no navegador do item 7 segue com o outro agente (5199); não foi refeita aqui. Com a dica nova e a etapa `cadastro-leitura`, o roteiro de navegador deve conferir também: (a) usuário sem a permissão de Preço vê "precisa de quem pode editá-lo"; (b) PI com Categoria + preço = um Salvar só.
