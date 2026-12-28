@@ -12,9 +12,16 @@ export const CHAVES_PRECO_COMPRADO: readonly string[] = ["preco_venda_preenchido
 
 /** Sem Categoria no rascunho a tela não tem como criar o cadastro: a recusa "falta Preço" diz o que fazer (a Categoria do rascunho é a que o cadastro usa). */
 export const TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO = "Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.";
+/** Quem não pode editar o Preço também cria o cadastro (a Categoria basta), mas a dica não manda digitar o que ela não pode. */
+export const TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO = "Escolha a Categoria: o cadastro do produto é criado no Salvar. O Preço precisa de quem pode editá-lo.";
+export const textoEscolhaCategoria = (podeDigitarPreco: boolean): string => (podeDigitarPreco ? TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO : TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO);
+
+/** A leitura de CONFERÊNCIA (o card já tem cadastro? a REF? a outra família?) falhou: o Salvar para, mas NÃO é falha de criar o cadastro (o card pode até já ter um). */
+export const TEXTO_FALHA_CONFERIR_CADASTRO = "Não foi possível conferir o cadastro do produto — nada foi salvo. Tente de novo.";
 
 /** O cadastro nasceu NESTE Salvar e o resto do Salvar não passou (faltou o Preço, ou outro obrigatório): a pessoa precisa saber que o cadastro já existe e que o rascunho continua na tela. */
-export function textoCadastroCriadoAgora(tela: "Produto Acabado" | "Produto Importado", faltaPreco: boolean): string {
+export function textoCadastroCriadoAgora(tela: "Produto Acabado" | "Produto Importado", faltaPreco: boolean, podeDigitarPreco: boolean): string {
+  if (faltaPreco && !podeDigitarPreco) return `O cadastro do ${tela} foi criado. O Preço precisa de quem pode editá-lo.`;
   return `O cadastro do ${tela} foi criado.${faltaPreco ? " Agora digite o Preço e salve de novo." : " Confira o que falta e salve de novo."}`;
 }
 
@@ -60,14 +67,27 @@ export function decidirCadastroAntesDoSalvar(i: {
 }
 
 /**
- * Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card SEM REF: +1, com a REF gerada pelo produto ou a digitada; card que JÁ tinha REF: +0) — medido no banco em
- * `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts` ("nova_ordem_da_tela", nos 3 casos). O Salvar que segue precisa do `rev` de DEPOIS da criação, senão o banco dá P0409. Só se aceita o `rev` relido quando
- * é EXATAMENTE o esperado para o caso (`cardTinhaRef` = o card já tinha REF quando o cadastro foi criado: congelado + 0; senão congelado + 1). Qualquer outro valor — inclusive o "+1" de uma gravação de OUTRA pessoa no meio,
- * que não pode passar por o incremento da própria criação — vira `null` = P0409 de verdade (a tela relê, junta e tenta de novo). Sugestão para depois (fora desta rodada, mexe no banco): a RPC devolver o `rev` novo.
+ * Depois de `criar_produto_no_card` o card tem que estar EXATAMENTE como a criação o deixaria; senão alguém gravou o card no meio e o Salvar não pode seguir por cima (P0409 de verdade, a tela relê, junta e tenta de novo).
+ * Duas condições, as duas obrigatórias (devolve o `rev` relido, que o Salvar usa como base; `null` = não aceita):
+ *  (a) a REF do card é a REF do produto criado (as duas preenchidas e iguais): o vínculo copia a REF do produto para o card sem REF; card que já tinha REF recebeu o produto com a MESMA REF. REF diferente = outra pessoa gravou a REF
+ *      do card entre a leitura dela e a criação (o "+1" dela se passaria pelo da criação), ou o vínculo NÃO copiou (REF travada pela Integração, `enviado_cad`): nos dois a conta de `rev` sozinha ficaria cega;
+ *  (b) o `rev` é o esperado para o caso: criar sobe o `rev` SÓ quando o vínculo escreve a REF no card (card SEM REF: +1; card que JÁ tinha REF: +0) — medido no banco em `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts`.
+ * Sugestão para depois do Deploy E (mexe no banco): `criar_produto_no_card` devolver o `rev` novo e usar a REF do card dentro da própria transação.
  */
-export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null, cardTinhaRef: boolean): number | null {
-  if (revCongelado === null || revRelido === null) return null;
-  return revRelido === revCongelado + (cardTinhaRef ? 0 : 1) ? revRelido : null;
+export function conferirCardDepoisDeCriarCadastro(i: {
+  revCongelado: number | null; revRelido: number | null; cardTinhaRef: boolean; refCard: string | null | undefined; refProduto: string | null | undefined;
+}): number | null {
+  if (i.revCongelado === null || i.revRelido === null) return null;
+  const refCard = (i.refCard ?? "").trim();
+  const refProduto = (i.refProduto ?? "").trim();
+  if (refCard === "" || refProduto === "" || refCard !== refProduto) return null;
+  return i.revRelido === i.revCongelado + (i.cardTinhaRef ? 0 : 1) ? i.revRelido : null;
+}
+
+/** Marca o erro com a etapa em que o Salvar parou (o `onError` da tela escolhe o texto por ela). Devolve o mesmo erro. */
+export function marcarEtapa(e: unknown, etapa: "cadastro" | "cadastro-leitura"): unknown {
+  if (e && typeof e === "object") (e as { etapaFalha?: string }).etapaFalha = etapa;
+  return e;
 }
 
 /** O produto da família já existe para este card? Leitura com erro LANÇA (nunca vira "não tem" e cria um 2º espelho). */
@@ -77,12 +97,21 @@ export async function compradoTemCadastro(familia: FamiliaProduto, modeloId: str
   return !!data;
 }
 
-/** O `rev` de agora do card (leitura fresca). Erro lança. */
-export async function lerRevDoCard(modeloId: string): Promise<number | null> {
-  const { data, error } = await (supabase.from("modelos") as any).select("rev").eq("id", modeloId).single();
-  if (error) throw error;
-  const rev = (data as { rev?: unknown } | null)?.rev;
-  return typeof rev === "number" ? rev : null;
+/** O `rev` e a REF do card (UMA consulta) e a REF do produto criado, lidos DEPOIS da criação (leitura fresca). Erro lança; produto ou card que não vêm = campos nulos (quem chama não aceita). */
+export async function lerCardEProdutoDepoisDeCriar(familia: FamiliaProduto, modeloId: string): Promise<{ rev: number | null; refCard: string | null; refProduto: string | null }> {
+  const [card, produto] = await Promise.all([
+    (supabase.from("modelos") as any).select("rev, ref").eq("id", modeloId).maybeSingle(),
+    (supabase.from((familia === "acabado" ? "produtos_acabados" : "produtos_importados") as any) as any).select("ref").eq("modelo_id", modeloId).maybeSingle(),
+  ]);
+  if (card.error) throw card.error;
+  if (produto.error) throw produto.error;
+  const c = card.data as { rev?: unknown; ref?: unknown } | null;
+  const p = produto.data as { ref?: unknown } | null;
+  return {
+    rev: typeof c?.rev === "number" ? c.rev : null,
+    refCard: typeof c?.ref === "string" ? c.ref : null,
+    refProduto: typeof p?.ref === "string" ? p.ref : null,
+  };
 }
 
 /** O que a tela manda em `criar_produto_no_card` (a auto-criação do Salvar e o botão "Criar produto acabado" usam estes mesmos campos). `ref` só quando há uma. */
@@ -113,8 +142,14 @@ export async function criarCadastroAntesDoSalvar(i: {
   familia: FamiliaProduto; modeloId: string; grupoId: string;
   d: Parameters<typeof dadosDoCadastro>[0]; refDigitada: string;
 }): Promise<{ resultado: "criado"; refDoCard: string | null; refDigitada: string } | { resultado: "outra_familia" }> {
-  if (await outraFamiliaTemProduto(i.familia, i.modeloId)) return { resultado: "outra_familia" };
-  const refDoCard = await lerRefDoCard(i.modeloId);
-  await criarProdutoNoCard(i.familia, i.modeloId, dadosDoCadastro(i.d, i.grupoId, refDoCard || i.refDigitada || null));
+  // as 2 leituras de conferência marcam a etapa `cadastro-leitura` (o texto da tela é "não foi possível CONFERIR"); só a RPC marca `cadastro` ("não foi possível CRIAR")
+  let refDoCard: string | undefined;
+  try {
+    if (await outraFamiliaTemProduto(i.familia, i.modeloId)) return { resultado: "outra_familia" };
+    refDoCard = await lerRefDoCard(i.modeloId);
+  } catch (e) { throw marcarEtapa(e, "cadastro-leitura"); }
+  try {
+    await criarProdutoNoCard(i.familia, i.modeloId, dadosDoCadastro(i.d, i.grupoId, refDoCard || i.refDigitada || null));
+  } catch (e) { throw marcarEtapa(e, "cadastro"); }
   return { resultado: "criado", refDoCard: refDoCard || null, refDigitada: i.refDigitada };
 }

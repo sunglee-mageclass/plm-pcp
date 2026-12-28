@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 import {
-  dadosDoCadastro, decidirCadastroAntesDoSalvar, faltaPreco, revDepoisDeCriarCadastro, textoCadastroCriadoAgora, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
+  conferirCardDepoisDeCriarCadastro, dadosDoCadastro, decidirCadastroAntesDoSalvar, faltaPreco, marcarEtapa, textoCadastroCriadoAgora, textoEscolhaCategoria, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
+  TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO, TEXTO_FALHA_CONFERIR_CADASTRO,
 } from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
 
 const base = {
@@ -58,29 +59,41 @@ describe("decidirCadastroAntesDoSalvar", () => {
   });
 });
 
-describe("revDepoisDeCriarCadastro (SÓ o incremento esperado para o caso)", () => {
+describe("conferirCardDepoisDeCriarCadastro (REF do card = REF do produto E o incremento EXATO do caso)", () => {
+  const ok = { refCard: "ITI10001727", refProduto: "ITI10001727" };
   it("card que JÁ tinha REF: a criação não mexe no card — só o rev IGUAL ao congelado passa", () => {
-    expect(revDepoisDeCriarCadastro(1, 1, true)).toBe(1);
-    expect(revDepoisDeCriarCadastro(7, 7, true)).toBe(7);
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 1, cardTinhaRef: true, ...ok })).toBe(1);
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 7, revRelido: 7, cardTinhaRef: true, ...ok })).toBe(7);
   });
   it("card SEM REF: a criação copia a REF do produto para o card (+1) — só o congelado + 1 passa", () => {
-    expect(revDepoisDeCriarCadastro(1, 2, false)).toBe(2);
-    expect(revDepoisDeCriarCadastro(7, 8, false)).toBe(8);
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, ...ok })).toBe(2);
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 7, revRelido: 8, cardTinhaRef: false, ...ok })).toBe(8);
   });
   it("OUTRA PESSOA grava no meio: o +1 dela NÃO passa por o incremento da criação (card com REF: +1 ≠ +0; card sem REF: +2 ≠ +1) — vira P0409", () => {
-    expect(revDepoisDeCriarCadastro(1, 2, true)).toBeNull(); // só a gravação alheia (+1) num card que já tinha REF
-    expect(revDepoisDeCriarCadastro(1, 3, true)).toBeNull();
-    expect(revDepoisDeCriarCadastro(1, 3, false)).toBeNull(); // a alheia (+1) + a da criação (+1)
-    expect(revDepoisDeCriarCadastro(1, 4, false)).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: true, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 3, cardTinhaRef: true, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 3, cardTinhaRef: false, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 4, cardTinhaRef: false, ...ok })).toBeNull();
+  });
+  it("I-1: outra pessoa grava a REF do card entre a leitura e a criação — o rev parece o esperado (+1) mas a REF do card ≠ a do produto: NÃO passa", () => {
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, refCard: "REF-DA-OUTRA", refProduto: "ITI10001727" })).toBeNull();
+  });
+  it("a REF não foi copiada para o card (travada pela Integração, `enviado_cad`): card sem REF ≠ produto — NÃO passa, mesmo com o rev 'certo'", () => {
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, refCard: null, refProduto: "ITI10001727" })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, refCard: "  ", refProduto: "ITI10001727" })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, refCard: "ITI10001727", refProduto: null })).toBeNull();
+  });
+  it("a comparação da REF ignora espaços nas pontas", () => {
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: 2, cardTinhaRef: false, refCard: " ITI1 ", refProduto: "ITI1" })).toBe(2);
   });
   it("o rev não pode ficar atrás nem faltar o incremento esperado", () => {
-    expect(revDepoisDeCriarCadastro(5, 4, true)).toBeNull();
-    expect(revDepoisDeCriarCadastro(5, 4, false)).toBeNull();
-    expect(revDepoisDeCriarCadastro(5, 5, false)).toBeNull(); // card sem REF e o rev não subiu: algo estranho, não segue
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 5, revRelido: 4, cardTinhaRef: true, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 5, revRelido: 4, cardTinhaRef: false, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 5, revRelido: 5, cardTinhaRef: false, ...ok })).toBeNull();
   });
   it("sem `rev` congelado ou sem leitura: não aceita", () => {
-    expect(revDepoisDeCriarCadastro(null, 2, false)).toBeNull();
-    expect(revDepoisDeCriarCadastro(1, null, true)).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: null, revRelido: 2, cardTinhaRef: false, ...ok })).toBeNull();
+    expect(conferirCardDepoisDeCriarCadastro({ revCongelado: 1, revRelido: null, cardTinhaRef: true, ...ok })).toBeNull();
   });
 });
 
@@ -88,9 +101,27 @@ describe("textos e dados", () => {
   it("a dica de Categoria diz o que fazer", () => {
     expect(TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO).toBe("Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.");
   });
-  it("o cadastro criado agora: com o Preço faltando manda digitá-lo; sem ele manda conferir o que falta", () => {
-    expect(textoCadastroCriadoAgora("Produto Acabado", true)).toBe("O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo.");
-    expect(textoCadastroCriadoAgora("Produto Importado", false)).toBe("O cadastro do Produto Importado foi criado. Confira o que falta e salve de novo.");
+  it("o cadastro criado agora: com o Preço faltando e a permissão de preço manda digitá-lo; sem ele manda conferir o que falta", () => {
+    expect(textoCadastroCriadoAgora("Produto Acabado", true, true)).toBe("O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo.");
+    expect(textoCadastroCriadoAgora("Produto Importado", false, true)).toBe("O cadastro do Produto Importado foi criado. Confira o que falta e salve de novo.");
+  });
+  it("M-2: quem NÃO tem a permissão de Preço não recebe 'digite o Preço': o texto diz que o Preço precisa de quem pode editá-lo (a Categoria também)", () => {
+    const sem = textoCadastroCriadoAgora("Produto Acabado", true, false);
+    expect(sem).toBe("O cadastro do Produto Acabado foi criado. O Preço precisa de quem pode editá-lo.");
+    expect(sem).not.toMatch(/digite/i);
+    // o que não é Preço continua igual para quem não tem a permissão
+    expect(textoCadastroCriadoAgora("Produto Importado", false, false)).toBe("O cadastro do Produto Importado foi criado. Confira o que falta e salve de novo.");
+    expect(textoEscolhaCategoria(true)).toBe(TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO);
+    expect(textoEscolhaCategoria(false)).toBe(TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO);
+    expect(TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO).not.toMatch(/gravar o preço/i);
+  });
+  it("M-1: o texto da falha de CONFERÊNCIA não diz 'criar'; marcarEtapa marca o erro e devolve o mesmo", () => {
+    expect(TEXTO_FALHA_CONFERIR_CADASTRO).toBe("Não foi possível conferir o cadastro do produto — nada foi salvo. Tente de novo.");
+    expect(TEXTO_FALHA_CONFERIR_CADASTRO).not.toMatch(/criar/i);
+    const e = new Error("rede");
+    expect(marcarEtapa(e, "cadastro-leitura")).toBe(e);
+    expect((e as any).etapaFalha).toBe("cadastro-leitura");
+    expect(marcarEtapa("texto", "cadastro")).toBe("texto"); // não objeto: devolve como veio
   });
   it("faltaPreco olha só os campos de preço", () => {
     expect(faltaPreco(["ncm_preenchido"])).toBe(false);
@@ -118,10 +149,17 @@ describe("âncoras de fonte — usePlanejamentoSave", () => {
     expect(codigo).not.toMatch(/revBase: revCongelado/);
   });
   it("a criação que falha PARA (etapa 'cadastro'), a leitura de conferência lança, e a REF vazia do rascunho não apaga a que o vínculo copiou", () => {
-    expect(codigo).toContain('(eCad as any).etapaFalha = "cadastro"');
+    expect(codigo).toContain('marcarEtapa(eCad, "cadastro")');
     expect(codigo).toContain('e?.etapaFalha === "cadastro"');
+    // M-1: a leitura de conferência que falha tem o PRÓPRIO texto (não diz que falhou ao criar)
+    expect(codigo).toContain('marcarEtapa(eLer, "cadastro-leitura")');
+    expect(codigo).toContain('e?.etapaFalha === "cadastro-leitura"');
+    expect(codigo).toContain("TEXTO_FALHA_CONFERIR_CADASTRO");
+    // M-2: a dica depende da permissão de preço
+    expect(codigo).toContain("const podeDigitarPreco = podeEditarPreco || !!podeEditarPrecoAtacado;");
     expect(codigo).toContain("if (!refDigitada) delete payload.ref;");
-    expect(codigo).toContain("revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef)");
+    expect(codigo).toContain("conferirCardDepoisDeCriarCadastro({ revCongelado, revRelido: relido.rev, cardTinhaRef: criouCadastroAntes.cardTinhaRef, refCard: relido.refCard, refProduto: relido.refProduto })");
+    expect(codigo).toContain("lerCardEProdutoDepoisDeCriar(decisao.familia, modeloId)");
     expect(codigo).toContain("compradoTemCadastro(decisao.familia, modeloId)");
   });
 });

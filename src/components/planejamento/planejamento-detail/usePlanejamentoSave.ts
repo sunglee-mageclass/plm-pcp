@@ -22,7 +22,8 @@ import { ehOrigemComprada } from "@/lib/origem";
 import { erroValidacao } from "@/components/produto-acabado/shared";
 import { criarProdutoNoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
 import {
-  compradoTemCadastro, criarCadastroAntesDoSalvar, decidirCadastroAntesDoSalvar, faltaPreco, lerRevDoCard, revDepoisDeCriarCadastro, textoCadastroCriadoAgora, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
+  compradoTemCadastro, conferirCardDepoisDeCriarCadastro, criarCadastroAntesDoSalvar, decidirCadastroAntesDoSalvar, faltaPreco, lerCardEProdutoDepoisDeCriar, marcarEtapa, textoCadastroCriadoAgora, textoEscolhaCategoria,
+  TEXTO_FALHA_CONFERIR_CADASTRO,
 } from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
@@ -784,16 +785,20 @@ export function usePlanejamentoSave({
           });
           if (decisao.acao !== "nao") {
             const tela = decisao.familia === "acabado" ? "Produto Acabado" : "Produto Importado";
+            // quem salva só digita o Preço se tem a permissão de preço (varejo OU atacado: a mesma que o Salvar do comprado usa) — a dica não manda digitar o que a pessoa não pode
+            const podeDigitarPreco = podeEditarPreco || !!podeEditarPrecoAtacado;
+            let temCadastro: boolean;
+            try { temCadastro = await compradoTemCadastro(decisao.familia, modeloId); } catch (eLer) { throw marcarEtapa(eLer, "cadastro-leitura"); } // leitura que falha NUNCA vira "não tem" (criaria o 2º espelho)
             try {
-              if (!(await compradoTemCadastro(decisao.familia, modeloId))) {
+              if (!temCadastro) {
                 if (decisao.acao === "pedir_categoria") {
-                  dicaCadastroRef.current = { texto: TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO, soComPreco: true, criou: false };
+                  dicaCadastroRef.current = { texto: textoEscolhaCategoria(podeDigitarPreco), soComPreco: true, criou: false };
                 } else {
                   const refDigitada = podeEditarDev && refEditavel ? (d.ref ?? "").trim() : "";
                   const criado = await criarCadastroAntesDoSalvar({ familia: decisao.familia, modeloId, grupoId: decisao.grupoId, d, refDigitada });
                   if (criado.resultado === "criado") {
                     criouCadastroAntes = { tela, cardTinhaRef: !!criado.refDoCard };
-                    dicaCadastroRef.current = { texto: textoCadastroCriadoAgora(tela, faltaPreco(exigidosObrig ?? [])), soComPreco: false, criou: true };
+                    dicaCadastroRef.current = { texto: textoCadastroCriadoAgora(tela, faltaPreco(exigidosObrig ?? []), podeDigitarPreco), soComPreco: false, criou: true };
                     // o produto e o card mudaram no banco: as telas que os leem se refazem (o `onSuccess` pode não rodar se o Salvar for recusado logo abaixo)
                     for (const k of [["pa-produto-modelo", modeloId], ["plan-comprado-produto", modeloId], ["plan-kanban-cond", modeloId]]) void qc.invalidateQueries({ queryKey: k });
                     // REF: o produto novo gerou a dele e o vínculo a copiou para o card. Sem REF digitada, o cabeçalho NÃO leva a `ref` vazia do rascunho (ela apagaria a que acabou de nascer).
@@ -802,14 +807,17 @@ export function usePlanejamentoSave({
                 }
               }
             } catch (eCad) {
-              if (eCad && typeof eCad === "object") (eCad as any).etapaFalha = "cadastro";
-              throw eCad;
+              // `criarCadastroAntesDoSalvar` já marcou a etapa (leitura de conferência × RPC); o que vier sem marca é falha de criar
+              throw (eCad as any)?.etapaFalha ? eCad : marcarEtapa(eCad, "cadastro");
             }
             if (criouCadastroAntes) {
-              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for EXATAMENTE o esperado (+0 se o card já tinha REF, +1 se não); outro valor = alguém salvou no meio (P0409 de verdade).
-              let revAgora: number | null = null;
-              try { revAgora = await lerRevDoCard(modeloId); } catch { revAgora = null; }
-              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef);
+              // Depois de criar, o card tem que estar EXATAMENTE como a criação o deixaria (`conferirCardDepoisDeCriarCadastro`: REF do card = REF do produto E `rev` = congelado + 0 se o card já tinha REF, + 1 se não). Outra coisa =
+              // alguém gravou o card no meio (ou a REF não foi copiada: Integração, `enviado_cad`) e o Salvar NÃO segue por cima: P0409 de verdade. No Salvar seguinte (o retry automático ou o clique) o card já tem cadastro e sai pelo caminho normal.
+              let relido: Awaited<ReturnType<typeof lerCardEProdutoDepoisDeCriar>> | null = null;
+              try { relido = await lerCardEProdutoDepoisDeCriar(decisao.familia, modeloId); } catch { relido = null; }
+              const revOk = relido
+                ? conferirCardDepoisDeCriarCadastro({ revCongelado, revRelido: relido.rev, cardTinhaRef: criouCadastroAntes.cardTinhaRef, refCard: relido.refCard, refProduto: relido.refProduto })
+                : null;
               if (revOk === null) {
                 const conflito: any = new Error("conflito_versao: o registro foi salvo por outra pessoa");
                 conflito.code = "P0409";
@@ -1639,6 +1647,11 @@ export function usePlanejamentoSave({
       // mensagem específica em vez do fallback genérico "Erro", pra o usuário saber que só o PREÇO ficou de fora
       // (e não precisa refazer o resto do card, só salvar de novo pra regravar o preço).
       // Correção 2 do Deploy E: falha ao criar o cadastro do produto ANTES do núcleo (leitura de conferência, REF, a RPC) — o Salvar parou ali, NADA do card foi gravado e o rascunho segue na tela.
+      if (e?.etapaFalha === "cadastro-leitura") {
+        // a CONFERÊNCIA falhou (o card já tem cadastro? a REF? a outra família?): nada foi criado nem salvo; o texto não diz "criar" (o card pode até já ter cadastro)
+        toast.error(e instanceof ErroLeituraRefCard ? e.message : TEXTO_FALHA_CONFERIR_CADASTRO);
+        return;
+      }
       if (e?.etapaFalha === "cadastro") {
         toast.error(`Não foi possível criar o cadastro do produto — nada foi salvo. ${textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, "Tente de novo.")}`);
         return;

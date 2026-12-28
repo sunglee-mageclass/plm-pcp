@@ -16,8 +16,11 @@
  *
  * Cada caso: txn nova (`withTx`, BEGIN…ROLLBACK), SÓ na cópia local. O que cada teste afirma é o que o BANCO responde a cada chamada da ordem acima; a decisão de cada passo da tela vem do código lido (acima).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { Client } from "pg";
+// a conferência PURA da tela (`conferirCardDepoisDeCriarCadastro`) é rodada aqui com os valores que o BANCO devolveu; o módulo importa o cliente do Supabase, que não é usado por ela
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+import { conferirCardDepoisDeCriarCadastro } from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
 import { hasDb, withTx, um, ehBancoLocal, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
@@ -193,7 +196,7 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
 
   // CORREÇÃO 2 (Deploy E, achado da revisão final): a tela agora CRIA O CADASTRO ANTES do Salvar (Categoria do rascunho) quando o Preço é exigido e o card comprado não tem cadastro; depois segue o caminho com preço.
   // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card sem REF: +1; card que já tinha REF: +0 — medido aqui, nos 3 casos);
-  // com o `rev` velho o Salvar dá P0409. A tela relê o `rev` DEPOIS de criar e só o aceita se for EXATAMENTE o esperado para o caso (`revDepoisDeCriarCadastro`: +0 com REF no card, +1 sem); qualquer outro valor é
+  // com o `rev` velho o Salvar dá P0409. A tela relê o `rev` DEPOIS de criar e só o aceita se a REF do card for a do produto E o `rev` for EXATAMENTE o esperado para o caso (`conferirCardDepoisDeCriarCadastro`: +0 com REF no card, +1 sem); qualquer outro valor é
   // outra pessoa salvando no meio e volta ao P0409 de verdade.
   const refs = async (c: Client, origem: OrigemComprada, card: string) =>
     (await um<{ card: string | null; produto: string | null }>(c, `SELECT m.ref AS card, p.ref AS produto FROM public.modelos m LEFT JOIN public.${tabelaProduto(origem)} p ON p.modelo_id = m.id WHERE m.id = $1`, [card]));
@@ -228,6 +231,9 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
             await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0409" });
           }
 
+          // a conferência da tela (REF do card = REF do produto E rev esperado) aceita EXATAMENTE o que o banco produziu
+          const lido = await refs(c, origem, card);
+          expect(conferirCardDepoisDeCriarCadastro({ revCongelado: revAntes, revRelido: revDepois, cardTinhaRef: !!k.cardRef, refCard: lido.card, refProduto: lido.produto })).toBe(revDepois);
           // a tela segue com o rev RELIDO depois da criação
           await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revDepois)).resolves.toMatchObject({ modelo_id: card });
           const depois = await foto(c, origem, card);
@@ -241,6 +247,27 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
         });
       });
     }
+
+    // I-1 (revisão forte): OUTRA PESSOA grava a REF do card (e outro campo) ENTRE a leitura da REF e a criação do cadastro. O card já tem REF na hora da criação: o vínculo não copia nada (+0) e o "+1" dela se passaria pelo
+    // da criação; o card e o produto ficam com REFs DIFERENTES. A conferência da tela (REF do card = REF do produto) recusa: P0409 de verdade, e o Salvar com o rev congelado também dá P0409.
+    it(`outra_pessoa_grava_a_REF_no_meio (${NOME[origem]}): rev relido = congelado + 1 (parece o da criação), mas a REF do card ≠ a do produto — a conferência recusa (P0409) e o Salvar com o rev congelado também`, async () => {
+      await withTx(async (c) => {
+        const { card, cat } = await palco(c, origem);
+        const revCongelado = await revDe(c, card); // a tela congelou o rev; lerRefDoCard devolveu VAZIO (o card não tinha REF)
+        // a outra pessoa grava a REF e mais um campo ANTES da criação
+        await semJwt(c, async () => { await c.query("UPDATE public.modelos SET ref = 'REF-DA-OUTRA', observacoes_gerais = 'da outra pessoa' WHERE id = $1", [card]); });
+        // a tela cria o cadastro como leu a REF (vazia): sem `ref` nos dados
+        await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat });
+        const revRelido = await revDe(c, card);
+        const lido = await refs(c, origem, card);
+        expect(revRelido, "o rev relido PARECE o esperado (+1) — a conta de rev sozinha deixaria passar").toBe(revCongelado + 1);
+        expect(lido.card).toBe("REF-DA-OUTRA");
+        expect(lido.produto, "o produto gerou a REF dele").not.toBe(lido.card);
+        expect(conferirCardDepoisDeCriarCadastro({ revCongelado, revRelido, cardTinhaRef: false, refCard: lido.card, refProduto: lido.produto })).toBeNull();
+        // e o banco, com o rev congelado, não deixa passar por cima da gravação alheia
+        await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat, observacoes_gerais: "rascunho velho" }, FIXO_VAREJO, revCongelado)).rejects.toMatchObject({ code: "P0409" });
+      });
+    });
 
     // OUTRA PESSOA grava o card ENTRE o congelamento do rev e a criação do cadastro: o rev relido não é o esperado (a tela vira P0409 de verdade). Prova no banco: o rev de depois NÃO bate com o esperado em nenhum dos 2 casos de REF,
     // e salvar com o rev congelado dá P0409 (o Salvar não passa por cima da gravação alheia).
