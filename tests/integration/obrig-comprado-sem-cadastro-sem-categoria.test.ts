@@ -64,8 +64,8 @@ async function palco(c: Client, origem: OrigemComprada, kanbanAuto = false): Pro
 }
 
 /** (1) `salvar_card_comprado_com_preco` com o `rev` atual, como a tela chama no card existente com preço a gravar. */
-async function salvarComPreco(c: Client, card: string, header: Record<string, unknown> | null, preco: unknown): Promise<any> {
-  const { rev } = await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card]);
+async function salvarComPreco(c: Client, card: string, header: Record<string, unknown> | null, preco: unknown, revBase?: number): Promise<any> {
+  const rev = revBase ?? (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
   return rpc(c, "public.salvar_card_comprado_com_preco($1::uuid, $2::jsonb, $3::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $4::jsonb)", [card, j(header), rev, j(preco)]);
 }
 /** (3) `criar_produto_no_card` com os `_dados` que a tela monta (nome, grupo e categoria; `ref` só se o card já tem — aqui o card nasce sem REF). */
@@ -189,5 +189,47 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
         await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "de volta com o preço" } })).resolves.toMatchObject({ modelo_id: card });
       });
     });
+  }
+
+  // CORREÇÃO 2 (Deploy E, achado da revisão final): a tela agora CRIA O CADASTRO ANTES do Salvar (Categoria do rascunho) quando o Preço é exigido e o card comprado não tem cadastro; depois segue o caminho com preço.
+  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: 1 → 2); com o `rev` velho o Salvar
+  // dá P0409. A tela, por isso, relê o `rev` DEPOIS de criar (e só o aceita se for o de antes ou o de antes + 1; outro valor = alguém salvou no meio, volta ao P0409 de verdade).
+  const refs = async (c: Client, origem: OrigemComprada, card: string) =>
+    (await um<{ card: string | null; produto: string | null }>(c, `SELECT m.ref AS card, p.ref AS produto FROM public.modelos m LEFT JOIN public.${tabelaProduto(origem)} p ON p.modelo_id = m.id WHERE m.id = $1`, [card]));
+  const revDe = async (c: Client, card: string): Promise<number> => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
+  for (const origem of ["revenda", "importado"] as const) {
+    for (const comRef of [false, true]) {
+      it(`nova_ordem_da_tela (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): cria o cadastro pela Categoria do rascunho; o Salvar com o rev congelado ANTES dá P0409 e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
+        await withTx(async (c) => {
+          const { card, cat } = await palco(c, origem);
+          if (comRef) {
+            await semJwt(c, async () => { await c.query("SET LOCAL session_replication_role = replica"); await c.query("UPDATE public.modelos SET ref = 'ITEST-REF-FIXA' WHERE id = $1", [card]); await c.query("SET LOCAL session_replication_role = origin"); });
+          }
+          const revAntes = await revDe(c, card);
+          // sem cadastro, o Salvar com preço continua recusado (é o que a tela evita criando antes o cadastro)
+          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
+
+          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
+          expect(typeof produto).toBe("string");
+          const revDepois = await revDe(c, card);
+          expect([revAntes, revAntes + 1], "a criação do cadastro sobe o rev em no máximo 1").toContain(revDepois);
+          // eslint-disable-next-line no-console
+          console.log(`[${origem}${comRef ? " com REF" : ""}] rev antes=${revAntes} depois da criação=${revDepois}`);
+          if (revDepois !== revAntes) {
+            await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0409" });
+          }
+
+          // a tela segue com o rev RELIDO depois da criação
+          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revDepois)).resolves.toMatchObject({ modelo_id: card });
+          const depois = await foto(c, origem, card);
+          expect(depois.categoria).toBe(cat.cat);
+          expect(Number(depois.preco)).toBe(150);
+          expect(depois.cadastros).toBe(1);
+          const r = await refs(c, origem, card);
+          expect(r.card, "a REF do card é a do produto").toBe(r.produto);
+          expect(r.card).not.toBeNull();
+        });
+      });
+    }
   }
 });
