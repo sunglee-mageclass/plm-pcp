@@ -27,9 +27,13 @@ const NOVAS = [SIG_FOTO, SIG_CONTA, SIG_DIVERG, SIG_LISTA, SIG_REG];
 const md5De = async (c: Client, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const aclDe = async (c: Client, sig: string): Promise<string | null> => (await um<{ a: string | null }>(c, "SELECT p.proacl::text AS a FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [sig])).a;
 const priv = async (c: Client, role: string, sig: string): Promise<boolean> => (await um<{ p: boolean }>(c, "SELECT has_function_privilege($1, to_regprocedure($2), 'EXECUTE') AS p", [role, sig])).p;
-/** O estado ANTES da 700000: a Auditoria (≤ 620000) e o loss (≤ 440000) vivos, a 700000 NÃO. */
+/**
+ * O estado ANTES da 700000: a Auditoria (≤ 620000) e o loss (≤ 440000) vivos, a 700000 NÃO (nem as 5 funções NOVAS dela).
+ * A 700000 está no ar em produção desde o 65º (Deploy B) e a cópia local a tem aplicada: sem desfazê-la AQUI o "antes" dos testes abaixo já era o DEPOIS (`salvar_explosao` 220e8dc7… em vez de d7849ee9…).
+ * `dropBxeSePreciso` = a 998700/998000 e a E2 saem antes (LIFO, `voltaObrigEnvioSePreciso`), depois o `_down` e o `_down_drop` da 700000; no-op se ela não está viva.
+ */
 async function semBxe(c: Client) {
-  await voltaObrigEnvioSePreciso(c); // a 998000 (Deploy E, Task 6) fica POR CIMA da 700000 nas 2 da Explosão: sai antes
+  await dropBxeSePreciso(c);
   if (!(await audgViva(c, "620000"))) await aplicaAudg(c, "620000");
   await aplicaLossg(c);
 }
