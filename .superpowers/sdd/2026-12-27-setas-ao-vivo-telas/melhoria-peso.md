@@ -1,0 +1,29 @@
+# Melhorar medindo — peso das setas no Plan. Tecido (Deploy E parte e)
+
+## Linha de base (congelada; medida-report.md, commit b3e8a9d3)
+- Medida: tempo de script por segundo (CDP ScriptDuration), delta com setas − base, mediana de 3 repeticoes alternadas. Menor = melhor. Tambem ms/quadro e tarefas > 50 ms.
+- Entradas (congeladas): loja do palco "Loja Debugger 20261227-2101", "Coleção Medida Setas", subcolecao "Sub M3" (DOM do scope 26.076 nos, 1.108 [data-colab-path]); colecao "(estacionamento)" para a base. Servidor 5199 com a worktree deploy-e (modo dev), Chromium headless, 3 usuarios do palco.
+- Comandos: `medida-semente.sh` (idempotente), `servidor.sh subir <deploy-e>` / `descer`, `node medida-setas.mjs --campos`, `node medida-resumo.mjs`.
+- Base de hoje: 9c (meu ponteiro sobre campos, com companhia) +92 ms/s (16,3 → 108,7); 6c (eu rolando + 2 setas passando por campos) +228 ms/s, 3,96 ms/quadro, 0 longas; 8 (rajada recebida, 1a rodada, contêiner) +82 ms/s (~5,2 ms/msg derivado). 8c (rajada recebida com B e C sobre CAMPOS): NAO medida ainda → medir na rodada de perfil.
+- Gatilho que disparou: 9 ("ponteiro sobre a grade" com companhia visivelmente acima de sem companhia). Ruling: aplicar ajuste antes do deploy.
+
+## Restricoes duras (nao podem piorar)
+- Testes verdes: tests/unit/colab-ancora-dom.test.ts (101), cursores-do-registro.test.ts (41), cursores-do-registro-telas.test.ts (33), realtime-canais-drift.test.ts (19), mural-cursores*.test.ts e use-cursores-ao-vivo*.test.ts, ui-padroes-antidrift (8).
+- "Na duvida, nao desenhar": a seta nunca aparece em lugar errado; todas as 7 respostas de "como alguem fura" seguem valendo (campo unico por igualdade de atributo nos dois lados; pontoDaAncora nunca lanca; faixas; elementFromPoint).
+- Nao mudar useCursoresAoVivo.ts, CursoresAoVivo.tsx, src/lib/mural/*, ColabPresenceOverlay.tsx. Nenhum banco.
+- Limite de envio 8/s por pessoa inalterado.
+
+## Linha de aprovacao (escrita ANTES das tentativas)
+- Tentativa 1 (cache de quem ENVIA): 9c delta mediano <= +55 ms/s (o perfil limita o ganho: ~34 ms/s de JS atribuivel) e acima do ruido; 6c sem piorar.
+- Tentativa 2 (indice de quem RECEBE, refeito a cada render e dividido pelas setas): 8c delta mediano <= +75 ms/s; 6c <= 4 ms/quadro e 0 tarefas > 50 ms.
+- Tentativa 3 (elementFromPoint / redesenho por mensagem) SO se 6c ou 8c ainda passar da linha depois de 1 e 2.
+- Quem implementa nao aceita o proprio ganho: a medida congelada roda separada (3 repeticoes alternadas, mesma loja e Sub M3).
+
+## Orcamento
+Ate 3 tentativas (uma ideia por vez). Cada tentativa: agente novo constroi + mede com o mesmo comando; revisao Opus (toca ancora-dom/CursoresDoRegistro). Se o ganho cair no ruido, parar.
+
+## Tabela de tentativas
+| # | Hipotese | Comando | Resultado (3 medicoes) | Restricoes | Decisao | Nota |
+|---|---|---|---|---|---|---|
+| 0 | linha de base | 9c e 6c: `medida-setas.mjs --campos`; 8c: `medida-perfil.mjs` (sem Profiler, delta oficial) | 9c +89,5 ms/s (80,7-90,3) [medida-setas deu +92]; 8c +101,7 ms/s (99,5-118,1; base 7,5); 6c +228 ms/s, 3,96 ms/quadro, 0 longas | verdes | — | ruido ~±10 ms/s; 8c inflada pelo StrictMode de dev (resolver 2x) |
+| P | (perfil, sem mudanca) onde vai o tempo | CDP Profiler (`medida-perfil.mjs`; perfil-report.md, 227c532c) | 9c: campoDoPath 95% do JS (~34 ms/s; querySelectorAll 1.108 nos 60x/s); ~25 ms/s nao atribuido. 8c: pontoDaAncora 71% (campoDoPath 37%, elementFromPoint 30%), React ~18% | — | — | H1 = varredura do scope inteiro por chamada (as 2 pontas); H2 = resolver refaz cada seta a cada render (so recebimento); elementFromPoint/redesenho = hipotese separada |
