@@ -55,6 +55,8 @@ const CORES_DEPOIS: Record<string, string> = {
 
 // Texto de `_salvar_produto_importado_core` DEPOIS da 150000 + a 20261223100000 (dist_pa_pi) por cima (md5 DEPOIS dela, registrado em lossg-helpers/e2-grade-produto-card): sucessor aceito do pino DEPOIS da 150000.
 const SALVA_IMP_DIST = "cdab275333f699b98b7a1380ce780a6e";
+// O inverso da dist_pa_pi (LIFO: ela fica POR CIMA da 150000 em `_salvar_produto_importado_core`). A guarda dele aceita exatamente os 2 textos (4cd3774d… ANTES, cdab2753… DEPOIS) e devolve 4cd3774d…, o que o `_down` da 150000 exige.
+const DIST_PA_PI_DOWN = "supabase/rollback/20261223100000_dist_pa_pi_down.sql";
 
 const U = "0c0c0c0c-0000-4000-8000-0000000f0114";
 
@@ -127,6 +129,13 @@ async function estadoAntes(c: Client): Promise<void> {
   } finally {
     await c.query("RESET app.confirmo_baixa_voltar_450000");
     await c.query("RESET app.confirmo_baixa_voltar_440000");
+  }
+  // LIFO: com a dist_pa_pi (20261223100000) por cima da 150000 o `_down` da 150000 recusa (md5 do vivo = cdab2753…, esperado 4cd3774d…): o inverso dela sai ANTES. No-op sem ela no ar.
+  if ((await md5De(c, SALVA_IMP)) === SALVA_IMP_DIST) {
+    await aplicarArquivo(c, DIST_PA_PI_DOWN);
+    await c.query("SET LOCAL transaction_timeout = 0");
+    await c.query("SET LOCAL lock_timeout = '3s'");
+    await c.query("SET LOCAL check_function_bodies = on");
   }
   await aplicarArquivo(c, DOWN);
 }
