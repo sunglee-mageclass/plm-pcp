@@ -8,3 +8,6 @@
 - Ruling: Q7 Auditoria = regra do dono (toda ação com autor): Confirmou/Reabriu/Salvou CQ do PCP com quem, quando e medidas de→para (corrige I3) — não perguntar.
 - Pergunta ao dono 1/2 (painel m-deploy-f-p3-expedicao-desfeita, 15h05): Expedição desfeita com CQ confirmado (A volta a pendente / B fica / C bloqueia). Depois: 2/2 confirmar sem nenhuma medida.
 - Ruling: o rascunho aplicado no `postgres` local é desfeito em LIFO (999910_down → 999900_down → _down_drop com app.confirmo_apagar_cq_pcp='sim'; 0 linhas) dentro da Tarefa 1 do plano novo, antes de aplicar a versão corrigida — 5190 serve deploy-e, que não usa esses objetos.
+- Plano reescrito (Fable): 946f8369 + 07c5ccc7, 17 tarefas (1–8 banco/Opus; 9–17 tela). T5 (Expedição desfeita, escrita com A) e T6 (confirmar sem medida, parâmetro) aguardam o dono; T8/T16 dependem delas.
+- Decisões do planejador a validar na revisão: sem verbo novo na Auditoria (salvou/editou + frase fixa); registro_id = modelo; salvar idêntico não grava; canal de colaboração pelo id do modelo; 999920 nova para a T5.
+- Revisão Opus do plano despachada → revisao-plano.md.
