@@ -930,136 +930,152 @@ describe("PREFIXOS_PATH_SEM_ANCORA: texto livre do custo nunca vira âncora de c
   });
 });
 
-// ── Tentativa 1 do peso das setas (Deploy E, parte e): quem ENVIA guarda por 250 ms a conferência de "campo ÚNICO" ──
-// `ancoraDoPonteiro(scope, alvo, x, y, cache?)`: o 5º argumento é opcional; SEM ele nada muda (os casos acima são a prova). COM ele, só a conferência de unicidade (`campoDoPath`, a varredura do scope inteiro) é
-// guardada por (elemento, path, scope); a fração, o recorte, as faixas e o contêiner rodam a cada chamada. O relógio é o `performance.now()`, trocado por timers falsos só com `toFake: ["performance"]`.
-describe("ancoraDoPonteiro: cache de quem ENVIA (tentativa 1 do peso das setas)", () => {
+// ── Tentativa 1b do peso das setas (Deploy E, parte e): quem ENVIA guarda um ÍNDICE dos campos do scope, refeito a cada 250 ms ──
+// `ancoraDoPonteiro(scope, alvo, x, y, cache?)`: o 5º argumento é opcional; SEM ele nada muda (os casos acima são a prova). COM ele, a conferência de "campo ÚNICO" sai de UMA varredura do scope (`querySelectorAll` de todos os
+// `[data-colab-path]`) que monta um `Map` path → elemento (ou AMBIGUO se o path se repete), válido por 250 ms e para QUALQUER campo do mesmo scope; a fração, o recorte, as faixas e o contêiner rodam a cada chamada.
+// O relógio é o `performance.now()`, trocado por timers falsos só com `toFake: ["performance"]`. Nota: `pontoDaAncora` (quem recebe) também varre o scope (`campoDoPath`): quem conta varreduras faz as chamadas dele por último.
+describe("ancoraDoPonteiro: índice de quem ENVIA (tentativa 1b do peso das setas)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
   const relogioFalso = () => vi.useFakeTimers({ toFake: ["performance"] });
+  const SELETOR = "[data-colab-path]";
+  /** `n` campos `grade:0`, `grade:1`…, um embaixo do outro (200 × 40, a cada 50 px de altura). */
+  const camposEmColuna = (scope: HTMLElement, n: number): HTMLElement[] =>
+    Array.from({ length: n }, (_, i) => criarCampo(scope, `grade:${i}`, { left: 100, top: 100 + i * 50, width: 200, height: 40 }));
+  /** O ponto a 25% da largura e 25% da altura do campo `i` de `camposEmColuna`. */
+  const pontoDoCampo = (i: number): [number, number] => [150, 110 + i * 50];
 
   it("a constante é de 250 ms", () => {
     expect(RECHECA_UNICO_MS).toBe(250);
   });
 
-  it("2ª chamada no mesmo campo dentro de 250 ms NÃO varre o scope e devolve a mesma chave com a fração NOVA", () => {
+  it("caso 1: varrer 8 campos DIFERENTES dentro de 250 ms com o mesmo cache chama `querySelectorAll` UMA vez só, e cada campo ancora no próprio path e fração", () => {
     relogioFalso();
     const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const campos = camposEmColuna(scope, 8);
     const cache = criarCacheEnvio();
     const varredura = vi.spyOn(scope, "querySelectorAll");
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    const ordem = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0];   // indo e voltando, como a varredura de campos da medida
+    for (const i of ordem) {
+      const [x, y] = pontoDoCampo(i);
+      expect(ancoraDoPonteiro(scope, campos[i], x, y, cache)).toEqual({ chave: `c:grade:${i}`, dx: 0.25, dy: 0.25 });
+      vi.advanceTimersByTime(10);   // 15 visitas × 10 ms = 150 ms: tudo dentro da janela
+    }
     expect(varredura).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(100);
-    expect(ancoraDoPonteiro(scope, campo, 250, 230, cache)).toEqual({ chave: "c:grade:P", dx: 0.75, dy: 0.75 });
-    expect(varredura).toHaveBeenCalledTimes(1);   // a conferência foi guardada
-    vi.advanceTimersByTime(100);
-    expect(ancoraDoPonteiro(scope, campo, 100, 200, cache)).toEqual({ chave: "c:grade:P", dx: 0, dy: 0 });
-    expect(varredura).toHaveBeenCalledTimes(1);
+    expect(varredura).toHaveBeenCalledWith(SELETOR);
+    expect(cache.scope).toBe(scope);
+    expect(cache.mapa).toBeInstanceOf(Map);
+    expect(cache.mapa?.size).toBe(8);   // 1 entrada por path
+    expect(cache.mapa?.get("grade:3")).toBe(campos[3]);
   });
 
-  it("o cálculo todo roda a cada chamada: campo que mudou de lugar dentro dos 250 ms muda a fração, e ponteiro fora da caixa cai no contêiner", () => {
+  it("caso 2: depois de 250 ms a próxima chamada varre de novo (o prazo conta da montagem; 249 ms ainda vale, 250 ms não), e o prazo renova a cada montagem", () => {
     relogioFalso();
     const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
-    const cache = criarCacheEnvio();
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
-    pôrCaixa(campo, { left: 300, top: 300, width: 100, height: 50 });   // a caixa mudou (uma seção abriu acima)
-    expect(ancoraDoPonteiro(scope, campo, 350, 325, cache)).toEqual({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
-    // ponteiro num filho que vaza da caixa do campo (fração fora de 0 a 1): contêiner, mesmo com o cache válido
-    expect(ancoraDoPonteiro(scope, campo, 500, 325, cache)?.chave).toMatch(RE_CONTEINER);
-    // campo fechado (sem área): contêiner, mesmo com o cache válido
-    pôrCaixa(campo, { left: 0, top: 0, width: 0, height: 0 });
-    expect(ancoraDoPonteiro(scope, campo, 10, 10, cache)?.chave).toMatch(RE_CONTEINER);
-  });
-
-  it("com 249 ms ainda vale o cache; com 250 ms confere de novo (e o prazo renova a partir da nova conferência)", () => {
-    relogioFalso();
-    const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const campos = camposEmColuna(scope, 3);
     const cache = criarCacheEnvio();
     const varredura = vi.spyOn(scope, "querySelectorAll");
-    ancoraDoPonteiro(scope, campo, 150, 210, cache);
+    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache);
     expect(varredura).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);
-    ancoraDoPonteiro(scope, campo, 150, 210, cache);
+    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache);   // OUTRO campo, 249 ms depois
     expect(varredura).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(1);   // 250 ms desde a conferência
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    vi.advanceTimersByTime(1);   // 250 ms desde a montagem
+    expect(ancoraDoPonteiro(scope, campos[2], ...pontoDoCampo(2), cache)).toEqual({ chave: "c:grade:2", dx: 0.25, dy: 0.25 });
     expect(varredura).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);
-    ancoraDoPonteiro(scope, campo, 150, 210, cache);
-    expect(varredura).toHaveBeenCalledTimes(2);   // o novo prazo conta da 2ª conferência, não da 1ª
+    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache);
+    expect(varredura).toHaveBeenCalledTimes(2);   // o novo prazo conta da 2ª montagem, não da 1ª
     vi.advanceTimersByTime(1);
-    ancoraDoPonteiro(scope, campo, 150, 210, cache);
+    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache);
     expect(varredura).toHaveBeenCalledTimes(3);
   });
 
-  it("trocar de candidato (outro campo) confere de novo na hora", () => {
+  it("caso 3: duplicado no DOM ANTES de montar: o path vira AMBIGUO (os dois lados caem no contêiner), o vizinho único ancora, e nada varre de novo dentro dos 250 ms", () => {
     relogioFalso();
     const scope = criarScope();
     const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
-    const b = criarCampo(scope, "grade:M", { left: 100, top: 300, width: 200, height: 40 });
-    const cache = criarCacheEnvio();
-    const varredura = vi.spyOn(scope, "querySelectorAll");
-    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toBe("c:grade:P");
-    expect(varredura).toHaveBeenCalledTimes(1);
-    expect(ancoraDoPonteiro(scope, b, 150, 310, cache)).toEqual({ chave: "c:grade:M", dx: 0.25, dy: 0.25 });
-    expect(varredura).toHaveBeenCalledTimes(2);   // outro campo: conferiu
-    expect(ancoraDoPonteiro(scope, b, 160, 310, cache)?.chave).toBe("c:grade:M");
-    expect(varredura).toHaveBeenCalledTimes(2);   // o cache agora é do B
-    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toBe("c:grade:P");
-    expect(varredura).toHaveBeenCalledTimes(3);   // voltar ao A não aproveita o cache do B
-  });
-
-  it("campo NÃO único (2 com o mesmo path): volta o contêiner e o cache fica vazio (a chamada seguinte confere de novo)", () => {
-    relogioFalso();
-    const scope = criarScope();
-    const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
-    criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
+    const b = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
+    const vizinho = criarCampo(scope, "grade:M", { left: 100, top: 300, width: 200, height: 40 });
     const cache = criarCacheEnvio();
     const varredura = vi.spyOn(scope, "querySelectorAll");
     expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
     expect(varredura).toHaveBeenCalledTimes(1);
-    expect(cache.el).toBeNull();
-    expect(cache.path).toBeNull();
+    expect(typeof cache.mapa?.get("grade:P")).toBe("symbol");   // AMBIGUO: nunca um elemento
+    vi.advanceTimersByTime(10);
+    expect(ancoraDoPonteiro(scope, b, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);
     expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
-    expect(varredura).toHaveBeenCalledTimes(2);   // "não único" nunca é guardado
+    expect(ancoraDoPonteiro(scope, vizinho, 150, 310, cache)).toEqual({ chave: "c:grade:M", dx: 0.25, dy: 0.25 });
+    expect(varredura).toHaveBeenCalledTimes(1);   // AMBIGUO não remonta o índice a cada quadro
+    expect(cache.mapa?.get("grade:M")).toBe(vizinho);
   });
 
-  it("cache já gravado + duplicado que aparece e o prazo vence: a nova conferência acha o repetido, cai no contêiner e ZERA o cache", () => {
+  it("caso 4: duplicado ACRESCENTADO depois de montar, dentro dos 250 ms: quem envia ainda manda `c:path` do campo conhecido (aceito) e quem RECEBE devolve null; o próprio duplicado cai no contêiner", () => {
     relogioFalso();
     const scope = criarScope();
     const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const vizinho = criarCampo(scope, "grade:M", { left: 100, top: 300, width: 200, height: 40 });
     const cache = criarCacheEnvio();
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");
-    expect(cache.el).toBe(campo);
-    criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
-    vi.advanceTimersByTime(RECHECA_UNICO_MS);
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
-    expect(cache.el).toBeNull();
-    expect(cache.path).toBeNull();
-  });
-
-  it("duplicado ACRESCENTADO dentro dos 250 ms: quem envia ainda manda `c:path`, e quem RECEBE (com o duplicado no DOM dele) devolve null: nunca cai em lugar errado", () => {
-    relogioFalso();
-    const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
-    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
     const enviada = ancoraDoPonteiro(scope, campo, 150, 210, cache);
     expect(enviada).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
-    // controle: sem duplicado, quem recebe acha o ponto
-    expect(pontoDaAncora(scope, enviada as Ancora)).toEqual({ x: 150, y: 210 });
-    criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // o duplicado chega depois de o cache gravar
+    const duplicado = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // chega depois de o índice montar
     vi.advanceTimersByTime(100);
     const aindaEnviada = ancoraDoPonteiro(scope, campo, 150, 210, cache);
-    expect(aindaEnviada).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // aceito: o cache vale por 250 ms
-    expect(pontoDaAncora(scope, aindaEnviada as Ancora)).toBeNull();   // a regra 6 do lado de quem recebe: 2 elementos = não desenha
+    expect(aindaEnviada).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // aceito: o índice vale por 250 ms
+    expect(ancoraDoPonteiro(scope, vizinho, 150, 310, cache)?.chave).toBe("c:grade:M");
+    expect(varredura).toHaveBeenCalledTimes(1);
+    // o ponteiro no PRÓPRIO duplicado: o índice conhece outro elemento para esse path, então remonta, acha 2 e cai no contêiner (nunca aceita um candidato que o índice não conhece)
+    expect(ancoraDoPonteiro(scope, duplicado, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);
+    expect(varredura).toHaveBeenCalledTimes(2);
+    expect(typeof cache.mapa?.get("grade:P")).toBe("symbol");
+    // quem recebe confere a unicidade sozinho (regra 6): com o duplicado no DOM dele, 2 elementos = não desenha. (Por último: o `pontoDaAncora` também varre o scope.)
+    expect(pontoDaAncora(scope, aindaEnviada as Ancora)).toBeNull();
+    duplicado.remove();
+    expect(pontoDaAncora(scope, aindaEnviada as Ancora)).toEqual({ x: 150, y: 210 });   // controle: sem o duplicado, o mesmo ponto desenha
   });
 
-  it("o path do candidato mudou (setAttribute) dentro dos 250 ms: confere de novo", () => {
+  it("caso 5: campo NOVO (que não estava no índice) dentro dos 250 ms: remonta na hora, ancora nele, e o novo campo já está no índice", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const [a, b] = camposEmColuna(scope, 2);
+    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
+    ancoraDoPonteiro(scope, b, ...pontoDoCampo(1), cache);
+    expect(varredura).toHaveBeenCalledTimes(1);
+    const novo = criarCampo(scope, "grade:NOVO", { left: 100, top: 500, width: 200, height: 40 });
+    vi.advanceTimersByTime(10);
+    expect(ancoraDoPonteiro(scope, novo, 150, 510, cache)).toEqual({ chave: "c:grade:NOVO", dx: 0.25, dy: 0.25 });
+    expect(varredura).toHaveBeenCalledTimes(2);   // remontou na hora
+    expect(cache.mapa?.get("grade:NOVO")).toBe(novo);
+    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
+    ancoraDoPonteiro(scope, novo, 160, 510, cache);
+    expect(varredura).toHaveBeenCalledTimes(2);   // e o índice novo responde para os dois
+  });
+
+  it("caso 5b: remontar por campo novo RENOVA o prazo (a próxima varredura é 250 ms depois da remontagem, não da montagem)", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const [a] = camposEmColuna(scope, 1);
+    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);   // t = 0
+    vi.advanceTimersByTime(100);
+    const novo = criarCampo(scope, "grade:NOVO", { left: 100, top: 500, width: 200, height: 40 });
+    ancoraDoPonteiro(scope, novo, 150, 510, cache);   // t = 100: remonta
+    expect(varredura).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);   // t = 349
+    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
+    expect(varredura).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);   // t = 350
+    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
+    expect(varredura).toHaveBeenCalledTimes(3);
+  });
+
+  it("caso 6: o path do candidato mudou (setAttribute) dentro dos 250 ms: nunca usa a entrada velha (livre: remonta e ancora no path novo; repetido: remonta e cai no contêiner)", () => {
     relogioFalso();
     const scope = criarScope();
     const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
@@ -1067,47 +1083,53 @@ describe("ancoraDoPonteiro: cache de quem ENVIA (tentativa 1 do peso das setas)"
     const cache = criarCacheEnvio();
     const varredura = vi.spyOn(scope, "querySelectorAll");
     expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");
+    expect(ancoraDoPonteiro(scope, outro, 150, 410, cache)?.chave).toBe("c:grade:M");
     expect(varredura).toHaveBeenCalledTimes(1);
     campo.setAttribute("data-colab-path", "grade:G");   // renomeado para um path livre
     expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:G", dx: 0.25, dy: 0.25 });
     expect(varredura).toHaveBeenCalledTimes(2);
-    campo.setAttribute("data-colab-path", outro.getAttribute("data-colab-path") as string);   // agora repete o do outro
+    campo.setAttribute("data-colab-path", "grade:M");   // agora repete o do outro
     expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
     expect(varredura).toHaveBeenCalledTimes(3);
-    expect(cache.el).toBeNull();
+    expect(typeof cache.mapa?.get("grade:M")).toBe("symbol");
+    expect(ancoraDoPonteiro(scope, outro, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);   // e o outro também deixou de ser único
+    expect(varredura).toHaveBeenCalledTimes(3);
   });
 
-  it("o cache é do ELEMENTO, não só do path: um 2º campo com o mesmo path (o outro lado do duplicado) confere de novo e cai no contêiner", () => {
+  it("caso 7: candidato REMOVIDO do scope dentro dos 250 ms: não usa o índice (o resultado é o de sem cache); se volta dentro do prazo, o índice (do mesmo elemento) vale de novo", () => {
     relogioFalso();
     const scope = criarScope();
-    const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const [a, b] = camposEmColuna(scope, 2);
     const cache = criarCacheEnvio();
-    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toBe("c:grade:P");
-    const b = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // o repetido chega depois
-    vi.advanceTimersByTime(10);
     const varredura = vi.spyOn(scope, "querySelectorAll");
-    expect(ancoraDoPonteiro(scope, b, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);   // o ponteiro está no B: não vale o "único" do A
-    expect(varredura).toHaveBeenCalledTimes(1);
-    expect(cache.el).toBeNull();
+    expect(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
+    expect(ancoraDoPonteiro(scope, b, ...pontoDoCampo(1), cache)?.chave).toBe("c:grade:1");
+    a.remove();
+    const comCache = ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
+    expect(varredura).toHaveBeenCalledTimes(1);   // nem consultou: o candidato não está no scope
+    expect(comCache).toEqual(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0)));
+    expect(comCache?.chave ?? "tela:").toMatch(RE_CONTEINER);
+    scope.appendChild(a);   // volta dentro do prazo: é o mesmo elemento que o índice conhece
+    expect(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
   });
 
-  it("candidato REMOVIDO do scope dentro dos 250 ms: não usa o cache (contains falso): o resultado é o mesmo de sem cache", () => {
+  it("caso 7b: o elemento foi SUBSTITUÍDO por outro com o mesmo path (re-render): o índice conhece o velho, então remonta e ancora no novo; o velho (fora do scope) não vale", () => {
     relogioFalso();
     const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const velho = criarCampo(scope, "grade:P", CAIXA_CAMPO);
     const cache = criarCacheEnvio();
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");
-    campo.remove();
-    const comCache = ancoraDoPonteiro(scope, campo, 150, 210, cache);
-    const semCache = ancoraDoPonteiro(scope, campo, 150, 210);
-    expect(comCache).toEqual(semCache);
-    expect(comCache?.chave ?? "tela:").toMatch(RE_CONTEINER);
-    // ainda no mesmo prazo, o campo volta ao scope: o cache (do mesmo elemento) vale de novo: é o prazo de 250 ms, aceito
-    scope.appendChild(campo);
-    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(ancoraDoPonteiro(scope, velho, 150, 210, cache)?.chave).toBe("c:grade:P");
+    velho.remove();
+    const novo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    vi.advanceTimersByTime(10);
+    expect(ancoraDoPonteiro(scope, novo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    expect(varredura).toHaveBeenCalledTimes(2);
+    expect(cache.mapa?.get("grade:P")).toBe(novo);
+    expect(ancoraDoPonteiro(scope, velho, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
   });
 
-  it("o cache é do scope: o MESMO campo conferido num scope interno não vale para um scope externo que tem o repetido", () => {
+  it("caso 8: outro scope com o MESMO cache: remonta (o índice é do scope); o mesmo campo que é único no interno e tem repetido no externo cai no contêiner no externo", () => {
     relogioFalso();
     const externo = criarScope();
     const interno = criarScope();
@@ -1115,50 +1137,134 @@ describe("ancoraDoPonteiro: cache de quem ENVIA (tentativa 1 do peso das setas)"
     const campo = criarCampo(interno, "grade:P", CAIXA_CAMPO);
     criarCampo(externo, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // repetido FORA do interno
     const cache = criarCacheEnvio();
+    const varreduraInterno = vi.spyOn(interno, "querySelectorAll");
+    const varreduraExterno = vi.spyOn(externo, "querySelectorAll");
     expect(ancoraDoPonteiro(interno, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // no interno é único
-    expect(ancoraDoPonteiro(externo, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);   // no externo não: conferiu de novo
+    expect(varreduraInterno).toHaveBeenCalledTimes(1);
+    expect(cache.scope).toBe(interno);
+    expect(ancoraDoPonteiro(externo, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);   // no externo não: remontou
+    expect(varreduraExterno).toHaveBeenCalledTimes(1);
+    expect(cache.scope).toBe(externo);
+    expect(ancoraDoPonteiro(interno, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // de volta ao interno: remonta de novo
+    expect(varreduraInterno).toHaveBeenCalledTimes(2);
   });
 
-  it("sem o 5º argumento (ou com `undefined`) varre o scope em TODA chamada: o comportamento de hoje", () => {
+  it("caso 9: sem o 5º argumento (ou com `undefined`) varre o scope em TODA chamada: o comportamento de hoje", () => {
     const scope = criarScope();
-    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const campos = camposEmColuna(scope, 2);
     const varredura = vi.spyOn(scope, "querySelectorAll");
-    ancoraDoPonteiro(scope, campo, 150, 210);
-    ancoraDoPonteiro(scope, campo, 150, 210);
-    ancoraDoPonteiro(scope, campo, 150, 210, undefined);
+    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0));
+    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1));
+    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), undefined);
     expect(varredura).toHaveBeenCalledTimes(3);
   });
 
-  it("cada `criarCacheEnvio()` é um objeto novo e vazio: nada fica em estado de módulo; `zerarCacheEnvio` esvazia no próprio objeto", () => {
+  it("o cálculo todo roda a cada chamada: campo que mudou de lugar dentro dos 250 ms muda a fração; ponteiro fora da caixa ou campo fechado caem no contêiner, mesmo com o índice válido", () => {
     relogioFalso();
     const scope = criarScope();
     const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const cache = criarCacheEnvio();
+    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    pôrCaixa(campo, { left: 300, top: 300, width: 100, height: 50 });   // a caixa mudou (uma seção abriu acima)
+    expect(ancoraDoPonteiro(scope, campo, 350, 325, cache)).toEqual({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
+    expect(ancoraDoPonteiro(scope, campo, 500, 325, cache)?.chave).toMatch(RE_CONTEINER);   // filho que vaza da caixa (fração fora de 0 a 1)
+    pôrCaixa(campo, { left: 0, top: 0, width: 0, height: 0 });   // campo fechado
+    expect(ancoraDoPonteiro(scope, campo, 10, 10, cache)?.chave).toMatch(RE_CONTEINER);
+  });
+
+  it("o path NUNCA entra em seletor CSS: toda varredura usa o seletor fixo `[data-colab-path]`, e paths com aspas, colchetes, `__proto__` ou espaço ancoram por igualdade", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const paths = ['a"]b', "x'y", "__proto__", "constructor", "a b", "]", "[data-colab-path]"];
+    const campos = paths.map((p, i) => criarCampo(scope, p, { left: 100, top: 100 + i * 50, width: 200, height: 40 }));
+    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    campos.forEach((c, i) => {
+      expect(ancoraDoPonteiro(scope, c, ...pontoDoCampo(i), cache)).toEqual({ chave: `c:${paths[i]}`, dx: 0.25, dy: 0.25 });
+    });
+    expect(varredura).toHaveBeenCalledTimes(1);
+    expect(varredura.mock.calls.every(([seletor]) => seletor === SELETOR)).toBe(true);
+    expect(cache.mapa?.size).toBe(paths.length);
+  });
+
+  it("a varredura que FALHA (querySelectorAll lança) não lança: cai no contêiner, o cache fica vazio e a chamada seguinte tenta de novo", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll").mockImplementationOnce(() => { throw new Error("falha do DOM"); });
+    let r: ReturnType<typeof ancoraDoPonteiro> | undefined;
+    expect(() => { r = ancoraDoPonteiro(scope, campo, 150, 210, cache); }).not.toThrow();
+    expect(r?.chave).toMatch(RE_CONTEINER);
+    expect(cache.mapa).toBeNull();
+    expect(cache.scope).toBeNull();
+    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // a falha não ficou guardada
+    expect(varredura).toHaveBeenCalledTimes(2);
+  });
+
+  it("relógio que não é número finito (performance.now = NaN): não usa índice, confere por varredura em toda chamada, e o cache fica vazio", () => {
+    const scope = criarScope();
+    const campos = camposEmColuna(scope, 2);
+    const cache = criarCacheEnvio();
+    vi.spyOn(performance, "now").mockReturnValue(Number.NaN);
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
+    expect(ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache)?.chave).toBe("c:grade:1");
+    expect(varredura).toHaveBeenCalledTimes(2);
+    expect(cache.mapa).toBeNull();
+  });
+
+  it("AMBIGUO dura até o fim do prazo: duplicado removido dentro dos 250 ms ainda cai no contêiner (sem remontar); depois do prazo volta a ancorar", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    const b = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
+    const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
+    b.remove();
+    vi.advanceTimersByTime(100);
+    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);   // índice velho: na dúvida, contêiner
+    expect(varredura).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(RECHECA_UNICO_MS - 100);
+    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toBe("c:grade:P");
+    expect(varredura).toHaveBeenCalledTimes(2);
+  });
+
+  it("cada `criarCacheEnvio()` é um objeto novo e vazio (nada em estado de módulo); o cache de um não ajuda o outro; `zerarCacheEnvio` esvazia no próprio objeto", () => {
+    relogioFalso();
+    const scope = criarScope();
+    const [campo] = camposEmColuna(scope, 1);
     const um = criarCacheEnvio();
     const dois = criarCacheEnvio();
     expect(um).not.toBe(dois);
-    expect(um.el).toBeNull();
-    expect(um.path).toBeNull();
+    expect(um).toEqual({ scope: null, mapa: null, ate: 0 });
     const varredura = vi.spyOn(scope, "querySelectorAll");
-    ancoraDoPonteiro(scope, campo, 150, 210, um);
+    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), um);
     expect(varredura).toHaveBeenCalledTimes(1);
-    ancoraDoPonteiro(scope, campo, 150, 210, dois);
-    expect(varredura).toHaveBeenCalledTimes(2);   // o cache do `um` não ajuda o `dois`
-    expect(um.el).toBe(campo);
+    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), dois);
+    expect(varredura).toHaveBeenCalledTimes(2);   // o índice do `um` não ajuda o `dois`
+    expect(um.scope).toBe(scope);
+    expect(um.mapa?.get("grade:0")).toBe(campo);
+    expect(um.ate).toBeGreaterThan(0);
+    const mesmoObjeto = um;
     zerarCacheEnvio(um);
-    expect(um.el).toBeNull();
-    expect(um.path).toBeNull();
-    ancoraDoPonteiro(scope, campo, 150, 210, um);
-    expect(varredura).toHaveBeenCalledTimes(3);   // zerado: confere de novo
+    expect(um).toBe(mesmoObjeto);
+    expect(um).toEqual({ scope: null, mapa: null, ate: 0 });
+    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), um);
+    expect(varredura).toHaveBeenCalledTimes(3);   // zerado: monta de novo
   });
 
-  it("os filtros que vêm ANTES da unicidade seguem valendo com cache: path de texto livre do custo e path com caractere de controle caem no contêiner", () => {
+  it("os filtros que vêm ANTES da unicidade seguem valendo com cache: path de texto livre do custo e path com caractere de controle caem no contêiner, sem nem montar o índice", () => {
     relogioFalso();
     const scope = criarScope();
     const livre = criarCampo(scope, "custo-descricao:Linha 1", CAIXA_CAMPO);
     const controle = criarCampo(scope, "a\nb", { left: 100, top: 300, width: 200, height: 40 });
     const cache = criarCacheEnvio();
+    const varredura = vi.spyOn(scope, "querySelectorAll");
     expect(ancoraDoPonteiro(scope, livre, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
     expect(ancoraDoPonteiro(scope, controle, 150, 310, cache)?.chave).toMatch(RE_CONTEINER);
-    expect(cache.el).toBeNull();   // nada disso entra no cache
+    expect(cache.mapa).toBeNull();
+    expect(varredura).not.toHaveBeenCalled();
   });
 });

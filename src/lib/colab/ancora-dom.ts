@@ -23,8 +23,11 @@
 //     RECEBIMENTO: o mesmo, a partir do elemento que está por cima do ponto, e também `null` se algum desses ancestrais tem rolagem própria (`overflow` auto/scroll com conteúdo maior que a caixa).
 //  8. Âncora de CAMPO dentro de área que recorta: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral que RECORTA (`overflow-x`/`overflow-y` diferente de `visible`, com ou sem rolagem agora) entre o campo e o `scope`; fora de alguma = `null`.
 //  9. Quem ENVIA: fração fora de 0 a 1 (filho que vaza da caixa do campo), `path` com caractere de controle e `path` de `PREFIXOS_PATH_SEM_ANCORA` caem no contêiner (com as regras do item 7).
-// 10. CACHE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO (`campoDoPath`, a varredura do `scope` inteiro) é guardada, por (scope, elemento, path) e por `RECHECA_UNICO_MS`.
-//     Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7) roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo); "não único" nunca é guardado como único.
+// 10. ÍNDICE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO é guardada. UMA varredura do `scope` (`querySelectorAll` de todos os `[data-colab-path]`, seletor fixo; o `path` nunca entra nele)
+//     monta um `Map` path → elemento (o 1º) ou AMBIGUO (o path aparece 2 ou mais vezes), válido por `RECHECA_UNICO_MS` e para QUALQUER campo do mesmo `scope`. O candidato só vale se o índice diz que o ÚNICO elemento daquele path é ELE
+//     (outro elemento, ou um path que o índice não conhece = remonta na hora, uma vez, e consulta de novo; AMBIGUO = contêiner, sem remontar). Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7)
+//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE (`pontoDaAncora`) NÃO usa índice e confere a unicidade sozinho a cada render (regra 4): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
+//     do outro lado, nunca cair em lugar errado.
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
@@ -45,26 +48,29 @@ const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
 /**
- * Por quanto tempo (ms) quem ENVIA confia na última conferência de "campo ÚNICO" (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regra 6, `pontoDaAncora`), então um duplicado que aparece
- * dentro desta janela só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
+ * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regra 4, `pontoDaAncora`), então um duplicado que aparece dentro desta janela
+ * só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
  */
 export const RECHECA_UNICO_MS = 250;
 
+/** Marca, no índice, um path que aparece em 2 ou mais elementos do `scope`: nunca é campo único. */
+const AMBIGUO = Symbol("data-colab-path repetido");
+type IndiceDeCampos = Map<string, Element | typeof AMBIGUO>;
+
 /**
- * A última conferência de unicidade de quem ENVIA: `el` é o ÚNICO elemento do `scope` com o valor `path`, conferido em `ate - RECHECA_UNICO_MS` (relógio: `performance.now()`). Vazio = `el` e `path` nulos.
- * É um objeto de quem chama (um por efeito do ponteiro): nunca fica em estado de módulo.
+ * O índice de quem ENVIA: `mapa` guarda, para cada valor de `data-colab-path` do `scope`, o elemento (se só há um) ou AMBIGUO (se há 2 ou mais), montado numa única varredura em `ate - RECHECA_UNICO_MS` (relógio: `performance.now()`).
+ * Vazio = `scope` e `mapa` nulos. É um objeto de quem chama (um por efeito do ponteiro): nunca fica em estado de módulo.
  */
-export type CacheEnvio = { scope: Element | null; el: Element | null; path: string | null; ate: number };
+export type CacheEnvio = { scope: HTMLElement | null; mapa: IndiceDeCampos | null; ate: number };
 
 export function criarCacheEnvio(): CacheEnvio {
-  return { scope: null, el: null, path: null, ate: 0 };
+  return { scope: null, mapa: null, ate: 0 };
 }
 
 /** Esvazia o cache NO PRÓPRIO objeto (quem chama segura a referência). */
 export function zerarCacheEnvio(cache: CacheEnvio): void {
   cache.scope = null;
-  cache.el = null;
-  cache.path = null;
+  cache.mapa = null;
   cache.ate = 0;
 }
 
@@ -97,24 +103,57 @@ function campoDoPath(scope: HTMLElement, path: string): HTMLElement | null {
 }
 
 /**
- * O `candidato` (que já está dentro do `scope` e tem o valor `path`) é o ÚNICO campo com esse valor? Sem `cache`: confere sempre (`campoDoPath`). Com `cache`: se o mesmo (scope, elemento, path) foi conferido como único
- * há menos de `RECHECA_UNICO_MS`, vale a conferência de antes; senão confere de novo e, se for único, guarda; se NÃO for, esvazia o cache (nunca guarda "não único" como único). O `path` aqui acabou de ser lido do
- * próprio candidato: se o atributo mudou, o cache não casa e a conferência é refeita.
+ * Monta o índice do `scope` numa ÚNICA varredura (seletor fixo; o `path` nunca entra nele; a busca é por igualdade de atributo): o 1º elemento de cada path fica no `Map`, o 2º o troca por AMBIGUO. Sempre um `Map` NOVO (nunca remenda o
+ * velho) e `ate` é renovado a cada montagem. Falha do DOM = esvazia o cache e devolve `null` ("não único": quem chama cai no contêiner, como o `campoDoPath` faz hoje).
+ */
+function montarIndice(scope: HTMLElement, cache: CacheEnvio, agora: number): IndiceDeCampos | null {
+  try {
+    const mapa: IndiceDeCampos = new Map();
+    const lista = scope.querySelectorAll(`[${ATRIBUTO}]`);
+    for (let i = 0; i < lista.length; i++) {
+      const el = lista[i];
+      const valor = el.getAttribute(ATRIBUTO);
+      if (valor !== null) mapa.set(valor, mapa.has(valor) ? AMBIGUO : el);
+    }
+    cache.scope = scope;
+    cache.mapa = mapa;
+    cache.ate = agora + RECHECA_UNICO_MS;
+    return mapa;
+  } catch {
+    zerarCacheEnvio(cache);
+    return null;
+  }
+}
+
+/**
+ * O `candidato` (que já está dentro do `scope` e tem o valor `path`, lido dele agora mesmo: quem chama confere as duas coisas antes) é o ÚNICO campo com esse valor? Sem `cache`: confere sempre (`campoDoPath`). Com `cache`:
+ * o índice do mesmo `scope` com menos de `RECHECA_UNICO_MS` responde para QUALQUER campo. Só vale se o índice diz que o único elemento do path é o próprio candidato. AMBIGUO = não é único, sem remontar (um duplicado fixo não
+ * pode varrer a cada quadro). Outro elemento, ou um path que o índice não conhece (campo novo, path renomeado, nó trocado por um re-render) = remonta o índice na hora, uma vez, e consulta de novo: nunca aceita um candidato
+ * que o índice não conhece. Índice recém-montado nesta chamada não remonta de novo. Relógio que não é número = sem índice (confere como sem cache).
  */
 function ehCampoUnico(scope: HTMLElement, candidato: HTMLElement, path: string, cache: CacheEnvio | undefined): boolean {
   if (!cache) return campoDoPath(scope, path) === candidato;
   const agora = performance.now();
-  if (finito(agora) && cache.scope === scope && cache.el === candidato && cache.path === path && agora < cache.ate) return true;
-  const unico = campoDoPath(scope, path) === candidato;
-  if (unico && finito(agora)) {
-    cache.scope = scope;
-    cache.el = candidato;
-    cache.path = path;
-    cache.ate = agora + RECHECA_UNICO_MS;
-  } else {
+  if (!finito(agora)) {
     zerarCacheEnvio(cache);
+    return campoDoPath(scope, path) === candidato;
   }
-  return unico;
+  let mapa = cache.mapa;
+  let recemMontado = false;
+  if (!mapa || cache.scope !== scope || !(agora < cache.ate)) {
+    mapa = montarIndice(scope, cache, agora);
+    if (!mapa) return false;
+    recemMontado = true;
+  }
+  let achado = mapa.get(path);
+  if (achado === AMBIGUO) return false;
+  if (achado !== candidato) {
+    if (recemMontado) return false;
+    mapa = montarIndice(scope, cache, agora);
+    if (!mapa) return false;
+    achado = mapa.get(path);
+  }
+  return achado === candidato && scope.contains(candidato) && candidato.getAttribute(ATRIBUTO) === path;
 }
 
 const finito = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -172,7 +211,7 @@ function cortadoPorAreaComRolagem(scope: HTMLElement, campo: Element, p: Ponto):
 
 /**
  * O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). O 5º argumento é o cache de quem ENVIA (regra 10): sem ele, nada muda; com ele,
- * só a conferência de campo único é guardada por `RECHECA_UNICO_MS`.
+ * a conferência de campo único sai de um índice dos campos do `scope`, refeito a cada `RECHECA_UNICO_MS`.
  */
 export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number, cache?: CacheEnvio): Ancora | null {
   try {

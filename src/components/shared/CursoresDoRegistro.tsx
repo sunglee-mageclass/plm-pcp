@@ -7,8 +7,9 @@
 //    Rolar SEM mexer o mouse (roda do mouse; Firefox/Safari não mandam `pointermove`): `scroll` em captura no scope; com o ponteiro dentro e uma âncora já enviada, avisa `mover(null)` UMA vez ("na dúvida, não desenhar").
 //    Mexer o mouse E rolar ao mesmo tempo: toda rolagem com o ponteiro dentro abre uma PAUSA de 125 ms (`PAUSA_APOS_ROLAR_MS`); nela a conta do quadro é descartada (nada enviado, `enviouAncora` não rearma). A seta NÃO volta sozinha: volta no próximo movimento do mouse depois da pausa (um movimento dentro da pausa é descartado).
 //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
-//    CACHE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms só a conferência de "campo único" (a varredura do scope). Ele é zerado no
-//    `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica em estado de módulo. Quem recebe não usa cache.
+//    ÍNDICE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms um índice dos campos do scope (path → elemento único ou repetido, montado numa só
+//    varredura e válido para qualquer campo): a conferência de "campo único" deixa de varrer o scope a cada movimento. Ele é zerado no `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica
+//    em estado de módulo. Quem recebe não usa cache e confere a unicidade sozinho a cada render: um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
 //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
@@ -62,7 +63,7 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
     let enviouAncora = false;
     // `pausaAte`: até esse `performance.now()` o ponteiro não envia (acabou de rolar com o ponteiro dentro)
     let pausaAte = 0;
-    // a conferência de "campo único" de quem envia (guardada por 250 ms em `ancoraDoPonteiro`); é deste efeito e some com ele
+    // o índice dos campos do scope de quem envia (montado e guardado por 250 ms em `ancoraDoPonteiro`); é deste efeito e some com ele
     const cache = criarCacheEnvio();
     const calcular = () => {
       quadro = null;
