@@ -93,3 +93,37 @@ PA continua com dois Salvar; Salvar com grade fica fora do passo novo; devolver 
 ### Preocupações
 1. A REF divergente no cenário raro (acima) só fecha no banco; a tela só evita a perda da gravação alheia.
 2. A prova no navegador do item 7 segue com o outro agente (5199); não foi refeita aqui. Com a dica nova e a etapa `cadastro-leitura`, o roteiro de navegador deve conferir também: (a) usuário sem a permissão de Preço vê "precisa de quem pode editá-lo"; (b) PI com Categoria + preço = um Salvar só.
+
+---
+
+## Rodada 2 (achados do navegador: concerns 1 e 5) — commit `548c8557`
+Só tela; nada em `supabase/`. O prefixo "Nada foi salvo." do toast de `ErroLeituraRefCard` (`3a786755`, M-3 da re-revisão) ficou como está.
+
+### 1) Importado SEM Categoria e COM preço digitado — CORRIGIDO (decide ANTES do servidor)
+- Causa (lida no código e vista no navegador, `pi-sem-categoria-com-preco-01/02`): a prévia dá o Preço por cumprido (está no `_preco`), a função nova recusa `card_sem_produto_comprado`, o caminho de volta salva o núcleo sem mudança (rev 1) e o passo de preço lança "Crie o cadastro no Produto Importado…" → toast "O card foi salvo, mas o preço NÃO". Enganoso duas vezes.
+- `usePlanejamentoSave.ts` (passo do cadastro, depois do `compradoTemCadastro`): decisão "pedir Categoria" + cadastro ausente + `montagemPreco.preco` (preço digitado) → lança `RecusaEsperadaError("Nada foi salvo. <dica>")` ANTES de qualquer chamada de gravação (a prévia, o núcleo e a função nova nem rodam). A dica é a de sempre (`Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.`) ou a variante de quem não pode editar o Preço. O lançamento fica FORA do `try` que marca a etapa (senão virava "não foi possível criar o cadastro").
+- **PA, mesmo caso:** não existe PA com preço digitado e sem cadastro (`revendaCongelada` nulo → `montarPrecoComprado` devolve SEM_PRECO; os campos de preço só aparecem com o cadastro). No PA a recusa continua sendo a da prévia ("Para salvar, preencha: Preço" + a mesma dica), já provada no navegador (`pa-sem-categoria-01-recusa`). Teste novo prova as duas coisas.
+- Sem preço digitado nada mudou (a prévia recusa e leva a dica). Config da prévia ainda carregando (`exigidos` nulo): o passo não roda e o Salvar é o de antes (o texto antigo ainda pode aparecer nessa janela curta, só no Importado).
+
+### 2) Categoria ESCOLHIDA sem Grupo — CORRIGIDO (a criação continua exigindo Grupo)
+- `cadastro-antes-do-preco.ts`: a decisão ganhou `motivo` (`sem_categoria` | `sem_grupo`) e o parâmetro `categoriaConhecida` (a Categoria do rascunho foi achada na lista; lista ainda carregando = não decide, em vez de acusar "sem Grupo" sem saber). `textoPedirCategoria`: `sem_grupo` → "A Categoria escolhida não tem Grupo: ligue-a a um Grupo no cadastro de Categorias para o cadastro do produto ser criado." (sem a permissão de Preço, acrescenta "O Preço precisa de quem pode editá-lo."); `sem_categoria` → o texto de antes.
+- A regra de criação (Grupo + Categoria) não mudou.
+
+### Também
+- Manual (`criacao.ts:518`) e `docs/regras/planejamento-sheet.md:218` dizem os dois comportamentos novos.
+- `tests/unit/preco-comprado-no-nucleo-hook.test.ts`: o teste `preco_exigido_junto_passa` modelava o Importado COM cadastro sem declarar (o mock não tinha o produto) e passou a falhar com a parada nova — exatamente o caso que o banco recusaria; agora declara `h.produtoImportado = true`. Não é afrouxamento: a função nova só passa com cadastro.
+
+### Conferência (um arquivo por vez, `DATABASE_URL` local; estado `548c8557`)
+| arquivo | resultado |
+|---|---|
+| `unit/cadastro-antes-do-preco` | **30** (era 26: +motivo sem_categoria/sem_grupo, categoria desconhecida, os 2 textos novos, âncoras) |
+| `unit/preco-comprado-no-nucleo-hook` | **50** (era 46: +PA sem cadastro sem preço, +3 do hook: PI sem Categoria com preço PARA, Categoria sem Grupo, PA recusa da prévia) |
+| `unit/obrigatorios-salvar-tela` / `obrigatorios-salvar-hook` / `produto-sem-card` / `manual-estrutura` | 56 / 23 / 21 / 7 |
+| `integration/obrig-comprado-sem-cadastro-sem-categoria` | **17** (iguais; o banco não mudou) |
+
+`npm run build` OK; `npx tsc --noEmit | grep TS2304` vazio (0).
+
+### Preocupações
+1. O navegador não foi refeito nesta rodada (nenhum agente na 5199): a prova de que o toast mudou é só por teste de hook (a mensagem sai do `mutationFn` e o `onError` genérico a mostra como no caso do NCM). Vale conferir no navegador: PI sem Categoria COM preço (esperado: toast "Nada foi salvo. Para gravar o preço, escolha a Categoria…", rev inalterado) e uma Categoria sem Grupo (`Categoria M1…` da loja de teste).
+2. A parada leva só o toast (não há aviso fixo na barra para ela: o preço digitado cumpre o Preço, então a lista de faltas vem vazia); se o dono quiser a dica persistente na barra, é ajuste de tela à parte.
+3. Os pontos já registrados seguem: REF divergente no cenário raro (banco), PA em dois Salvar, grade fora do passo novo.
