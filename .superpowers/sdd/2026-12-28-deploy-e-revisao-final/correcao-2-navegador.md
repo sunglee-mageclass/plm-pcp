@@ -10,8 +10,8 @@ O vite do Debugger serve a worktree AO VIVO, e outro agente commitou código de 
 |---|---|
 | **PI** (card importado sem cadastro, Categoria + preço, 1 Salvar) | **PASSOU** |
 | **PA** (card de revenda sem cadastro, Categoria, depois preço: 2 Salvares) | **PASSOU** (com o desvio já declarado no relatório: PA não grava o preço no MESMO Salvar) |
-| **sem Categoria** (PI e PA, sem preço digitado) | **PASSOU** (mensagem nova, nada gravado, Sheet aberto) |
-| extra, fora do brief: **PI sem Categoria COM preço digitado** | mensagem antiga, sem a dica nova (ver "Achados") |
+| **sem Categoria** (PI e PA, sem preço digitado: o caso do roteiro) | **PASSOU** (mensagem nova, nada gravado, Sheet aberto) |
+| **sem Categoria, variante: PI COM preço digitado** (quem faz o que a barra pede, "Preço para venda") | **NÃO LIMPO**: mensagem antiga, sem a dica nova. Observado 1 vez, no código final (`pi-sem-categoria-com-preco-*`, 07:10, depois de `3a786755`). Cabe na intenção do item 2 do brief; a decisão é do coordenador (ver "Achados", item 1) |
 
 ## Palco
 Loja de teste que já existia: **"Loja Debugger 20261227-2101"**, tenant `ca1b0a6f-1a51-496c-a349-9d98c154e579` (`debugger/palco/atual.json`; senhas não impressas). Usuário do navegador: `dbg-editor-a` (já tinha `criacao_planejamento:preco_venda`; módulos `produto_acabado` e `produto_importado` já ligados). Não rodei `palco.sh apagar`.
@@ -58,7 +58,7 @@ A 1ª tentativa do PA (card `C2 PA com categoria`) recebeu **deadlock do Postgre
 - Na repetição, o `C2 PA com categoria` acabou com cadastro criado (a 2ª tentativa chegou a criar antes de o meu `psql` de conferência cair em outro deadlock); por isso esse card não serve como "limpo".
 
 ## Achados / preocupações
-1. **PI sem Categoria, mas COM preço digitado** (caminho natural de quem digita o preço primeiro; não está no brief): o Salvar chama `salvar_card_comprado_com_preco` → **400 `card_sem_produto_comprado`**, e a pessoa vê o toast *"O card foi salvo, mas o preço NÃO — salve de novo antes de fechar. (Crie o cadastro no Produto Importado antes de definir o preço.)"*; a dica nova ("escolha a Categoria…") **não aparece** nesse caminho (ela só entra na RECUSA da prévia). Nada se perde (Sheet aberto, preço no rascunho), mas o texto antigo é enganoso: manda criar o cadastro em outro lugar, e o Salvar com a Categoria cria sozinho. Banco intacto (rev 1). Prints: `pi-sem-categoria-com-preco-01-logo-apos-salvar.png`, `-02-depois.png`. Sugestão (tela): no `onError` desse caminho, usar a dica quando `dicaCadastroRef` for "pedir Categoria".
+1. **PI sem Categoria, mas COM preço digitado** (caminho natural de quem digita o preço primeiro; fora do roteiro da PASSAGEM, mas dentro da intenção do item 2 do brief; visto 1 vez, no código final): o Salvar chama `salvar_card_comprado_com_preco` → **400 `card_sem_produto_comprado`**, e a pessoa vê o toast *"O card foi salvo, mas o preço NÃO — salve de novo antes de fechar. (Crie o cadastro no Produto Importado antes de definir o preço.)"*; a dica nova ("escolha a Categoria…") **não aparece** nesse caminho (ela só entra na RECUSA da prévia). Nada se perde (Sheet aberto, preço no rascunho), mas o texto antigo é enganoso: manda criar o cadastro em outro lugar, e o Salvar com a Categoria cria sozinho. Banco intacto (rev 1). Prints: `pi-sem-categoria-com-preco-01-logo-apos-salvar.png`, `-02-depois.png`. Sugestão (tela): no `onError` desse caminho, usar a dica quando `dicaCadastroRef` for "pedir Categoria".
 2. **"Alguém salvou agora — 1 campo(s) atualizado(s)"** aparece em amarelo logo depois do PRÓPRIO Salvar que cria o cadastro (PI e PA; `pi-03`, `pa2-02`). Provável efeito do vínculo gravar a REF no card (escrita de servidor que o aviso de colaboração conta como de outra pessoa). Não bloqueia nada; só estranha.
 3. Os desvios já declarados no relatório continuam: PA em 2 Salvares; Salvar que grava a GRADE do comprado não usa o passo novo; janela residual do `rev`. **Não testados no navegador:** grade no mesmo Salvar, card que já tem REF (+0 no `rev`), concorrência real com 2 pessoas, usuário só-leitura, módulo desligado, Dialog de "Novo Modelo".
 4. O Sheet do PA fica com o "alterações não salvas" depois do 1º Salvar (correto: o rascunho da Categoria ainda não foi gravado no card).
@@ -66,3 +66,6 @@ A 1ª tentativa do PA (card `C2 PA com categoria`) recebeu **deadlock do Postgre
 
 ## Como reproduzir
 `servidor.sh subir <worktree>` (5199) → login `dbg-editor-a` → `/criacao/planejamento` → buscar pelo nome do card → "Expandir todos" → abrir o card → Grupo/Categoria → seção 6 (PI) → Salvar. Scripts de apoio só na pasta temporária da sessão (não commitados).
+
+## Observação sobre a loja de teste (lida no código, NÃO testada no navegador)
+As categorias antigas da loja (`Categoria M1…M4`) **não têm grupo**. Em `decidirCadastroAntesDoSalvar` a criação do cadastro exige grupo E Categoria (`cat?.grupo_id`); com uma Categoria sem grupo a tela cai em "pedir a Categoria" mesmo com uma Categoria escolhida, e a dica "escolha a Categoria" aparece sem fazer sentido. Quem testar na prévia use as categorias **`Dbg C2 Categoria PI`** / **`Dbg C2 Categoria PA`** (grupo `Dbg C2 Grupo`), que já têm grupo.
