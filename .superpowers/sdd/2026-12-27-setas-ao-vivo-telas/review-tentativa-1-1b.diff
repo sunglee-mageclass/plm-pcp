@@ -1,0 +1,855 @@
+diff --git a/src/components/shared/CursoresDoRegistro.tsx b/src/components/shared/CursoresDoRegistro.tsx
+index 9e9362a8..6f3d4bf9 100644
+--- a/src/components/shared/CursoresDoRegistro.tsx
++++ b/src/components/shared/CursoresDoRegistro.tsx
+@@ -1,34 +1,37 @@
+ // Setas ao vivo nas telas de trabalho conjunto (Deploy E, parte e) — liga o hook (`useCursoresAoVivo`), a ÂNCORA DE DOM (`@/lib/colab/ancora-dom`) e o desenho (`CursoresAoVivo`) a UM registro aberto (card, plano de tecido, explosão, OC).
+ // Quem usa só monta `<CursoresDoRegistro tela registroId scopeRef />` e diz qual é o `scope` (o contêiner que rola da tela). Pode ficar DENTRO do scope (como filho: é assim nos Sheets) ou fora dele.
+ //  · Um canal por REGISTRO (`colab-cursor:<tela>:<id>`, `canalDoRegistro`): outro registro, outra conversa. Sem `registroId` (registro novo, ainda sem id) ou no celular (`useEhCelular`) o canal é `null`: nada abre, escuta nem desenha.
+ //  · O MEU ponteiro: `pointermove` (passivo) e `pointerleave` no `scope`, só com companhia (`outros > 0`; sozinho nada é medido). O ouvinte só guarda o último `{ alvo: event.target, x, y }` e pede 1 `requestAnimationFrame`; no quadro
+ //    calcula a âncora UMA vez, com o DOM de agora (nunca guarda x/y para calcular depois: a rolagem no meio deslocaria a seta) e chama `mover`. O limite de 8 por segundo é do emissor do hook (`criarEmissorCursor`), não daqui.
+ //    Âncora `null` (barra sticky, área rolada, fora do scope) = `mover(null)`: a seta some nos outros, nunca fica parada num lugar velho. Dedo (`pointerType` "touch") não conta. Nunca `preventDefault`, `stopPropagation` nem `setPointerCapture`.
+ //    Rolar SEM mexer o mouse (roda do mouse; Firefox/Safari não mandam `pointermove`): `scroll` em captura no scope; com o ponteiro dentro e uma âncora já enviada, avisa `mover(null)` UMA vez ("na dúvida, não desenhar").
+ //    Mexer o mouse E rolar ao mesmo tempo: toda rolagem com o ponteiro dentro abre uma PAUSA de 125 ms (`PAUSA_APOS_ROLAR_MS`); nela a conta do quadro é descartada (nada enviado, `enviouAncora` não rearma). A seta NÃO volta sozinha: volta no próximo movimento do mouse depois da pausa (um movimento dentro da pausa é descartado).
+ //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
++//    ÍNDICE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms um índice dos campos do scope (path → elemento único ou repetido, montado numa só
++//    varredura e válido para qualquer campo): a conferência de "campo único" deixa de varrer o scope a cada movimento. Ele é zerado no `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica
++//    em estado de módulo. Quem recebe não usa cache e confere a unicidade sozinho a cada render: um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
+ //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
+ //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
+ //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
+ //    Sem transição (`transition-none` na camada das setas): com a janela fixa, o deslize de 150 ms ficaria para trás da rolagem.
+ //  · O elemento do scope é conferido a cada render (o ref não avisa quando muda): se mudar, os ouvintes e o `ResizeObserver` são refeitos. Os ouvintes ligam em `useEffect` comum, NÃO em `useLayoutEffect`: montado como
+ //    filho do scope, o efeito de layout do filho roda antes de o `ref` do pai existir.
+ //  · Não é `memo` (a troca do elemento do scope só é percebida num re-render do pai). Nada aqui grava no banco nem entra na Auditoria; o arquivo não importa o cliente do Supabase (o canal é do hook).
+ import { createPortal } from "react-dom";
+ import { useCallback, useEffect, useState, type ReactElement, type RefObject } from "react";
+ import { CursoresAoVivo } from "@/components/shared/CursoresAoVivo";
+ import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
+ import { useEhCelular } from "@/hooks/useEhCelular";
+-import { ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, type TelaCursor } from "@/lib/colab/ancora-dom";
++import { ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, pontoDaAncora, zerarCacheEnvio, type TelaCursor } from "@/lib/colab/ancora-dom";
+ import type { Ancora, Ponto } from "@/lib/mural/ancora";
+ 
+ export type CursoresDoRegistroProps = {
+   tela: TelaCursor;
+   /** O id do registro aberto; `null`/`undefined` (registro novo) = sem canal. */
+   registroId: string | null | undefined;
+   /** O contêiner que rola da tela (o `scope` da âncora). Lido na hora de usar: pode apontar outro elemento depois. */
+   scopeRef: RefObject<HTMLElement | null>;
+ };
+ 
+ /** De quanto em quanto tempo a seta é conferida de novo, com o cursor parado: pega a seção que abre acima e empurra o campo. */
+ const RELOGIO_REPOSICAO_MS = 250;
+@@ -51,69 +54,74 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
+   useEffect(() => { setScopeEl(scopeRef.current); });
+ 
+   // ── o meu ponteiro ──
+   useEffect(() => {
+     if (!scopeEl || !escutaPonteiro) return;
+     let ultimo: { alvo: EventTarget | null; x: number; y: number } | null = null;
+     let quadro: number | null = null;
+     // `dentro`: o ponteiro está sobre o scope (último `pointermove` de mouse/caneta, sem `pointerleave` depois). `enviouAncora`: a última coisa que os outros receberam de mim foi uma âncora (não um "saí").
+     let dentro = false;
+     let enviouAncora = false;
+     // `pausaAte`: até esse `performance.now()` o ponteiro não envia (acabou de rolar com o ponteiro dentro)
+     let pausaAte = 0;
++    // o índice dos campos do scope de quem envia (montado e guardado por 250 ms em `ancoraDoPonteiro`); é deste efeito e some com ele
++    const cache = criarCacheEnvio();
+     const calcular = () => {
+       quadro = null;
+       const e = ultimo;
+       ultimo = null;
+       if (!e) return;
+       if (performance.now() < pausaAte) return;   // acabou de rolar: descarta (não envia e não arma `enviouAncora`); o próximo `pointermove` depois da pausa volta a ancorar
+       const scope = scopeRef.current;
+       const alvo = e.alvo instanceof Element ? e.alvo : null;
+       // alvo de fora do scope de agora (o scope trocou entre o evento e o quadro) não vale: a seta some (mover(null))
+-      const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y) : null;
++      const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y, cache) : null;
+       enviouAncora = ancora !== null;
+       mover(ancora);
+     };
+     const aoMover = (ev: PointerEvent) => {
+       if (ev.pointerType === "touch") return;   // o dedo arrasta a tela, não aponta
+       dentro = true;
+       ultimo = { alvo: ev.target, x: ev.clientX, y: ev.clientY };
+       if (quadro === null) quadro = requestAnimationFrame(calcular);
+     };
+     const aoSair = () => {
++      zerarCacheEnvio(cache);
+       dentro = false;
+       enviouAncora = false;
+       ultimo = null;
+       if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }   // a conta pendente nunca sai depois do "saí"
+       mover(null);
+     };
+     // Rolar com a roda SEM mexer o mouse: Firefox e Safari não mandam `pointermove`, e os outros veriam a seta no campo antigo por até 5 s. Na dúvida, não desenhar: se o ponteiro está dentro e a última coisa
+     // enviada foi uma âncora, avisa "saí" UMA vez (o próximo `pointermove` volta a ancorar). `capture` pega a rolagem do próprio scope e a de áreas internas (o `scroll` não borbulha). Não mexe na reposição de quem RECEBE.
+     const aoRolar = () => {
++      zerarCacheEnvio(cache);   // rolar pode abrir ou fechar campos: a conferência de antes não vale, esteja o ponteiro dentro ou fora
+       if (!dentro) return;   // ponteiro fora do scope: rolar não cria pausa
+       pausaAte = performance.now() + PAUSA_APOS_ROLAR_MS;   // TODA rolagem com o ponteiro dentro estende a pausa; o "saí" abaixo sai só 1 vez
+       if (!enviouAncora) return;
+       ultimo = null;
+       if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }
+       enviouAncora = false;
+       mover(null);
+     };
+     scopeEl.addEventListener("pointermove", aoMover, { passive: true });
+     scopeEl.addEventListener("pointerleave", aoSair);
+     scopeEl.addEventListener("scroll", aoRolar, { capture: true, passive: true });
+     return () => {
+       scopeEl.removeEventListener("pointermove", aoMover);
+       scopeEl.removeEventListener("pointerleave", aoSair);
+       scopeEl.removeEventListener("scroll", aoRolar, { capture: true });
+       if (quadro !== null) cancelAnimationFrame(quadro);
++      zerarCacheEnvio(cache);
+       // a companhia foi a 0, o scope trocou de elemento ou a tela fechou: a seta velha não fica até expirar (5 s). `mover(null)` é seguro depois da limpeza do hook (sem canal ou fora da presença não envia nada)
+       if (enviouAncora) mover(null);
+     };
+   }, [scopeEl, escutaPonteiro, mover, scopeRef]);
+ 
+   // ── a seta dos outros: reposição ──
+   const [reposicao, setReposicao] = useState(0);
+   useEffect(() => {
+     if (!temCursores) return;
+     let quadro: number | null = null;
+     const pedir = () => {
+       if (quadro !== null) return;   // já há um redesenho a caminho neste quadro
+diff --git a/src/lib/colab/ancora-dom.ts b/src/lib/colab/ancora-dom.ts
+index cf61a0c2..7c2e43e6 100644
+--- a/src/lib/colab/ancora-dom.ts
++++ b/src/lib/colab/ancora-dom.ts
+@@ -14,43 +14,74 @@
+ //  2. Chave malformada = `null`: `c:` com texto vazio, com mais de 200 caracteres ou com caractere de controle; `tela:` que não casa inteira com `^tela:(\d{1,5}):(\d{1,7})$` (o `tela` solto do formato antigo é recusado).
+ //  3. Número fora da faixa = `null`: campo com `dx` ou `dy` fora de 0 a 1; contêiner com `dx` fora de [0, scrollWidth] ou `dy` fora de [0, scrollHeight]. `NaN` e `Infinity` nunca passam.
+ //  4. Campo que quem recebe não acha (0 elementos), acha repetido (2 ou mais) ou acha fechado (caixa sem área) = `null`. Nunca cai em outro campo.
+ //  5. Quem ENVIA só usa `c:` se `campoDoPath(scope, path)` devolve o próprio elemento (exatamente 1) e a chave cabe em 200 caracteres; senão usa o contêiner.
+ //  6. O ponto tem de cair na caixa visível do `scope`; e o elemento que está POR CIMA dele (`document.elementFromPoint`) tem de ser do `scope`: modal, lista suspensa e rodapé fixo FORA do `scope` escondem a seta.
+ //     Na âncora de campo, esse elemento ainda tem de ser o próprio campo, algo dentro dele, ou um grupo DENTRO do `scope` que o envolva (os grupos `pointer-events-none` entregam o grupo, não o campo); uma barra fixa
+ //     do `scope` que NÃO envolve o campo esconde a seta. `elementFromPoint` ausente ou devolvendo `null` = não dá para saber = desenha.
+ //  7. Âncora de CONTÊINER só vale onde o ponto em px dentro do `scope` é o MESMO nos dois lados: só a rolagem do `scope` entra na conta, então barra `sticky`/`fixed` filha do `scope` e área com rolagem interna (fileira
+ //     `overflow-x-auto`) fariam a seta cair noutro lugar. ENVIO: se algum ancestral do alvo, do alvo até o `scope` (exclusive), está rolado (`scrollLeft`/`scrollTop` ≠ 0) ou é `sticky`/`fixed`, não envia (`null`).
+ //     RECEBIMENTO: o mesmo, a partir do elemento que está por cima do ponto, e também `null` se algum desses ancestrais tem rolagem própria (`overflow` auto/scroll com conteúdo maior que a caixa).
+ //  8. Âncora de CAMPO dentro de área que recorta: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral que RECORTA (`overflow-x`/`overflow-y` diferente de `visible`, com ou sem rolagem agora) entre o campo e o `scope`; fora de alguma = `null`.
+ //  9. Quem ENVIA: fração fora de 0 a 1 (filho que vaza da caixa do campo), `path` com caractere de controle e `path` de `PREFIXOS_PATH_SEM_ANCORA` caem no contêiner (com as regras do item 7).
++// 10. ÍNDICE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO é guardada. UMA varredura do `scope` (`querySelectorAll` de todos os `[data-colab-path]`, seletor fixo; o `path` nunca entra nele)
++//     monta um `Map` path → elemento (o 1º) ou AMBIGUO (o path aparece 2 ou mais vezes), válido por `RECHECA_UNICO_MS` e para QUALQUER campo do mesmo `scope`. O candidato só vale se o índice diz que o ÚNICO elemento daquele path é ELE
++//     (outro elemento, ou um path que o índice não conhece = remonta na hora, uma vez, e consulta de novo; AMBIGUO = contêiner, sem remontar). Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7)
++//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE (`pontoDaAncora`) NÃO usa índice e confere a unicidade sozinho a cada render (regra 4): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
++//     do outro lado, nunca cair em lugar errado.
+ import type { Ancora, Ponto } from "@/lib/mural/ancora";
+ 
+ /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
+ export type TelaCursor = "modelo" | "plan-tecido" | "explosao" | "oc-tecido" | "oc-pa" | "oc-imp";
+ 
+ export const PREFIXO_TELA = "tela:";
+ export const PREFIXO_CAMPO = "c:";
+ 
+ const ATRIBUTO = "data-colab-path";
+ /** Mesmo teto do `lerAncora` do hook (texto até 200 caracteres): chave de campo maior que isso nem é enviada. */
+ const MAX_CHAVE = 200;
+ /** A tela de quem recebe pode diferir da de quem envia em até 2 px (arredondamento, barra de rolagem) e ainda assim valer. */
+ const TOLERANCIA_PX = 2;
+ const RE_CONTROLE = /[\u0000-\u001f\u007f]/;
+ const RE_TELA = /^tela:(\d{1,5}):(\d{1,7})$/;
+ /** Id de registro aceito no nome do canal: sem `:` (não vira outro pedaço do tópico) e com no máximo 64 caracteres. */
+ const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
+ const MAX_LARGURA = 99999;
+ const MAX_ALTURA = 9999999;
++/**
++ * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regra 4, `pontoDaAncora`), então um duplicado que aparece dentro desta janela
++ * só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
++ */
++export const RECHECA_UNICO_MS = 250;
++
++/** Marca, no índice, um path que aparece em 2 ou mais elementos do `scope`: nunca é campo único. */
++const AMBIGUO = Symbol("data-colab-path repetido");
++type IndiceDeCampos = Map<string, Element | typeof AMBIGUO>;
++
++/**
++ * O índice de quem ENVIA: `mapa` guarda, para cada valor de `data-colab-path` do `scope`, o elemento (se só há um) ou AMBIGUO (se há 2 ou mais), montado numa única varredura em `ate - RECHECA_UNICO_MS` (relógio: `performance.now()`).
++ * Vazio = `scope` e `mapa` nulos. É um objeto de quem chama (um por efeito do ponteiro): nunca fica em estado de módulo.
++ */
++export type CacheEnvio = { scope: HTMLElement | null; mapa: IndiceDeCampos | null; ate: number };
++
++export function criarCacheEnvio(): CacheEnvio {
++  return { scope: null, mapa: null, ate: 0 };
++}
++
++/** Esvazia o cache NO PRÓPRIO objeto (quem chama segura a referência). */
++export function zerarCacheEnvio(cache: CacheEnvio): void {
++  cache.scope = null;
++  cache.mapa = null;
++  cache.ate = 0;
++}
+ 
+ /**
+  * Paths de TEXTO LIVRE do custo (`custo-descricao:<descrição da linha>` e `custo-valor:<descrição da linha>`: `PrecoTabela.tsx`, `ModeloCustosSection.tsx`): a chave `c:<path>` carregaria a descrição digitada
+  * pela rede. Por decisão do coordenador estes paths NUNCA viram âncora de campo no ENVIO: caem no contêiner (que só leva números). O anel de presença já publica esse path ao focar o campo (exposição que já
+  * existia, coberta pela decisão D1 do dono); a seta não amplia isso.
+  */
+ export const PREFIXOS_PATH_SEM_ANCORA: readonly string[] = ["custo-descricao:", "custo-valor:"];
+ 
+ /** O canal lógico (`colab-cursor:<tela>:<id>`) do registro, ou `null` se não há registro ou o id é esquisito: ninguém monta canal com id estranho. */
+ export function canalDoRegistro(tela: TelaCursor, id: string | null | undefined): string | null {
+   if (typeof id !== "string" || !RE_ID_REGISTRO.test(id)) return null;
+   return `colab-cursor:${tela}:${id}`;
+@@ -62,24 +93,78 @@ function campoDoPath(scope: HTMLElement, path: string): HTMLElement | null {
+     let achado: HTMLElement | null = null;
+     for (const el of Array.from(scope.querySelectorAll<HTMLElement>(`[${ATRIBUTO}]`))) {
+       if (el.getAttribute(ATRIBUTO) !== path) continue;
+       if (achado) return null;   // repetido: não dá para saber qual é
+       achado = el;
+     }
+     return achado;
+   } catch {
+     return null;
+   }
+ }
+ 
++/**
++ * Monta o índice do `scope` numa ÚNICA varredura (seletor fixo; o `path` nunca entra nele; a busca é por igualdade de atributo): o 1º elemento de cada path fica no `Map`, o 2º o troca por AMBIGUO. Sempre um `Map` NOVO (nunca remenda o
++ * velho) e `ate` é renovado a cada montagem. Falha do DOM = esvazia o cache e devolve `null` ("não único": quem chama cai no contêiner, como o `campoDoPath` faz hoje).
++ */
++function montarIndice(scope: HTMLElement, cache: CacheEnvio, agora: number): IndiceDeCampos | null {
++  try {
++    const mapa: IndiceDeCampos = new Map();
++    const lista = scope.querySelectorAll(`[${ATRIBUTO}]`);
++    for (let i = 0; i < lista.length; i++) {
++      const el = lista[i];
++      const valor = el.getAttribute(ATRIBUTO);
++      if (valor !== null) mapa.set(valor, mapa.has(valor) ? AMBIGUO : el);
++    }
++    cache.scope = scope;
++    cache.mapa = mapa;
++    cache.ate = agora + RECHECA_UNICO_MS;
++    return mapa;
++  } catch {
++    zerarCacheEnvio(cache);
++    return null;
++  }
++}
++
++/**
++ * O `candidato` (que já está dentro do `scope` e tem o valor `path`, lido dele agora mesmo: quem chama confere as duas coisas antes) é o ÚNICO campo com esse valor? Sem `cache`: confere sempre (`campoDoPath`). Com `cache`:
++ * o índice do mesmo `scope` com menos de `RECHECA_UNICO_MS` responde para QUALQUER campo. Só vale se o índice diz que o único elemento do path é o próprio candidato. AMBIGUO = não é único, sem remontar (um duplicado fixo não
++ * pode varrer a cada quadro). Outro elemento, ou um path que o índice não conhece (campo novo, path renomeado, nó trocado por um re-render) = remonta o índice na hora, uma vez, e consulta de novo: nunca aceita um candidato
++ * que o índice não conhece. Índice recém-montado nesta chamada não remonta de novo. Relógio que não é número = sem índice (confere como sem cache).
++ */
++function ehCampoUnico(scope: HTMLElement, candidato: HTMLElement, path: string, cache: CacheEnvio | undefined): boolean {
++  if (!cache) return campoDoPath(scope, path) === candidato;
++  const agora = performance.now();
++  if (!finito(agora)) {
++    zerarCacheEnvio(cache);
++    return campoDoPath(scope, path) === candidato;
++  }
++  let mapa = cache.mapa;
++  let recemMontado = false;
++  if (!mapa || cache.scope !== scope || !(agora < cache.ate)) {
++    mapa = montarIndice(scope, cache, agora);
++    if (!mapa) return false;
++    recemMontado = true;
++  }
++  let achado = mapa.get(path);
++  if (achado === AMBIGUO) return false;
++  if (achado !== candidato) {
++    if (recemMontado) return false;
++    mapa = montarIndice(scope, cache, agora);
++    if (!mapa) return false;
++    achado = mapa.get(path);
++  }
++  return achado === candidato && scope.contains(candidato) && candidato.getAttribute(ATRIBUTO) === path;
++}
++
+ const finito = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+ const comArea = (r: { width: number; height: number }): boolean => finito(r.width) && finito(r.height) && r.width > 0 && r.height > 0;
+ 
+ /** O estilo calculado do elemento. Sem janela (`defaultView` nulo) lança de propósito: quem chama roda em `try/catch` e a falha vira `null` (na dúvida, não desenha). */
+ const estiloDe = (el: Element): CSSStyleDeclaration => (el.ownerDocument.defaultView as Window).getComputedStyle(el);
+ 
+ const ehFixaOuSticky = (e: CSSStyleDeclaration): boolean => /^(-webkit-)?sticky$|^fixed$/.test(e.position);
+ const rolaPeloUsuario = (v: string): boolean => v === "auto" || v === "scroll" || v === "overlay";
+ const rolado = (el: Element): boolean => (el.scrollLeft || 0) !== 0 || (el.scrollTop || 0) !== 0;
+ 
+ /** O elemento tem rolagem PRÓPRIA: está rolado, ou o conteúdo é maior que a caixa e o `overflow` deixa rolar (um `overflow-x-auto` que ainda cabe não conta). */
+ function temRolagemPropria(el: Element, e: CSSStyleDeclaration): boolean {
+@@ -115,41 +200,44 @@ function recortaOConteudo(el: Element, e: CSSStyleDeclaration): boolean {
+ }
+ 
+ /** Recebimento da âncora de CAMPO: o ponto tem de cair na caixa de cada ancestral que RECORTA (`recortaOConteudo`) entre o campo (exclusive) e o `scope` (exclusive); fora de alguma, o campo está cortado por ela. */
+ function cortadoPorAreaComRolagem(scope: HTMLElement, campo: Element, p: Ponto): boolean {
+   for (let el: Element | null = campo.parentElement; el && el !== scope; el = el.parentElement) {
+     if (!recortaOConteudo(el, estiloDe(el))) continue;
+     const r = el.getBoundingClientRect();
+     if (!comArea(r) || p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) return true;
+   }
+   return false;
+ }
+ 
+-/** O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). */
+-export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number): Ancora | null {
++/**
++ * O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). O 5º argumento é o cache de quem ENVIA (regra 10): sem ele, nada muda; com ele,
++ * a conferência de campo único sai de um índice dos campos do `scope`, refeito a cada `RECHECA_UNICO_MS`.
++ */
++export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number, cache?: CacheEnvio): Ancora | null {
+   try {
+     if (!finito(x) || !finito(y)) return null;
+     const caixa = scope.getBoundingClientRect();
+     const largura = Math.round(scope.clientWidth);
+     const altura = Math.round(scope.scrollHeight);
+     if (!comArea(caixa) || !(largura > 0) || !(altura > 0) || largura > MAX_LARGURA || altura > MAX_ALTURA) return null;
+ 
+     // 1) campo marcado: o mais próximo do alvo, DENTRO do scope, que seja o único com aquele valor, sem caractere de controle, fora dos paths de texto livre, e com o ponteiro dentro da caixa dele
+     const candidato = typeof alvo?.closest === "function" ? alvo.closest<HTMLElement>(`[${ATRIBUTO}]`) : null;
+     if (candidato && candidato !== scope && scope.contains(candidato)) {
+       const path = candidato.getAttribute(ATRIBUTO);
+       if (
+         path !== null && PREFIXO_CAMPO.length + path.length <= MAX_CHAVE && !RE_CONTROLE.test(path)
+         && !PREFIXOS_PATH_SEM_ANCORA.some((prefixo) => path.startsWith(prefixo))
+-        && campoDoPath(scope, path) === candidato
++        && ehCampoUnico(scope, candidato, path, cache)
+       ) {
+         const r = candidato.getBoundingClientRect();
+         if (comArea(r)) {
+           const dx = (x - r.left) / r.width;
+           const dy = (y - r.top) / r.height;
+           // fração fora de 0 a 1 = ponteiro num filho que vaza da caixa do campo: quem recebe a descartaria, então cai no contêiner
+           if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) return { chave: PREFIXO_CAMPO + path, dx, dy };
+         }
+       }
+     }
+ 
+     // 2) fora de campo: a assinatura da tela e o ponto em px dentro do conteúdo rolável. Ancestral rolado ou sticky/fixed entre o alvo e o scope: o ponto em px não vale nos dois lados, não envia (regra 7)
+diff --git a/tests/unit/colab-ancora-dom.test.ts b/tests/unit/colab-ancora-dom.test.ts
+index ce354717..c5959b4e 100644
+--- a/tests/unit/colab-ancora-dom.test.ts
++++ b/tests/unit/colab-ancora-dom.test.ts
+@@ -1,20 +1,22 @@
+ // @vitest-environment happy-dom
+ // Setas ao vivo nas telas de trabalho conjunto (Deploy E, parte e, Tarefa 1) — a âncora de DOM (`src/lib/colab/ancora-dom.ts`).
+ // O happy-dom não tem layout: o teste troca `getBoundingClientRect` e as cinco medidas de rolagem por valores fixos (molde de
+ // `colab-presence-overlay-zindex.test.ts`). TODO scope de teste define as cinco medidas; o padrão é 800 × 2000 (conteúdo 820 de largura,
+ // sem rolagem) e a caixa do scope na janela é {0, 0, 800, 600}: sem isso o caso cairia em `null` pelo motivo errado.
+ // Cada caso de `null` tem um CONTROLE no mesmo cenário que desenha: prova que o `null` vem da regra testada e não de um cenário quebrado.
+ import { describe, it, expect, afterEach } from "vitest";
+ import type { Ancora } from "@/lib/mural/ancora";
++import { vi } from "vitest";
++import { criarCacheEnvio, RECHECA_UNICO_MS, zerarCacheEnvio } from "@/lib/colab/ancora-dom";
+ import {
+   ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, PREFIXO_CAMPO, PREFIXO_TELA, PREFIXOS_PATH_SEM_ANCORA,
+ } from "@/lib/colab/ancora-dom";
+ 
+ type Caixa = { left: number; top: number; width: number; height: number };
+ type Medidas = { clientWidth: number; scrollWidth: number; scrollHeight: number; scrollLeft: number; scrollTop: number; clientHeight?: number };
+ 
+ const MEDIDAS_PADRAO: Medidas = { clientWidth: 800, scrollWidth: 820, scrollHeight: 2000, scrollLeft: 0, scrollTop: 0 };
+ const CAIXA_PADRAO: Caixa = { left: 0, top: 0, width: 800, height: 600 };
+ 
+ function pôrCaixa(el: Element, c: Caixa) {
+   (el as HTMLElement).getBoundingClientRect = () =>
+@@ -918,12 +920,351 @@ describe("PREFIXOS_PATH_SEM_ANCORA: texto livre do custo nunca vira âncora de c
+     expect(ancoraDoPonteiro(scope, c, 150, 410)?.chave).toBe("c:custo:descricao");
+   });
+ 
+   it("o contêiner dessa queda segue as regras do item 1: campo de custo sob barra sticky não envia nada", () => {
+     const scope = criarScope();
+     const { barra } = criarBarra(scope, "sticky");
+     const campo = criarCampo(barra, "custo-valor:Costura", CAIXA_CAMPO);
+     expect(ancoraDoPonteiro(scope, campo, 150, 210)).toBeNull();
+     barra.style.position = "";
+     expect(ancoraDoPonteiro(scope, campo, 150, 210)?.chave).toMatch(RE_CONTEINER);
+   });
+ });
++
++// ── Tentativa 1b do peso das setas (Deploy E, parte e): quem ENVIA guarda um ÍNDICE dos campos do scope, refeito a cada 250 ms ──
++// `ancoraDoPonteiro(scope, alvo, x, y, cache?)`: o 5º argumento é opcional; SEM ele nada muda (os casos acima são a prova). COM ele, a conferência de "campo ÚNICO" sai de UMA varredura do scope (`querySelectorAll` de todos os
++// `[data-colab-path]`) que monta um `Map` path → elemento (ou AMBIGUO se o path se repete), válido por 250 ms e para QUALQUER campo do mesmo scope; a fração, o recorte, as faixas e o contêiner rodam a cada chamada.
++// O relógio é o `performance.now()`, trocado por timers falsos só com `toFake: ["performance"]`. Nota: `pontoDaAncora` (quem recebe) também varre o scope (`campoDoPath`): quem conta varreduras faz as chamadas dele por último.
++describe("ancoraDoPonteiro: índice de quem ENVIA (tentativa 1b do peso das setas)", () => {
++  afterEach(() => {
++    vi.useRealTimers();
++    vi.restoreAllMocks();
++  });
++  const relogioFalso = () => vi.useFakeTimers({ toFake: ["performance"] });
++  const SELETOR = "[data-colab-path]";
++  /** `n` campos `grade:0`, `grade:1`…, um embaixo do outro (200 × 40, a cada 50 px de altura). */
++  const camposEmColuna = (scope: HTMLElement, n: number): HTMLElement[] =>
++    Array.from({ length: n }, (_, i) => criarCampo(scope, `grade:${i}`, { left: 100, top: 100 + i * 50, width: 200, height: 40 }));
++  /** O ponto a 25% da largura e 25% da altura do campo `i` de `camposEmColuna`. */
++  const pontoDoCampo = (i: number): [number, number] => [150, 110 + i * 50];
++
++  it("a constante é de 250 ms", () => {
++    expect(RECHECA_UNICO_MS).toBe(250);
++  });
++
++  it("caso 1: varrer 8 campos DIFERENTES dentro de 250 ms com o mesmo cache chama `querySelectorAll` UMA vez só, e cada campo ancora no próprio path e fração", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campos = camposEmColuna(scope, 8);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    const ordem = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0];   // indo e voltando, como a varredura de campos da medida
++    for (const i of ordem) {
++      const [x, y] = pontoDoCampo(i);
++      expect(ancoraDoPonteiro(scope, campos[i], x, y, cache)).toEqual({ chave: `c:grade:${i}`, dx: 0.25, dy: 0.25 });
++      vi.advanceTimersByTime(10);   // 15 visitas × 10 ms = 150 ms: tudo dentro da janela
++    }
++    expect(varredura).toHaveBeenCalledTimes(1);
++    expect(varredura).toHaveBeenCalledWith(SELETOR);
++    expect(cache.scope).toBe(scope);
++    expect(cache.mapa).toBeInstanceOf(Map);
++    expect(cache.mapa?.size).toBe(8);   // 1 entrada por path
++    expect(cache.mapa?.get("grade:3")).toBe(campos[3]);
++  });
++
++  it("caso 2: depois de 250 ms a próxima chamada varre de novo (o prazo conta da montagem; 249 ms ainda vale, 250 ms não), e o prazo renova a cada montagem", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campos = camposEmColuna(scope, 3);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache);
++    expect(varredura).toHaveBeenCalledTimes(1);
++    vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);
++    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache);   // OUTRO campo, 249 ms depois
++    expect(varredura).toHaveBeenCalledTimes(1);
++    vi.advanceTimersByTime(1);   // 250 ms desde a montagem
++    expect(ancoraDoPonteiro(scope, campos[2], ...pontoDoCampo(2), cache)).toEqual({ chave: "c:grade:2", dx: 0.25, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(2);
++    vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);
++    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache);
++    expect(varredura).toHaveBeenCalledTimes(2);   // o novo prazo conta da 2ª montagem, não da 1ª
++    vi.advanceTimersByTime(1);
++    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache);
++    expect(varredura).toHaveBeenCalledTimes(3);
++  });
++
++  it("caso 3: duplicado no DOM ANTES de montar: o path vira AMBIGUO (os dois lados caem no contêiner), o vizinho único ancora, e nada varre de novo dentro dos 250 ms", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const b = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
++    const vizinho = criarCampo(scope, "grade:M", { left: 100, top: 300, width: 200, height: 40 });
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(varredura).toHaveBeenCalledTimes(1);
++    expect(typeof cache.mapa?.get("grade:P")).toBe("symbol");   // AMBIGUO: nunca um elemento
++    vi.advanceTimersByTime(10);
++    expect(ancoraDoPonteiro(scope, b, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(ancoraDoPonteiro(scope, vizinho, 150, 310, cache)).toEqual({ chave: "c:grade:M", dx: 0.25, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(1);   // AMBIGUO não remonta o índice a cada quadro
++    expect(cache.mapa?.get("grade:M")).toBe(vizinho);
++  });
++
++  it("caso 4: duplicado ACRESCENTADO depois de montar, dentro dos 250 ms: quem envia ainda manda `c:path` do campo conhecido (aceito) e quem RECEBE devolve null; o próprio duplicado cai no contêiner", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const vizinho = criarCampo(scope, "grade:M", { left: 100, top: 300, width: 200, height: 40 });
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    const enviada = ancoraDoPonteiro(scope, campo, 150, 210, cache);
++    expect(enviada).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
++    const duplicado = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // chega depois de o índice montar
++    vi.advanceTimersByTime(100);
++    const aindaEnviada = ancoraDoPonteiro(scope, campo, 150, 210, cache);
++    expect(aindaEnviada).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // aceito: o índice vale por 250 ms
++    expect(ancoraDoPonteiro(scope, vizinho, 150, 310, cache)?.chave).toBe("c:grade:M");
++    expect(varredura).toHaveBeenCalledTimes(1);
++    // o ponteiro no PRÓPRIO duplicado: o índice conhece outro elemento para esse path, então remonta, acha 2 e cai no contêiner (nunca aceita um candidato que o índice não conhece)
++    expect(ancoraDoPonteiro(scope, duplicado, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(varredura).toHaveBeenCalledTimes(2);
++    expect(typeof cache.mapa?.get("grade:P")).toBe("symbol");
++    // quem recebe confere a unicidade sozinho (regra 6): com o duplicado no DOM dele, 2 elementos = não desenha. (Por último: o `pontoDaAncora` também varre o scope.)
++    expect(pontoDaAncora(scope, aindaEnviada as Ancora)).toBeNull();
++    duplicado.remove();
++    expect(pontoDaAncora(scope, aindaEnviada as Ancora)).toEqual({ x: 150, y: 210 });   // controle: sem o duplicado, o mesmo ponto desenha
++  });
++
++  it("caso 5: campo NOVO (que não estava no índice) dentro dos 250 ms: remonta na hora, ancora nele, e o novo campo já está no índice", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const [a, b] = camposEmColuna(scope, 2);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
++    ancoraDoPonteiro(scope, b, ...pontoDoCampo(1), cache);
++    expect(varredura).toHaveBeenCalledTimes(1);
++    const novo = criarCampo(scope, "grade:NOVO", { left: 100, top: 500, width: 200, height: 40 });
++    vi.advanceTimersByTime(10);
++    expect(ancoraDoPonteiro(scope, novo, 150, 510, cache)).toEqual({ chave: "c:grade:NOVO", dx: 0.25, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(2);   // remontou na hora
++    expect(cache.mapa?.get("grade:NOVO")).toBe(novo);
++    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
++    ancoraDoPonteiro(scope, novo, 160, 510, cache);
++    expect(varredura).toHaveBeenCalledTimes(2);   // e o índice novo responde para os dois
++  });
++
++  it("caso 5b: remontar por campo novo RENOVA o prazo (a próxima varredura é 250 ms depois da remontagem, não da montagem)", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const [a] = camposEmColuna(scope, 1);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);   // t = 0
++    vi.advanceTimersByTime(100);
++    const novo = criarCampo(scope, "grade:NOVO", { left: 100, top: 500, width: 200, height: 40 });
++    ancoraDoPonteiro(scope, novo, 150, 510, cache);   // t = 100: remonta
++    expect(varredura).toHaveBeenCalledTimes(2);
++    vi.advanceTimersByTime(RECHECA_UNICO_MS - 1);   // t = 349
++    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
++    expect(varredura).toHaveBeenCalledTimes(2);
++    vi.advanceTimersByTime(1);   // t = 350
++    ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
++    expect(varredura).toHaveBeenCalledTimes(3);
++  });
++
++  it("caso 6: o path do candidato mudou (setAttribute) dentro dos 250 ms: nunca usa a entrada velha (livre: remonta e ancora no path novo; repetido: remonta e cai no contêiner)", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const outro = criarCampo(scope, "grade:M", { left: 100, top: 400, width: 200, height: 40 });
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");
++    expect(ancoraDoPonteiro(scope, outro, 150, 410, cache)?.chave).toBe("c:grade:M");
++    expect(varredura).toHaveBeenCalledTimes(1);
++    campo.setAttribute("data-colab-path", "grade:G");   // renomeado para um path livre
++    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:G", dx: 0.25, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(2);
++    campo.setAttribute("data-colab-path", "grade:M");   // agora repete o do outro
++    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(varredura).toHaveBeenCalledTimes(3);
++    expect(typeof cache.mapa?.get("grade:M")).toBe("symbol");
++    expect(ancoraDoPonteiro(scope, outro, 150, 410, cache)?.chave).toMatch(RE_CONTEINER);   // e o outro também deixou de ser único
++    expect(varredura).toHaveBeenCalledTimes(3);
++  });
++
++  it("caso 7: candidato REMOVIDO do scope dentro dos 250 ms: não usa o índice (o resultado é o de sem cache); se volta dentro do prazo, o índice (do mesmo elemento) vale de novo", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const [a, b] = camposEmColuna(scope, 2);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
++    expect(ancoraDoPonteiro(scope, b, ...pontoDoCampo(1), cache)?.chave).toBe("c:grade:1");
++    a.remove();
++    const comCache = ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache);
++    expect(varredura).toHaveBeenCalledTimes(1);   // nem consultou: o candidato não está no scope
++    expect(comCache).toEqual(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0)));
++    expect(comCache?.chave ?? "tela:").toMatch(RE_CONTEINER);
++    scope.appendChild(a);   // volta dentro do prazo: é o mesmo elemento que o índice conhece
++    expect(ancoraDoPonteiro(scope, a, ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
++  });
++
++  it("caso 7b: o elemento foi SUBSTITUÍDO por outro com o mesmo path (re-render): o índice conhece o velho, então remonta e ancora no novo; o velho (fora do scope) não vale", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const velho = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, velho, 150, 210, cache)?.chave).toBe("c:grade:P");
++    velho.remove();
++    const novo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    vi.advanceTimersByTime(10);
++    expect(ancoraDoPonteiro(scope, novo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(2);
++    expect(cache.mapa?.get("grade:P")).toBe(novo);
++    expect(ancoraDoPonteiro(scope, velho, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++  });
++
++  it("caso 8: outro scope com o MESMO cache: remonta (o índice é do scope); o mesmo campo que é único no interno e tem repetido no externo cai no contêiner no externo", () => {
++    relogioFalso();
++    const externo = criarScope();
++    const interno = criarScope();
++    externo.appendChild(interno);
++    const campo = criarCampo(interno, "grade:P", CAIXA_CAMPO);
++    criarCampo(externo, "grade:P", { left: 100, top: 400, width: 200, height: 40 });   // repetido FORA do interno
++    const cache = criarCacheEnvio();
++    const varreduraInterno = vi.spyOn(interno, "querySelectorAll");
++    const varreduraExterno = vi.spyOn(externo, "querySelectorAll");
++    expect(ancoraDoPonteiro(interno, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // no interno é único
++    expect(varreduraInterno).toHaveBeenCalledTimes(1);
++    expect(cache.scope).toBe(interno);
++    expect(ancoraDoPonteiro(externo, campo, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);   // no externo não: remontou
++    expect(varreduraExterno).toHaveBeenCalledTimes(1);
++    expect(cache.scope).toBe(externo);
++    expect(ancoraDoPonteiro(interno, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // de volta ao interno: remonta de novo
++    expect(varreduraInterno).toHaveBeenCalledTimes(2);
++  });
++
++  it("caso 9: sem o 5º argumento (ou com `undefined`) varre o scope em TODA chamada: o comportamento de hoje", () => {
++    const scope = criarScope();
++    const campos = camposEmColuna(scope, 2);
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0));
++    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1));
++    ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), undefined);
++    expect(varredura).toHaveBeenCalledTimes(3);
++  });
++
++  it("o cálculo todo roda a cada chamada: campo que mudou de lugar dentro dos 250 ms muda a fração; ponteiro fora da caixa ou campo fechado caem no contêiner, mesmo com o índice válido", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const cache = criarCacheEnvio();
++    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
++    pôrCaixa(campo, { left: 300, top: 300, width: 100, height: 50 });   // a caixa mudou (uma seção abriu acima)
++    expect(ancoraDoPonteiro(scope, campo, 350, 325, cache)).toEqual({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
++    expect(ancoraDoPonteiro(scope, campo, 500, 325, cache)?.chave).toMatch(RE_CONTEINER);   // filho que vaza da caixa (fração fora de 0 a 1)
++    pôrCaixa(campo, { left: 0, top: 0, width: 0, height: 0 });   // campo fechado
++    expect(ancoraDoPonteiro(scope, campo, 10, 10, cache)?.chave).toMatch(RE_CONTEINER);
++  });
++
++  it("o path NUNCA entra em seletor CSS: toda varredura usa o seletor fixo `[data-colab-path]`, e paths com aspas, colchetes, `__proto__` ou espaço ancoram por igualdade", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const paths = ['a"]b', "x'y", "__proto__", "constructor", "a b", "]", "[data-colab-path]"];
++    const campos = paths.map((p, i) => criarCampo(scope, p, { left: 100, top: 100 + i * 50, width: 200, height: 40 }));
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    campos.forEach((c, i) => {
++      expect(ancoraDoPonteiro(scope, c, ...pontoDoCampo(i), cache)).toEqual({ chave: `c:${paths[i]}`, dx: 0.25, dy: 0.25 });
++    });
++    expect(varredura).toHaveBeenCalledTimes(1);
++    expect(varredura.mock.calls.every(([seletor]) => seletor === SELETOR)).toBe(true);
++    expect(cache.mapa?.size).toBe(paths.length);
++  });
++
++  it("a varredura que FALHA (querySelectorAll lança) não lança: cai no contêiner, o cache fica vazio e a chamada seguinte tenta de novo", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll").mockImplementationOnce(() => { throw new Error("falha do DOM"); });
++    let r: ReturnType<typeof ancoraDoPonteiro> | undefined;
++    expect(() => { r = ancoraDoPonteiro(scope, campo, 150, 210, cache); }).not.toThrow();
++    expect(r?.chave).toMatch(RE_CONTEINER);
++    expect(cache.mapa).toBeNull();
++    expect(cache.scope).toBeNull();
++    expect(ancoraDoPonteiro(scope, campo, 150, 210, cache)?.chave).toBe("c:grade:P");   // a falha não ficou guardada
++    expect(varredura).toHaveBeenCalledTimes(2);
++  });
++
++  it("relógio que não é número finito (performance.now = NaN): não usa índice, confere por varredura em toda chamada, e o cache fica vazio", () => {
++    const scope = criarScope();
++    const campos = camposEmColuna(scope, 2);
++    const cache = criarCacheEnvio();
++    vi.spyOn(performance, "now").mockReturnValue(Number.NaN);
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, campos[0], ...pontoDoCampo(0), cache)?.chave).toBe("c:grade:0");
++    expect(ancoraDoPonteiro(scope, campos[1], ...pontoDoCampo(1), cache)?.chave).toBe("c:grade:1");
++    expect(varredura).toHaveBeenCalledTimes(2);
++    expect(cache.mapa).toBeNull();
++  });
++
++  it("AMBIGUO dura até o fim do prazo: duplicado removido dentro dos 250 ms ainda cai no contêiner (sem remontar); depois do prazo volta a ancorar", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const a = criarCampo(scope, "grade:P", CAIXA_CAMPO);
++    const b = criarCampo(scope, "grade:P", { left: 100, top: 400, width: 200, height: 40 });
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++    b.remove();
++    vi.advanceTimersByTime(100);
++    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);   // índice velho: na dúvida, contêiner
++    expect(varredura).toHaveBeenCalledTimes(1);
++    vi.advanceTimersByTime(RECHECA_UNICO_MS - 100);
++    expect(ancoraDoPonteiro(scope, a, 150, 210, cache)?.chave).toBe("c:grade:P");
++    expect(varredura).toHaveBeenCalledTimes(2);
++  });
++
++  it("cada `criarCacheEnvio()` é um objeto novo e vazio (nada em estado de módulo); o cache de um não ajuda o outro; `zerarCacheEnvio` esvazia no próprio objeto", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const [campo] = camposEmColuna(scope, 1);
++    const um = criarCacheEnvio();
++    const dois = criarCacheEnvio();
++    expect(um).not.toBe(dois);
++    expect(um).toEqual({ scope: null, mapa: null, ate: 0 });
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), um);
++    expect(varredura).toHaveBeenCalledTimes(1);
++    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), dois);
++    expect(varredura).toHaveBeenCalledTimes(2);   // o índice do `um` não ajuda o `dois`
++    expect(um.scope).toBe(scope);
++    expect(um.mapa?.get("grade:0")).toBe(campo);
++    expect(um.ate).toBeGreaterThan(0);
++    const mesmoObjeto = um;
++    zerarCacheEnvio(um);
++    expect(um).toBe(mesmoObjeto);
++    expect(um).toEqual({ scope: null, mapa: null, ate: 0 });
++    ancoraDoPonteiro(scope, campo, ...pontoDoCampo(0), um);
++    expect(varredura).toHaveBeenCalledTimes(3);   // zerado: monta de novo
++  });
++
++  it("os filtros que vêm ANTES da unicidade seguem valendo com cache: path de texto livre do custo e path com caractere de controle caem no contêiner, sem nem montar o índice", () => {
++    relogioFalso();
++    const scope = criarScope();
++    const livre = criarCampo(scope, "custo-descricao:Linha 1", CAIXA_CAMPO);
++    const controle = criarCampo(scope, "a\nb", { left: 100, top: 300, width: 200, height: 40 });
++    const cache = criarCacheEnvio();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    expect(ancoraDoPonteiro(scope, livre, 150, 210, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(ancoraDoPonteiro(scope, controle, 150, 310, cache)?.chave).toMatch(RE_CONTEINER);
++    expect(cache.mapa).toBeNull();
++    expect(varredura).not.toHaveBeenCalled();
++  });
++});
+diff --git a/tests/unit/cursores-do-registro.test.ts b/tests/unit/cursores-do-registro.test.ts
+index 2f058d6c..506d80d5 100644
+--- a/tests/unit/cursores-do-registro.test.ts
++++ b/tests/unit/cursores-do-registro.test.ts
+@@ -29,24 +29,31 @@ const m = vi.hoisted(() => ({
+ vi.mock("@/hooks/useEhCelular", () => ({ useEhCelular: () => m.celular }));
+ vi.mock("@/hooks/useCursoresAoVivo", async () => {
+   const { useSyncExternalStore } = await import("react");
+   return {
+     useCursoresAoVivo: (o: { canal: string | null }) => {
+       m.canais.push(o.canal);
+       const s = useSyncExternalStore((f) => { m.ouvintes.add(f); return () => { m.ouvintes.delete(f); }; }, () => m.estado);
+       return { cursores: s.cursores, outros: s.outros, mover: m.mover };
+     },
+   };
+ });
+ 
++// Tentativa 1 do peso das setas: um espião que só ANOTA os argumentos de `ancoraDoPonteiro` e chama o de verdade (nada muda para os outros casos do arquivo): serve para ver o 5º argumento (o cache de quem envia).
++const ancoraEspiada = vi.hoisted(() => ({ chamadas: [] as unknown[][] }));
++vi.mock("@/lib/colab/ancora-dom", async (importarOriginal) => {
++  const real = await importarOriginal<typeof import("@/lib/colab/ancora-dom")>();
++  return { ...real, ancoraDoPonteiro: (...args: Parameters<typeof real.ancoraDoPonteiro>) => { ancoraEspiada.chamadas.push(args); return real.ancoraDoPonteiro(...args); } };
++});
++
+ const { CursoresDoRegistro } = await import("@/components/shared/CursoresDoRegistro");
+ 
+ // ── layout falso ──
+ type Caixa = { left: number; top: number; width: number; height: number };
+ const CAIXA_SCOPE: Caixa = { left: 0, top: 0, width: 800, height: 600 };
+ const CAIXA_CAMPO: Caixa = { left: 100, top: 200, width: 200, height: 40 };
+ 
+ function pôrCaixa(el: Element, c: Caixa, aoLer?: () => void) {
+   (el as HTMLElement).getBoundingClientRect = () => {
+     aoLer?.();
+     return { left: c.left, top: c.top, width: c.width, height: c.height, right: c.left + c.width, bottom: c.top + c.height, x: c.left, y: c.top, toJSON: () => ({}) } as DOMRect;
+   };
+@@ -774,12 +781,114 @@ describe("CursoresDoRegistro: o que fica ligado", () => {
+     expect(seta()).toBeNull();
+     expect(fila.size).toBe(0);
+     expect(vi.getTimerCount()).toBe(0);
+     pedirQuadro.mockClear();
+     m.mover.mockClear();
+     mexer(campo, 150, 210);
+     act(() => { window.dispatchEvent(new Event("scroll")); });
+     act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse" })); });
+     expect(pedirQuadro).not.toHaveBeenCalled();
+     expect(m.mover).not.toHaveBeenCalled();
+   });
+ });
++
++describe("CursoresDoRegistro: o índice de quem ENVIA (tentativa 1b do peso das setas)", () => {
++  type CacheVisto = { scope: Element | null; mapa: Map<string, unknown> | null; ate: number };
++  const chamadas = ancoraEspiada.chamadas;
++  const cacheDaChamada = (i: number) => chamadas[i]?.[4] as CacheVisto | undefined;
++  const rolar = (alvo: EventTarget) => { act(() => { alvo.dispatchEvent(new Event("scroll")); }); };
++  const CAIXA_OUTRO: Caixa = { left: 100, top: 300, width: 200, height: 40 };
++  beforeEach(() => { chamadas.length = 0; });
++
++  it("quadros seguidos passam o MESMO objeto de cache a `ancoraDoPonteiro` (5º argumento)", () => {
++    relogioFalso();
++    definirEstado({ outros: 1 });
++    renderizar();
++    for (const x of [150, 160, 170]) { mexer(campo, x, 210); rodarQuadro(); }
++    expect(chamadas).toHaveLength(3);
++    const primeiro = cacheDaChamada(0);
++    expect(primeiro).toBeTruthy();
++    expect(cacheDaChamada(1)).toBe(primeiro);
++    expect(cacheDaChamada(2)).toBe(primeiro);
++    expect(primeiro?.scope).toBe(scope);
++    expect(primeiro?.mapa?.get("grade:P")).toBe(campo);   // o índice do scope ficou guardado
++    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.35, dy: 0.25 });   // e a fração do último ponto é a de agora
++  });
++
++  it("de ponta a ponta: o ponteiro passando por 2 campos DIFERENTES dentro dos 250 ms varre o scope UMA vez só; depois dos 250 ms varre de novo", () => {
++    relogioFalso();
++    definirEstado({ outros: 1 });
++    renderizar();
++    const outro = criarCampo(scope, "grade:M", CAIXA_OUTRO);
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    mexer(campo, 150, 210); rodarQuadro();
++    expect(varredura).toHaveBeenCalledTimes(1);
++    vi.advanceTimersByTime(33);
++    mexer(outro, 150, 310); rodarQuadro();
++    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:M", dx: 0.25, dy: 0.25 });
++    vi.advanceTimersByTime(33);
++    mexer(campo, 160, 210); rodarQuadro();
++    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.3, dy: 0.25 });
++    expect(varredura).toHaveBeenCalledTimes(1);
++    vi.advanceTimersByTime(184);   // 250 ms desde a montagem
++    mexer(outro, 160, 310); rodarQuadro();
++    expect(varredura).toHaveBeenCalledTimes(2);
++  });
++
++  it("`pointerleave` ZERA o cache (no próprio objeto) e o 1º quadro depois dele monta o índice de novo", () => {
++    relogioFalso();
++    definirEstado({ outros: 1 });
++    renderizar();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    mexer(campo, 150, 210); rodarQuadro();
++    const cache = cacheDaChamada(0) as CacheVisto;
++    expect(cache.mapa?.get("grade:P")).toBe(campo);
++    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
++    expect(cache.mapa).toBeNull();
++    expect(cache.scope).toBeNull();
++    mexer(campo, 160, 210); rodarQuadro();   // ainda dentro dos 250 ms: sem o zero, o índice valeria
++    expect(varredura).toHaveBeenCalledTimes(2);
++    expect(cacheDaChamada(1)).toBe(cache);   // o mesmo objeto, preenchido de novo
++    expect(cache.mapa?.get("grade:P")).toBe(campo);
++  });
++
++  it("rolar ZERA o cache, mesmo com o ponteiro fora, e o 1º quadro depois da pausa monta o índice de novo", () => {
++    relogioFalso();
++    definirEstado({ outros: 1 });
++    renderizar();
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    mexer(campo, 150, 210); rodarQuadro();
++    const cache = cacheDaChamada(0) as CacheVisto;
++    expect(cache.mapa?.get("grade:P")).toBe(campo);
++    rolar(scope);
++    expect(cache.mapa).toBeNull();
++    vi.advanceTimersByTime(125);   // acabou a pausa de 125 ms (e ainda são só 125 ms desde a montagem)
++    mexer(campo, 160, 210); rodarQuadro();
++    expect(varredura).toHaveBeenCalledTimes(2);
++    expect(cache.mapa?.get("grade:P")).toBe(campo);
++    // ponteiro FORA do scope (depois do `pointerleave`): rolar também zera
++    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse" })); });
++    cache.scope = scope; cache.mapa = new Map([["grade:P", campo]]);   // simula um índice que sobrou (por exemplo, de uma conta que já estava a caminho)
++    rolar(scope);
++    expect(cache.mapa).toBeNull();
++    expect(cache.scope).toBeNull();
++  });
++
++  it("a companhia ir a 0 (limpeza do efeito) zera o cache; a companhia que volta usa um cache NOVO", () => {
++    relogioFalso();
++    definirEstado({ outros: 1 });
++    renderizar();
++    mexer(campo, 150, 210); rodarQuadro();
++    const velho = cacheDaChamada(0) as CacheVisto;
++    expect(velho.mapa?.get("grade:P")).toBe(campo);
++    definirEstado({ outros: 0 });
++    expect(velho.mapa).toBeNull();
++    expect(velho.scope).toBeNull();
++    definirEstado({ outros: 1 });
++    const varredura = vi.spyOn(scope, "querySelectorAll");
++    mexer(campo, 160, 210); rodarQuadro();
++    expect(varredura).toHaveBeenCalledTimes(1);   // cache novo: monta o índice
++    const novo = cacheDaChamada(1) as CacheVisto;
++    expect(novo).toBeTruthy();
++    expect(novo).not.toBe(velho);
++  });
++});
