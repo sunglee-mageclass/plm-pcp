@@ -60,3 +60,5 @@
 - Correção (agente Opus): commits e658713f (seg_b alt md5 + 707 por policy_grants fail-closed + PRE-IDA roda tudo antes do veredito), e73a2de6 (repin, SITE_REF e658713f), a3f5165e/0765cf01 (ensaio final2 TUDO CONFERE, ida 44,0 s). Preocupação do agente: leu (só leitura) o banco `postgres` local.
 - Ruling: o portão do site NÃO é refeito em modo ensaio por causa do SITE_REF novo — o portão real monta a cópia limpa no SITE_REF e só `supabase/consultas/` mudou (src/ intocado) — custo se errado: o portão real falha e para antes do wrangler.
 - Revisão Opus escopada da correção despachada → kit-fix-passo0-review.md.
+
+- 13h16-13h30 PRODUÇÃO: passo0 OK → backup 20261228-131642 → ida 33/33 (1ª tentativa; acerto 29, 1 pulado custo fechado ACPU0107, linha22=0) → portao-site OK → wrangler deploy Version ID 1996f72a-c874-42cc-8ea2-593a6df6767d → portao --no-ar OK (SITE-NO-AR). Revisão da correção: kit-fix-passo0-review.md APROVA (2 menores: linha 713 INFO não aparece no filtro; pg<16). Falta: dono recarregar abas + conferir → ./chave.sh → P2b.
