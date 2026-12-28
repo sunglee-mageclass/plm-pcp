@@ -26,8 +26,12 @@
 // 10. ÍNDICE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO é guardada. UMA varredura do `scope` (`querySelectorAll` de todos os `[data-colab-path]`, seletor fixo; o `path` nunca entra nele)
 //     monta um `Map` path → elemento (o 1º) ou AMBIGUO (o path aparece 2 ou mais vezes), válido por `RECHECA_UNICO_MS` e para QUALQUER campo do mesmo `scope`. O candidato só vale se o índice diz que o ÚNICO elemento daquele path é ELE
 //     (outro elemento, ou um path que o índice não conhece = remonta na hora, uma vez, e consulta de novo; AMBIGUO = contêiner, sem remontar). Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7)
-//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE (`pontoDaAncora`) NÃO usa índice e confere a unicidade sozinho a cada render (regra 4): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
+//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE confere a unicidade sozinho a cada render (regras 4 e 11): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
 //     do outro lado, nunca cair em lugar errado.
+// 11. ÍNDICE de quem RECEBE (opcional, 3º argumento de `pontoDaAncora`; `indiceDosCampos(scope)` o monta com a MESMA varredura do envio, ou `null` se o DOM falha). Quem chama (o `resolver` de `CursoresDoRegistro`) o monta UMA vez por render e o divide por todas
+//     as setas do mesmo render; ele NUNCA é guardado entre renders (cada mensagem e cada reposição monta outro), então a unicidade é conferida de novo a cada render. Sem o argumento (ou `null`) nada muda: `campoDoPath` varre o `scope` a cada seta.
+//     Com ele, a busca do campo é uma consulta ao `Map`: ausente ou AMBIGUO = `null` (o mesmo que "0 ou 2+ elementos"), e o elemento achado ainda tem de estar DENTRO do `scope` (`scope.contains`) e ter ainda o mesmo valor de `data-colab-path`;
+//     senão `null`. Todo o resto (faixas, caixa, recorte, `elementFromPoint`, contêiner, `RE_TELA`) roda como sem índice, e `pontoDaAncora` continua NUNCA lançando (índice hostil = `null`).
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
@@ -48,14 +52,16 @@ const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
 /**
- * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regra 4, `pontoDaAncora`), então um duplicado que aparece dentro desta janela
- * só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
+ * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regras 4 e 11, `pontoDaAncora`: índice novo por render, nunca guardado), então um duplicado que aparece dentro
+ * desta janela só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
  */
 export const RECHECA_UNICO_MS = 250;
 
 /** Marca, no índice, um path que aparece em 2 ou mais elementos do `scope`: nunca é campo único. */
 const AMBIGUO = Symbol("data-colab-path repetido");
 type IndiceDeCampos = Map<string, Element | typeof AMBIGUO>;
+/** O índice dos campos do `scope` (path → elemento único, ou AMBIGUO se o path aparece 2 ou mais vezes): o mesmo `Map` que quem ENVIA guarda, agora também passado a `pontoDaAncora` por quem RECEBE (regra 11). */
+export type IndiceCampos = IndiceDeCampos;
 
 /**
  * O índice de quem ENVIA: `mapa` guarda, para cada valor de `data-colab-path` do `scope`, o elemento (se só há um) ou AMBIGUO (se há 2 ou mais), montado numa única varredura em `ate - RECHECA_UNICO_MS` (relógio: `performance.now()`).
@@ -123,6 +129,26 @@ function montarIndice(scope: HTMLElement, cache: CacheEnvio, agora: number): Ind
     zerarCacheEnvio(cache);
     return null;
   }
+}
+
+/**
+ * O índice de quem RECEBE (regra 11): UMA varredura do `scope` com a MESMA montagem do envio (`montarIndice`: seletor fixo, o `path` nunca entra nele, 1º elemento de cada path ou AMBIGUO). Sempre um `Map` NOVO. `null` se o DOM falha (quem chama
+ * então usa `pontoDaAncora` sem índice, como hoje). Quem chama monta UM por render e o descarta no fim dele: nada aqui o guarda.
+ */
+export function indiceDosCampos(scope: HTMLElement): IndiceCampos | null {
+  try {
+    return montarIndice(scope, criarCacheEnvio(), 0);
+  } catch {
+    return null;
+  }
+}
+
+/** O campo do `path` segundo o índice: ausente, AMBIGUO, fora do `scope` (saiu do DOM ou foi para outro `scope`) ou com outro valor de `data-colab-path` agora = `null`. Sem varrer o `scope`. */
+function campoDoIndice(scope: HTMLElement, indice: IndiceCampos, path: string): Element | null {
+  const el = indice.get(path);
+  if (!el || el === AMBIGUO) return null;
+  if (el === scope || !scope.contains(el) || el.getAttribute(ATRIBUTO) !== path) return null;
+  return el;
 }
 
 /**
@@ -252,20 +278,23 @@ export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: nu
   }
 }
 
-/** A âncora volta a ser ponto da JANELA (`clientX`/`clientY`), com o `scope` como está AGORA. `null` = não dá para desenhar. Nunca lança. */
-export function pontoDaAncora(scope: HTMLElement, a: Ancora): Ponto | null {
+/**
+ * A âncora volta a ser ponto da JANELA (`clientX`/`clientY`), com o `scope` como está AGORA. `null` = não dá para desenhar. Nunca lança. O 3º argumento é o índice de quem RECEBE (regra 11): sem ele (ou `null`) o campo é achado por `campoDoPath`
+ * (1 varredura do `scope` por chamada); com ele, por consulta ao `Map` (o chamador monta 1 por render com `indiceDosCampos` e nunca o guarda entre renders).
+ */
+export function pontoDaAncora(scope: HTMLElement, a: Ancora, indice?: IndiceCampos | null): Ponto | null {
   try {
     if (!a || typeof a.chave !== "string" || !finito(a.dx) || !finito(a.dy)) return null;
     const caixa = scope.getBoundingClientRect();
     if (!comArea(caixa)) return null;
 
     let ponto: Ponto;
-    let campo: HTMLElement | null = null;
+    let campo: Element | null = null;
     if (a.chave.startsWith(PREFIXO_CAMPO)) {
       const path = a.chave.slice(PREFIXO_CAMPO.length);
       if (a.chave.length > MAX_CHAVE || path === "" || RE_CONTROLE.test(path)) return null;
       if (!(a.dx >= 0 && a.dx <= 1 && a.dy >= 0 && a.dy <= 1)) return null;
-      campo = campoDoPath(scope, path);
+      campo = indice ? campoDoIndice(scope, indice, path) : campoDoPath(scope, path);
       if (!campo) return null;
       const r = campo.getBoundingClientRect();
       if (!comArea(r)) return null;   // campo fechado (acordeão, aba escondida)

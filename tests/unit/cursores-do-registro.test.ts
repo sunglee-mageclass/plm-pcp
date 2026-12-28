@@ -892,3 +892,105 @@ describe("CursoresDoRegistro: o índice de quem ENVIA (tentativa 1b do peso das 
     expect(novo).not.toBe(velho);
   });
 });
+
+describe("CursoresDoRegistro: o índice de quem RECEBE (tentativa 2 do peso das setas)", () => {
+  // O `resolver` monta o índice dos campos do scope na 1ª seta de campo de cada passada de render e o reaproveita nas outras da MESMA passada. Nunca sobrevive entre renders: cada mensagem, cada reposição, índice novo.
+  // ⚠️ Os testes são SÍNCRONOS (`act`), de propósito: nenhuma microtarefa roda entre um `definirEstado` e o seguinte, então só a invalidação a cada commit (efeito sem lista) separa um render do outro aqui.
+  const CAIXA_M: Caixa = { left: 100, top: 300, width: 200, height: 40 };
+  const CAIXA_G: Caixa = { left: 100, top: 400, width: 200, height: 40 };
+  const A_P = { chave: "c:grade:P", dx: 0.5, dy: 0.5 };
+  const A_M = { chave: "c:grade:M", dx: 0.5, dy: 0.5 };
+  const A_G = { chave: "c:grade:G", dx: 0.5, dy: 0.5 };
+  const tres = () => [cursor(A_P, "u2"), cursor(A_M, "u3"), cursor(A_G, "u4")];
+  const setas = () => document.querySelectorAll("[data-cursor-ao-vivo]").length;
+  /** Monta o cenário e devolve o espião de varredura: o scope já está assentado (`scopeEl` definido) antes de o espião entrar, senão o 2º render do `setScopeEl` contaria. */
+  function prepararTres() {
+    criarCampo(scope, "grade:M", CAIXA_M);
+    criarCampo(scope, "grade:G", CAIXA_G);
+    renderizar();   // sem setas ainda: o `scopeEl` assenta
+    definirEstado({ outros: 1 });
+    return vi.spyOn(scope, "querySelectorAll");
+  }
+
+  it("3 setas de campo no MESMO render: o scope é varrido UMA vez (índice montado na 1ª, dividido pelas outras)", () => {
+    const varredura = prepararTres();
+    definirEstado({ cursores: tres() });
+    expect(setas()).toBe(3);
+    expect(varredura).toHaveBeenCalledTimes(1);
+    expect(varredura).toHaveBeenCalledWith("[data-colab-path]");
+  });
+
+  it("o render SEGUINTE monta de novo: cada mensagem recebida e cada reposição varre 1 vez (o índice nunca é reaproveitado entre renders)", () => {
+    relogioFalso();
+    const varredura = prepararTres();
+    definirEstado({ cursores: tres() });
+    expect(varredura).toHaveBeenCalledTimes(1);
+    definirEstado({ cursores: tres() });   // mensagem nova (mesmos campos, objetos novos)
+    expect(setas()).toBe(3);
+    expect(varredura).toHaveBeenCalledTimes(2);
+    definirEstado({ cursores: tres() });
+    expect(varredura).toHaveBeenCalledTimes(3);
+    // reposição (relógio de 250 ms + 1 quadro): outro render, outro índice
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(setas()).toBe(3);
+    expect(varredura).toHaveBeenCalledTimes(4);
+    // e uma rolagem (reposição pelo `scroll`)
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    rodarQuadro();
+    expect(varredura).toHaveBeenCalledTimes(5);
+  });
+
+  it("duplicado acrescentado ENTRE 2 renders: no 2º render a seta daquele path some (índice novo vê os 2) e as outras ficam; tirado o duplicado, ela volta no render seguinte", () => {
+    const varredura = prepararTres();
+    definirEstado({ cursores: tres() });
+    expect(setas()).toBe(3);   // controle: antes do duplicado, as 3 desenham
+    const duplicado = criarCampo(scope, "grade:P", { left: 100, top: 500, width: 200, height: 40 });
+    definirEstado({ cursores: tres() });
+    expect(setas()).toBe(2);
+    expect(document.querySelector('[data-cursor-ao-vivo="u2::aba1"]')).toBeNull();
+    expect(document.querySelector('[data-cursor-ao-vivo="u3::aba1"]')).not.toBeNull();
+    expect(document.querySelector('[data-cursor-ao-vivo="u4::aba1"]')).not.toBeNull();
+    expect(varredura).toHaveBeenCalledTimes(2);
+    duplicado.remove();
+    definirEstado({ cursores: tres() });
+    expect(setas()).toBe(3);
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    expect(varredura).toHaveBeenCalledTimes(3);
+  });
+
+  it("só âncora de CONTÊINER no render: nenhuma varredura (o índice só é montado na 1ª seta de campo); com 1 de campo no meio, 1 varredura", () => {
+    const varredura = prepararTres();
+    definirEstado({ cursores: [cursor({ chave: "tela:800:2000", dx: 300, dy: 400 }, "u2"), cursor({ chave: "tela:800:2000", dx: 310, dy: 410 }, "u3")] });
+    expect(setas()).toBe(2);
+    expect(varredura).not.toHaveBeenCalled();
+    definirEstado({ cursores: [cursor({ chave: "tela:800:2000", dx: 300, dy: 400 }, "u2"), cursor(A_P, "u3"), cursor(A_M, "u4")] });
+    expect(setas()).toBe(3);
+    expect(varredura).toHaveBeenCalledTimes(1);
+  });
+
+  it("se montar o índice falha (o DOM lança uma vez), cai no comportamento de hoje: a seta desenha no ponto certo, com a varredura de sempre", () => {
+    const varredura = prepararTres();
+    varredura.mockImplementationOnce(() => { throw new Error("DOM quebrado"); });
+    definirEstado({ cursores: [cursor(A_P, "u2")] });
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    expect(varredura).toHaveBeenCalledTimes(2);   // a 1ª (do índice) lançou; a 2ª é a do `campoDoPath`, sem índice
+  });
+
+  it("scope que troca de elemento: o render seguinte resolve no scope NOVO (o índice do velho não é usado)", () => {
+    const varredura = prepararTres();
+    definirEstado({ cursores: [cursor(A_P, "u2")] });
+    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    const novo = document.createElement("div");
+    document.body.appendChild(novo);
+    prepararScope(novo);
+    criarCampo(novo, "grade:P", { left: 400, top: 100, width: 100, height: 20 });
+    scopeRef.current = novo;
+    const varreduraNovo = vi.spyOn(novo, "querySelectorAll");
+    renderizar();   // o efeito sem lista de dependências troca o `scopeEl`
+    definirEstado({ cursores: [cursor(A_P, "u2")] });
+    expect(transform()).toBe("translate(450px, 110px) scale(1)");   // o meio do campo do scope novo
+    expect(varreduraNovo).toHaveBeenCalled();
+    expect(varredura).toHaveBeenCalledTimes(1);   // o scope velho só foi varrido no 1º render
+  });
+});

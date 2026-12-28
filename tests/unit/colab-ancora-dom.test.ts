@@ -8,6 +8,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import type { Ancora } from "@/lib/mural/ancora";
 import { vi } from "vitest";
 import { criarCacheEnvio, RECHECA_UNICO_MS, zerarCacheEnvio } from "@/lib/colab/ancora-dom";
+import { indiceDosCampos, type IndiceCampos } from "@/lib/colab/ancora-dom";   // tentativa 2 do peso das setas (índice de quem RECEBE)
 import {
   ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, PREFIXO_CAMPO, PREFIXO_TELA, PREFIXOS_PATH_SEM_ANCORA,
 } from "@/lib/colab/ancora-dom";
@@ -1266,5 +1267,184 @@ describe("ancoraDoPonteiro: índice de quem ENVIA (tentativa 1b do peso das seta
     expect(ancoraDoPonteiro(scope, controle, 150, 310, cache)?.chave).toMatch(RE_CONTEINER);
     expect(cache.mapa).toBeNull();
     expect(varredura).not.toHaveBeenCalled();
+  });
+});
+
+describe("pontoDaAncora: índice de quem RECEBE (tentativa 2 do peso das setas)", () => {
+  // O índice é montado FORA (por quem chama, 1 vez por render) e passado como 3º argumento OPCIONAL: sem ele nada muda (`campoDoPath`). Com ele a busca do campo é uma consulta ao `Map`, que ainda confere
+  // `scope.contains(el)` e `el.getAttribute(data-colab-path) === path`. Cada caso de `null` tem um CONTROLE que desenha (no mesmo cenário, ou sem o índice), para provar que o `null` vem da regra testada.
+  const CAIXA_M: Caixa = { left: 100, top: 300, width: 200, height: 40 };
+  const CAIXA_G: Caixa = { left: 100, top: 400, width: 200, height: 40 };
+  const aP: Ancora = { chave: "c:grade:P", dx: 0.5, dy: 0.5 };   // meio de P: (200, 220)
+  const aM: Ancora = { chave: "c:grade:M", dx: 0.25, dy: 0.5 };   // (150, 320)
+  const aG: Ancora = { chave: "c:grade:G", dx: 1, dy: 0 };   // canto de cima e à direita de G: (300, 400)
+  const aTela: Ancora = { chave: "tela:800:2000", dx: 300, dy: 400 };
+  function trio(scope: HTMLElement) {
+    return { p: criarCampo(scope, "grade:P", CAIXA_CAMPO), m: criarCampo(scope, "grade:M", CAIXA_M), g: criarCampo(scope, "grade:G", CAIXA_G) };
+  }
+  const indiceDe = (scope: HTMLElement): IndiceCampos => {
+    const i = indiceDosCampos(scope);
+    expect(i).not.toBeNull();
+    return i as IndiceCampos;
+  };
+
+  it("caso 1: com o índice, `pontoDaAncora` NÃO varre o scope (nenhum `querySelectorAll`); sem o índice varre 1 vez por chamada", () => {
+    const scope = criarScope();
+    trio(scope);
+    const indice = indiceDe(scope);
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(pontoDaAncora(scope, aP, indice)).toEqual({ x: 200, y: 220 });
+    expect(pontoDaAncora(scope, aM, indice)).toEqual({ x: 150, y: 320 });
+    expect(pontoDaAncora(scope, aG, indice)).toEqual({ x: 300, y: 400 });
+    expect(varredura).not.toHaveBeenCalled();
+    expect(pontoDaAncora(scope, aP)).toEqual({ x: 200, y: 220 });   // controle: sem o índice, o mesmo ponto custa 1 varredura
+    expect(varredura).toHaveBeenCalledTimes(1);
+  });
+
+  it("caso 2: path AMBIGUO no índice (aparece 2 vezes) = null, sem varrer de novo; o vizinho único desenha", () => {
+    const scope = criarScope();
+    const { p, m } = trio(scope);
+    const duplicado = criarCampo(scope, "grade:P", { left: 100, top: 500, width: 200, height: 40 });
+    const indice = indiceDe(scope);
+    expect(typeof indice.get("grade:P")).toBe("symbol");   // AMBIGUO
+    expect(indice.get("grade:M")).toBe(m);
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();
+    expect(pontoDaAncora(scope, aM, indice)).toEqual({ x: 150, y: 320 });   // controle: o vizinho único ancora
+    expect(varredura).not.toHaveBeenCalled();
+    // o `null` vem do ÍNDICE: tirado o duplicado, SEM índice o mesmo ponto desenha (e o índice velho continua dizendo AMBIGUO: ele nunca é remendado)
+    duplicado.remove();
+    expect(pontoDaAncora(scope, aP)).toEqual({ x: 200, y: 220 });
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();
+    expect(p.isConnected).toBe(true);
+  });
+
+  it("caso 3: path que o índice não conhece (ausente) = null, sem varrer; um campo que apareceu depois do índice também não vale com o índice velho", () => {
+    const scope = criarScope();
+    trio(scope);
+    const indice = indiceDe(scope);
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(pontoDaAncora(scope, { chave: "c:grade:NAO-EXISTE", dx: 0.5, dy: 0.5 }, indice)).toBeNull();
+    expect(pontoDaAncora(scope, { chave: "c:grade:NAO-EXISTE", dx: 0.5, dy: 0.5 })).toBeNull();   // o mesmo `null` sem índice (o path não existe de verdade)
+    varredura.mockClear();
+    criarCampo(scope, "grade:NOVO", { left: 100, top: 450, width: 200, height: 40 });
+    const aNovo: Ancora = { chave: "c:grade:NOVO", dx: 0.5, dy: 0.5 };
+    expect(pontoDaAncora(scope, aNovo, indice)).toBeNull();   // índice velho: não conhece o campo novo (na dúvida, não desenha; o índice do próximo render o conhece)
+    expect(varredura).not.toHaveBeenCalled();
+    expect(pontoDaAncora(scope, aNovo)).toEqual({ x: 200, y: 470 });   // controle: sem índice o campo novo desenha
+    expect(pontoDaAncora(scope, aNovo, indiceDe(scope))).toEqual({ x: 200, y: 470 });   // e com o índice do render seguinte também
+  });
+
+  it("caso 4a: elemento do índice que SAIU do scope (removido ou levado a outro scope) = null; antes de sair, desenha", () => {
+    const scope = criarScope();
+    const outro = criarScope();
+    const { p, m } = trio(scope);
+    const indice = indiceDe(scope);
+    expect(pontoDaAncora(scope, aP, indice)).toEqual({ x: 200, y: 220 });   // controle: ainda dentro
+    expect(pontoDaAncora(scope, aM, indice)).toEqual({ x: 150, y: 320 });
+    p.remove();   // a caixa falsa continua no objeto: sem a conferência `scope.contains`, desenharia
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();
+    outro.appendChild(m);   // foi parar noutro scope
+    expect(pontoDaAncora(scope, aM, indice)).toBeNull();
+    expect(pontoDaAncora(scope, aG, indice)).toEqual({ x: 300, y: 400 });   // o que ficou continua desenhando
+  });
+
+  it("caso 4b: elemento do índice que MUDOU de path (`setAttribute`) = null; o path novo também não vale com o índice velho", () => {
+    const scope = criarScope();
+    const { p } = trio(scope);
+    const indice = indiceDe(scope);
+    expect(pontoDaAncora(scope, aP, indice)).toEqual({ x: 200, y: 220 });   // controle
+    p.setAttribute("data-colab-path", "grade:RENOMEADO");
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();   // o índice diz que `grade:P` é `p`, mas `p` já não é `grade:P`
+    const aRenomeado: Ancora = { chave: "c:grade:RENOMEADO", dx: 0.5, dy: 0.5 };
+    expect(pontoDaAncora(scope, aRenomeado, indice)).toBeNull();   // o índice velho não conhece o path novo
+    expect(pontoDaAncora(scope, aRenomeado)).toEqual({ x: 200, y: 220 });   // controle: sem índice (varrendo) desenha
+    // nó trocado por outro com o MESMO path (re-render que recria o campo): o elemento do índice saiu do DOM = null
+    const novo = criarCampo(scope, "grade:Q", CAIXA_CAMPO);
+    const indice2 = indiceDe(scope);
+    novo.remove();
+    const novo2 = criarCampo(scope, "grade:Q", CAIXA_CAMPO);
+    expect(pontoDaAncora(scope, { chave: "c:grade:Q", dx: 0.5, dy: 0.5 }, indice2)).toBeNull();
+    expect(pontoDaAncora(scope, { chave: "c:grade:Q", dx: 0.5, dy: 0.5 }, indiceDe(scope))).toEqual({ x: 200, y: 220 });
+    expect(novo2.isConnected).toBe(true);
+  });
+
+  it("caso 5: o MESMO ponto com e sem índice em 3 âncoras de campo válidas e 1 de contêiner (e `null` no lugar do índice vale como sem índice)", () => {
+    const scope = criarScope();
+    trio(scope);
+    const indice = indiceDe(scope);
+    for (const a of [aP, aM, aG, aTela]) {
+      const sem = pontoDaAncora(scope, a);
+      expect(sem, a.chave).not.toBeNull();
+      expect(pontoDaAncora(scope, a, indice), a.chave).toEqual(sem);
+      expect(pontoDaAncora(scope, a, null), a.chave).toEqual(sem);
+    }
+    expect(pontoDaAncora(scope, aTela, indice)).toEqual({ x: 300, y: 400 });
+    // a âncora de contêiner nem consulta o índice nem varre o scope
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    expect(pontoDaAncora(scope, aTela, indice)).toEqual({ x: 300, y: 400 });
+    expect(varredura).not.toHaveBeenCalled();
+    // e `null` no lugar do índice = comportamento de hoje (1 varredura)
+    expect(pontoDaAncora(scope, aP, null)).toEqual({ x: 200, y: 220 });
+    expect(varredura).toHaveBeenCalledTimes(1);
+  });
+
+  it("caso 5b: todo o resto roda como hoje com o índice (faixa, chave malformada, caixa fechada, elemento do topo, recorte): mesmos `null`, e cada um com o seu controle", () => {
+    const scope = criarScope();
+    const { p } = trio(scope);
+    const indice = indiceDe(scope);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 1.01, dy: 0.5 }, indice)).toBeNull();   // fração fora de 0 a 1
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 1, dy: 0.5 }, indice)).toEqual({ x: 300, y: 220 });   // controle
+    expect(pontoDaAncora(scope, { chave: "c:", dx: 0.5, dy: 0.5 }, indice)).toBeNull();   // path vazio
+    expect(pontoDaAncora(scope, { chave: "c:grade:\nP", dx: 0.5, dy: 0.5 }, indice)).toBeNull();   // caractere de controle no path
+    expect(pontoDaAncora(scope, { chave: `c:${"x".repeat(199)}`, dx: 0.5, dy: 0.5 }, indice)).toBeNull();   // chave de 201 caracteres
+    // campo fechado (sem área)
+    const caixaVelha = p.getBoundingClientRect;
+    pôrCaixa(p, { left: 100, top: 200, width: 0, height: 0 });
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();
+    p.getBoundingClientRect = caixaVelha;
+    expect(pontoDaAncora(scope, aP, indice)).toEqual({ x: 200, y: 220 });   // controle
+    // elemento do topo fora do scope (modal): não desenha; dentro do scope e do campo: desenha
+    const modal = document.createElement("div");
+    document.body.appendChild(modal);
+    document.elementFromPoint = () => modal;
+    expect(pontoDaAncora(scope, aP, indice)).toBeNull();
+    document.elementFromPoint = () => p;
+    expect(pontoDaAncora(scope, aP, indice)).toEqual({ x: 200, y: 220 });
+  });
+
+  it("caso 6: `indiceDosCampos` monta o `Map` path → elemento (ou AMBIGUO) com a varredura de seletor FIXO, e com um scope que lança devolve null", () => {
+    const scope = criarScope();
+    const { p, m } = trio(scope);
+    const esquisito = criarCampo(scope, 'a"]b', { left: 100, top: 500, width: 200, height: 40 });
+    const varredura = vi.spyOn(scope, "querySelectorAll");
+    const indice = indiceDosCampos(scope);
+    expect(varredura).toHaveBeenCalledTimes(1);
+    expect(varredura).toHaveBeenCalledWith("[data-colab-path]");   // o path nunca entra no seletor
+    expect(indice).toBeInstanceOf(Map);
+    expect(indice?.get("grade:P")).toBe(p);
+    expect(indice?.get("grade:M")).toBe(m);
+    expect(indice?.get('a"]b')).toBe(esquisito);
+    expect(indice?.get("grade:Z")).toBeUndefined();
+    expect(indice?.size).toBe(4);
+    // um scope cujo DOM lança: null, sem lançar
+    const quebrado = { querySelectorAll: () => { throw new Error("DOM quebrado"); } } as unknown as HTMLElement;
+    expect(() => indiceDosCampos(quebrado)).not.toThrow();
+    expect(indiceDosCampos(quebrado)).toBeNull();
+    // scope sem nenhum campo: índice vazio (não é null)
+    expect(indiceDosCampos(criarScope())?.size).toBe(0);
+  });
+
+  it("caso 7: `pontoDaAncora` continua NUNCA lançando com índice hostil (o `Map` que lança, índice que não é `Map`)", () => {
+    const scope = criarScope();
+    trio(scope);
+    const quebrado = new Map<string, unknown>() as unknown as IndiceCampos;
+    quebrado.get = () => { throw new Error("índice quebrado"); };
+    expect(() => pontoDaAncora(scope, aP, quebrado)).not.toThrow();
+    expect(pontoDaAncora(scope, aP, quebrado)).toBeNull();
+    const naoMapa = {} as unknown as IndiceCampos;
+    expect(() => pontoDaAncora(scope, aP, naoMapa)).not.toThrow();
+    expect(pontoDaAncora(scope, aP, naoMapa)).toBeNull();
+    expect(pontoDaAncora(scope, aTela, naoMapa)).toEqual({ x: 300, y: 400 });   // contêiner não consulta o índice
   });
 });

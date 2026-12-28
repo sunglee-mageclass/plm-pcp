@@ -9,20 +9,25 @@
 //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
 //    ÍNDICE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms um índice dos campos do scope (path → elemento único ou repetido, montado numa só
 //    varredura e válido para qualquer campo): a conferência de "campo único" deixa de varrer o scope a cada movimento. Ele é zerado no `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica
-//    em estado de módulo. Quem recebe não usa cache e confere a unicidade sozinho a cada render: um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
+//    em estado de módulo. Quem recebe não guarda índice entre renders e confere a unicidade a cada render: um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
 //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
 //    Sem transição (`transition-none` na camada das setas): com a janela fixa, o deslize de 150 ms ficaria para trás da rolagem.
+//    ÍNDICE de quem RECEBE: o `resolver` monta (`indiceDosCampos`) o índice dos campos do scope NA 1ª seta de campo de cada passada de render e o divide pelas outras setas da MESMA passada (N setas = 1 varredura, não N); âncora de contêiner não o monta.
+//    Ele NUNCA sobrevive entre renders: fica num `ref` do componente junto do scope de que saiu (outro scope = índice novo), é zerado a CADA commit (efeito sem lista de dependências: a mesma passada síncrona de um render seguinte, que nenhuma
+//    microtarefa separa, não o herda) e também por uma microtarefa agendada ao montar (render que não chegou a commitar). Se montar falha (`null`), `pontoDaAncora` roda sem índice, como antes.
 //  · O elemento do scope é conferido a cada render (o ref não avisa quando muda): se mudar, os ouvintes e o `ResizeObserver` são refeitos. Os ouvintes ligam em `useEffect` comum, NÃO em `useLayoutEffect`: montado como
 //    filho do scope, o efeito de layout do filho roda antes de o `ref` do pai existir.
 //  · Não é `memo` (a troca do elemento do scope só é percebida num re-render do pai). Nada aqui grava no banco nem entra na Auditoria; o arquivo não importa o cliente do Supabase (o canal é do hook).
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useState, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { CursoresAoVivo } from "@/components/shared/CursoresAoVivo";
 import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
 import { useEhCelular } from "@/hooks/useEhCelular";
-import { ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, pontoDaAncora, zerarCacheEnvio, type TelaCursor } from "@/lib/colab/ancora-dom";
+import {
+  ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, indiceDosCampos, pontoDaAncora, PREFIXO_CAMPO, zerarCacheEnvio, type IndiceCampos, type TelaCursor,
+} from "@/lib/colab/ancora-dom";
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 export type CursoresDoRegistroProps = {
@@ -141,12 +146,30 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
     };
   }, [temCursores, scopeEl]);
 
+  // O índice dos campos de quem RECEBE: 1 por passada de render, dividido pelas setas dela (ver o cabeçalho). Guarda também o scope de que saiu; zerado a cada commit e por uma microtarefa
+  const indiceRef = useRef<{ scope: HTMLElement; indice: IndiceCampos } | null>(null);
+  useEffect(() => { indiceRef.current = null; });   // sem lista de dependências, de propósito: roda depois de TODO commit, antes de qualquer render seguinte (o React descarrega os efeitos pendentes antes de renderizar de novo)
+
   // A identidade muda a cada reposição e quando o scope troca de elemento (1º render: o `ref` do pai ainda não existia): é o que faz o `memo` do `CursoresAoVivo` refazer a conta com o DOM de agora
   const resolver = useCallback((a: Ancora): Ponto | null => {
     void reposicao;
     void scopeEl;
     const scope = scopeRef.current;
-    return scope ? pontoDaAncora(scope, a) : null;
+    if (!scope) return null;
+    // o `resolver` roda no render (fora do `try/catch` do `pontoDaAncora`): `a` vem da rede, então só se confere o tipo antes de olhar a chave; qualquer outra coisa segue para o `pontoDaAncora`, que nunca lança
+    if (typeof a?.chave !== "string" || !a.chave.startsWith(PREFIXO_CAMPO)) return pontoDaAncora(scope, a);   // contêiner não precisa de índice: nenhuma varredura
+    let guardado = indiceRef.current;
+    if (!guardado || guardado.scope !== scope) {
+      const indice = indiceDosCampos(scope);
+      if (!indice) return pontoDaAncora(scope, a);   // montar falhou: o comportamento de antes (sem índice)
+      guardado = { scope, indice };
+      indiceRef.current = guardado;
+      // a passada de render é síncrona: quando ela acaba, o índice morre (render que não chega a commitar não o deixa para o próximo); só zera se ainda é ESTE índice
+      const este = guardado;
+      const zerar = () => { if (indiceRef.current === este) indiceRef.current = null; };
+      if (typeof queueMicrotask === "function") queueMicrotask(zerar); else void Promise.resolve().then(zerar);
+    }
+    return pontoDaAncora(scope, a, guardado.indice);
   }, [reposicao, scopeEl, scopeRef]);
 
   if (!temCursores || typeof document === "undefined") return null;
