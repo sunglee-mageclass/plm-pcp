@@ -1,11 +1,13 @@
 # Medida de peso das setas ao vivo no Plan. Tecido (Deploy E, parte e)
 
-Data: 27/dez/2026; rodada cheia das 21h22 às 21h37 (hora local). Quem mediu: agente de medida (Sonnet 5.5). Nada de código nem de `docs/regras` foi editado.
-Dados crus: `medida-dados.json` (81 janelas). Scripts: `medida-semente.sql`/`.sh`, `medida-sonda.mjs`, `medida-setas.mjs`, `medida-resumo.mjs`.
+Data: 27/dez/2026; 1ª rodada 21h22–21h37, 2ª rodada (campos) 21h41–21h48 (hora local). Quem mediu: agente de medida (Sonnet 5.5). Nada de código nem de `docs/regras` foi editado.
+Dados crus: `medida-dados.json` (1ª rodada, 81 janelas) e `medida-dados-campos.json` (2ª rodada, 18 janelas). Scripts: `medida-semente.sql`/`.sh`, `medida-sonda.mjs`, `medida-setas.mjs`, `medida-resumo.mjs`.
 Rodar de novo: `medida-semente.sh` e `medida-semente.sh "Coleção Medida Setas (estacionamento)"`, subir o 5199 em `deploy-e`, `node medida-setas.mjs`, `node medida-resumo.mjs`.
 
 ## Resultado em uma frase
-As mensagens ficam dentro do combinado (≤ 8 por segundo por pessoa, 0 sozinho, 0 com a aba escondida). O custo de SCRIPT de quem recebe as setas é real e proporcional ao tamanho da tela: no pior caso medido (eu rolando + 2 setas mexendo) o script sobe de 10,5 para 118 ms/s (**1,97 ms por quadro**, nenhuma tarefa longa, nenhum quadro perdido a mais). Está abaixo do alvo de 4–8 ms/quadro, mas **em modo dev, numa máquina rápida e com 2 setas**: o número de produção não foi medido.
+As mensagens ficam dentro do combinado (≤ 8 por segundo por pessoa, 0 sozinho, 0 com a aba escondida). O custo de SCRIPT de quem recebe as setas é real e **depende de onde o mouse passa**: com o ponteiro sobre CAMPOS marcados (âncora `c:`) custa bem mais que sobre o contêiner (âncora `tela:`). No pior caso medido (eu rolando + 2 setas varrendo os campos) o script sobe de 9,9 para 238 ms/s (**3,96 ms por quadro**, nenhuma tarefa longa, nenhum quadro perdido a mais); o ponteiro de A sobre a grade com companhia sobe +92 ms/s. Cabe no alvo de 4–8 ms/quadro, **perto do piso**, mas **em modo dev, numa máquina rápida e com 2 setas**: o número de produção não foi medido.
+
+**Correção da 1ª rodada (achado do revisor, medido na 2ª):** o laço de mouse original quase não passava por campos (só 3,3 % dos pontos caíam sobre um `[data-colab-path]`, por `elementFromPoint` no topo da tela: 120 de 3.600; a coluna de cards ocupa só a faixa de x ≈ 0–670). Por isso as medidas 6, 9 (e 4, 5, 8) da 1ª rodada são do caso "contêiner" e **subestimam** o caso "campo". A 2ª rodada (`--campos`, 3 repetições alternadas, arquivo `medida-dados-campos.json`) repete só a 9 e a 6 com o mouse passando pelo CENTRO dos campos visíveis (2 quadros por campo, ~30 campos/s, 100 % sobre campo: pior caso de propósito). As medidas 4, 5 e 8 não foram refeitas com campos (a 5 e a 8 só dependem de onde B e C apontam; a 8 sofreria o mesmo aumento da 6c).
 
 ## Tabela da ficha (mediana de 3 repetições; delta = com setas − base, repetição a repetição; entre parênteses o menor e o maior delta)
 
@@ -16,10 +18,12 @@ As mensagens ficam dentro do combinado (≤ 8 por segundo por pessoa, 0 sozinho,
 | 3 | mensagens/s com a aba de quem envia escondida (A mexe 10 s com B e C na tela) | — | A envia **0,00/s** | — | 0 | **passou** (visibilidade SIMULADA, ver limites) |
 | 4 | script/s em 10 s de movimento (A, B e C mexendo; 60 movimentos/s cada) | 13,55 ms/s | 76,27 ms/s | **+61,95** (61,20 a 65,06) | anotar | anotado: 1,27 ms/quadro (base 0,23) |
 | 5 | script/s ao ROLAR com a seta de B desenhada (B mexe 1 px a cada 2 s) | 11,92 ms/s | 107,68 ms/s | **+94,86** (94,28 a 98,24) | anotar | anotado: 1,79 ms/quadro (base 0,20) |
-| 6 | eu rolando 10 s + B e C mexendo (2 setas, não 3): script/s | 10,53 ms/s | 118,22 ms/s | **+107,90** (105,81 a 110,08) | ~4–8 ms/quadro, nenhuma > 50 ms | **passou**: 1,97 ms/quadro (base 0,18); tarefas longas > 50 ms: 0 em todas as janelas; quadros perdidos 2 base / 2 com (somando as 3 repetições: sem perda a mais); maior intervalo entre quadros 33–34 ms, igual na base e nas setas |
+| 6 | eu rolando 10 s + B e C mexendo (2 setas, não 3). **Medida 6c, pior caso: B e C passam pelos centros dos campos marcados** | 9,94 ms/s | 238,13 ms/s | **+228,19** (222,83 a 229,43) | ~4–8 ms/quadro, nenhuma > 50 ms | **passou, perto do piso do alvo**: **3,96 ms/quadro** (base 0,17); tarefas longas > 50 ms: 0 nas 6 janelas; quadros perdidos 2 base / 1 com (sem perda a mais); 238 ms/s = ~24 % da linha de execução (modo dev) |
+| 6-tela | (1ª rodada) o mesmo com o laço original (~97 % de âncoras `tela:`) | 10,53 ms/s | 118,22 ms/s | +107,90 (105,81 a 110,08) | idem | 1,97 ms/quadro (base 0,18); 0 tarefas longas; quadros perdidos 2 base / 2 com; maior intervalo entre quadros 33–34 ms, igual na base e nas setas. **Subestima o pior caso** |
 | 7 | 1 seta PARADA, ninguém mexendo (só o relógio de 250 ms) | 9,31 ms/s | 33,41 ms/s | **+24,27** (24,04 a 25,08) | anotar | anotado: 0,56 ms/quadro (base 0,15); 6 janelas de 3,5 s por repetição, dentro dos 5 s de validade |
 | 8 | rajada recebida: A parado, B e C mexendo sem parar | 9,21 ms/s | 91,19 ms/s | **+81,61** (80,01 a 81,98) | anotar | anotado: 1,52 ms/quadro (base 0,15); conta derivada ≈ **5,2 ms de script por mensagem recebida** (81,61 ÷ 15,79) |
-| 9 | ponteiro sobre a grade, o MESMO movimento de A com e sem companhia (B e C na tela, parados e fora da área) | 15,29 ms/s | 21,05 ms/s | **+5,76** (2,95 a 6,18) | anotar | anotado: 0,35 ms/quadro (base 0,25) |
+| 9 | ponteiro sobre a grade, o MESMO movimento de A com e sem companhia. **Medida 9c (o mouse passa pelos CENTROS dos campos marcados; é o que a ficha pede)** | 16,34 ms/s | 108,72 ms/s | **+92,31** (83,26 a 92,87) | anotar | anotado: 1,81 ms/quadro (base 0,27); A envia 7,89 msg/s (175 âncoras de campo + 62 de contêiner em 30 s) |
+| 9-tela | (1ª rodada) o mesmo, mas com o laço de mouse original: só **3,3 %** dos pontos caíam sobre campo marcado (~97 % das âncoras eram `tela:`) | 15,29 ms/s | 21,05 ms/s | +5,76 (2,95 a 6,18) | anotar | **subestima**: não vale como medida do ponteiro sobre a grade |
 | ref | ocioso (ninguém mexe, nenhuma seta): só presença na tela | 9,12 ms/s | 9,06 ms/s | +0,20 (−0,34 a +1,02) | — | sem diferença mensurável: **estar na tela com companhia, sem seta, não custa nada** |
 
 Leitura rápida do delta em fração da linha de execução (1000 ms/s): +62 ms/s = 6 %, +95 = 9,5 %, +108 = 10,8 %, +24 = 2,4 %, +82 = 8 %, +6 = 0,6 %.
@@ -58,6 +62,7 @@ Há uma 2ª coleção idêntica ("Coleção Medida Setas (estacionamento)"), usa
 - Medida 3: `Object.defineProperty(document, "visibilityState", { get: () => "hidden" })` + `visibilitychange`; restaurado depois.
 - Antes de cada janela: topo da tela e os 3 mouses PARADOS FORA da área (rodapé), esperando a seta antiga sumir; uma janela de aquecimento descartada por fase. Medi o **ocioso** como referência.
 - 3 repetições; mediana; dispersão = menor e maior delta.
+- 2ª rodada (`node medida-setas.mjs --campos`, `medida-dados-campos.json`): só as janelas 9c e 6c, as âncoras do canal separadas por tipo (`cursor_pos_campo` = `c:…`, `cursor_pos_tela` = `tela:…`), 3 repetições alternadas. Nas janelas da 1ª rodada o tipo da âncora NÃO foi registrado (`cursor_pos` junto); a fração de 3,3 % acima é uma estimativa geométrica do laço, não contagem de mensagens.
 
 ## Limites (o que esta medida NÃO diz)
 1. **Modo dev** (React em desenvolvimento, sem minificação): o absoluto de produção ficaria menor; não medi o build de produção.
@@ -71,6 +76,11 @@ Há uma 2ª coleção idêntica ("Coleção Medida Setas (estacionamento)"), usa
 9. Não variei o tamanho do DOM, então não sei como o custo cresce com ele (a fórmula do código lê os 1.108 campos marcados a cada reposição, mas isso é leitura de código, não medida).
 10. Pessoas diferentes veem telas de tamanhos diferentes: a âncora `tela:W:H` só desenha com o mesmo tamanho; todos os 3 usuários tinham a mesma janela.
 
+## Limites que a 2ª rodada acrescenta
+11. As janelas 4, 5 e 8 seguem só com o laço original (maioria de âncoras `tela:`); a 8 (rajada recebida) com campos deve custar mais que os +82 ms/s medidos (a 6c mostra o efeito), mas isso não foi medido.
+12. A semente divide os cards por igual entre as 5 subcoleções (36 a 42 por subcoleção): a divisão real da coleção de referência não foi reproduzida, então a maior subcoleção real pode passar dos 112 itens (42 cards + 70 vagas) e do DOM de 26.076 nós medidos.
+13. A varredura da 9c/6c (centro de campo a campo, ~30 por segundo) é mais rápida que um usuário real: é teto, não uso típico. O uso típico fica entre a 1ª rodada (contêiner) e a 2ª (campo).
+
 ## Erros de navegador observados
 Nenhum `pageerror`, nenhum 4xx/5xx. Só os ruídos conhecidos: `ERR_BLOCKED_BY_ORB` do logo (Storage local vazio) e o aviso do Radix "DialogContent requires a DialogTitle".
 
@@ -79,4 +89,4 @@ Nenhum `pageerror`, nenhum 4xx/5xx. Só os ruídos conhecidos: `ERR_BLOCKED_BY_O
 - Cadastro criado nela: 6 linhas, 4 categorias de produto, 3 categorias de tecido, 12 cores, 48 artigos, 144 variantes de tecido.
 - 2 coleções ("Coleção Medida Setas" e "…(estacionamento)"), 386 modelos, 2 planos de tecido com 502 slots cada.
 - Mais as linhas de auditoria e de versão que os RPCs e gatilhos do sistema gravam ao salvar. Nada fora dessa loja nas tabelas do plano e em `modelos` (conferido por consulta); o `audit_log` global não foi conferido linha a linha.
-- O servidor 5199 foi descido e os navegadores fechados no fim.
+- O servidor 5199 foi descido (`servidor.sh descer`: "parado"; porta 5199 sem processo) e os navegadores (Playwright headless) fecharam ao fim de cada rodada; nenhuma outra porta foi tocada (5190 segue de quem a subiu).

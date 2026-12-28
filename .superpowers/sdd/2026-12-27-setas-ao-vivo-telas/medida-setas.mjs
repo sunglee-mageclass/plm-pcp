@@ -13,9 +13,10 @@ import { fileURLToPath } from "node:url";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAPIDO = process.argv.includes("--rapido");
+const SOMENTE_CAMPOS = process.argv.includes("--campos");   // so as janelas 9 e 6 com o mouse passando pelos CENTROS dos campos marcados (pior caso: toda ancora e de campo)
 const DUR = RAPIDO ? 2.5 : 10;      // segundos por janela
 const REPS = RAPIDO ? 1 : 3;
-const SAIDA = path.join(AQUI, RAPIDO ? "medida-dados-rapido.json" : "medida-dados.json");
+const SAIDA = path.join(AQUI, RAPIDO ? "medida-dados-rapido.json" : SOMENTE_CAMPOS ? "medida-dados-campos.json" : "medida-dados.json");
 const DB = "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
 if (!/@(127\.0\.0\.1|localhost):/.test(DB)) throw new Error("banco nao e local");
 const sql = (q) => execSync(`psql "${DB}" -X -At -c "${q.replace(/"/g, '\\"')}"`).toString().trim();
@@ -60,7 +61,7 @@ function classificar(data, opcode) {
     const d = decodificarBinario(data);
     if (!d) return { k: "binario-desconhecido", topic: "", cursor: false };
     ({ topic, event, payload } = d);
-    k = event === "cursor" ? (payload?.ancora === null ? "cursor_sai" : "cursor_pos") : "binario:" + event;
+    k = event === "cursor" ? (payload?.ancora === null ? "cursor_sai" : "cursor_pos_" + (String(payload?.ancora?.chave).startsWith("c:") ? "campo" : "tela")) : "binario:" + event;
     return { k, topic: String(topic), cursor: String(topic).includes("colab-cursor:plan-tecido:") };
   }
   let m; try { m = JSON.parse(data); } catch { return { k: "nao-json", topic: "", cursor: false }; }
@@ -68,7 +69,7 @@ function classificar(data, opcode) {
   if (topic === "phoenix") k = "heartbeat";
   else if (event === "phx_reply") k = "phx_reply";
   else if (event === "phx_join" || event === "phx_leave") k = event;
-  else if (event === "broadcast" && payload?.event === "cursor") k = payload?.payload?.ancora === null ? "cursor_sai" : "cursor_pos";
+  else if (event === "broadcast" && payload?.event === "cursor") k = payload?.payload?.ancora === null ? "cursor_sai" : "cursor_pos_" + (String(payload?.payload?.ancora?.chave).startsWith("c:") ? "campo" : "tela");
   else if (event === "presence" || event === "presence_state" || event === "presence_diff") k = event;
   else k = "outro:" + event;
   return { k, topic: String(topic ?? ""), cursor: String(topic ?? "").includes("colab-cursor:plan-tecido:") };
@@ -126,6 +127,15 @@ const campo = (page) => page.evaluate(() => {   // um campo marcado, no meio da 
 });
 const jitter = (page, ponto) => async (dur) => { let n = 0; const t0 = performance.now(); let a = 0;
   while (performance.now() - t0 < dur * 1000) { await page.mouse.move(ponto.x + (a++ % 2), ponto.y); n++; await sleep(2000); } return n; };
+// passa pelos CENTROS dos [data-colab-path] visiveis (2 quadros por campo, ~30 campos/s): todo movimento cai sobre campo marcado
+const varrerCampos = (page, inverso = false) => async (dur) => {
+  const pts = await page.evaluate(() => { const scope = [...document.querySelectorAll('main')].find((m) => m.className.includes('p-3') && m.className.includes('overflow-y-auto')); const out = [];
+    for (const el of scope.querySelectorAll('[data-colab-path]')) { const r = el.getBoundingClientRect(); if (r.width > 16 && r.height > 10 && r.left > 380 && r.right < 1400 && r.top > 140 && r.bottom < 820) out.push({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }); }
+    return out.sort((p, q) => p.y - q.y || p.x - q.x); });
+  if (pts.length < 5) throw new Error("poucos campos visiveis: " + pts.length);
+  const n = pts.length, i0 = inverso ? Math.floor(n / 2) : 0;
+  return laco(dur, (i) => { const k = Math.floor(i / 2) + i0, f = k % (2 * (n - 1)), idx = f < n - 1 ? f : 2 * (n - 1) - f; return page.mouse.move(pts[idx].x + (i % 2), pts[idx].y); });
+};
 const parado = () => async (dur) => { await sleep(dur * 1000); return 0; };
 
 async function zerar(pgs, esperarSemSetas = false) {   // topo da tela, mouse FORA do scope (rodape: "saiu" => as setas de quem estava dentro somem na hora), rede assentada
@@ -180,6 +190,11 @@ async function fase(cond, rep, A, B, C) {
   await B.page.mouse.move(30, 885); await sleep(1500);   // B sai da tela: a seta some
 
   await zerar([A, B, C], true); await janela("aquecimento_descartar", cond, rep, A, parado(), b(parado()), c(parado()), 4);
+  if (SOMENTE_CAMPOS) {
+    await zerar([A, B, C], true); await janela("w9c_grade_campos", cond, rep, A, varrerCampos(A.page), b(parado()), c(parado()), DUR);
+    await zerar([A, B, C]); await janela("w6c_rolar_campos", cond, rep, A, rolar(A.page), b(varrerCampos(B.page)), c(varrerCampos(C.page, true)), DUR);
+    return;
+  }
   await zerar([A, B, C], true); await janela("w0_ocioso", cond, rep, A, parado(), b(parado()), c(parado()), RAPIDO ? 3 : 6);
   await zerar([A, B, C]); await janela("w8_rajada_recebida", cond, rep, A, parado(), b(mexer(B.page, 0)), c(mexer(C.page, 2)), DUR);
   await zerar([A, B, C]); await janela("w4_tres_mexendo", cond, rep, A, mexer(A.page, 1), b(mexer(B.page, 0)), c(mexer(C.page, 2)), DUR);
@@ -216,6 +231,11 @@ try {
   dados.navegador = p["dbg-editor-a"].context().browser().version();
   A = await preparar(p["dbg-editor-a"]); B = await preparar(p["dbg-editor-b"]); C = await preparar(p["dbg-leitor"]);
   await entrar(A, URL_MAIN); await sleep(4000);
+  if (SOMENTE_CAMPOS) dados.fracao_do_laco_original_sobre_campo_marcado = await A.page.evaluate(() => {
+    const scope = [...document.querySelectorAll('main')].find((m) => m.className.includes('p-3') && m.className.includes('overflow-y-auto')); let dentro = 0, campo = 0, total = 0;
+    for (const ph of [0, 1, 2]) for (let i = 0; i < 1200; i++) { const x = 850 + 480 * Math.sin(i * 0.045 + ph), y = 470 + 260 * Math.sin(i * 0.031 + ph * 1.3); total++; const el = document.elementFromPoint(x, y); if (el && scope.contains(el)) { dentro++; if (el.closest('[data-colab-path]')) campo++; } }
+    return { pontos: total, sobre_o_scope: dentro, sobre_campo_marcado: campo, fracao_campo: +(campo / total).toFixed(3) };
+  });
   const ordem = [];
   for (let r = 1; r <= REPS; r++) ordem.push(r % 2 ? ["base", "com"] : ["com", "base"]);
   for (let r = 1; r <= REPS; r++) for (const cond of ordem[r - 1]) { console.log(`== rep ${r}: fase ${cond} ==`); await fase(cond, r, A, B, C); }
