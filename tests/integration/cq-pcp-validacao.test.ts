@@ -286,4 +286,92 @@ describe.skipIf(!RODA)("cq-pcp-validacao (I1): o servidor so aceita o formato fe
       }),
     T_MAX,
   );
+
+  // ---------- Tarefa 3 (extra, 2 minors da revisao da Tarefa 1): espaco em branco de verdade e rotulo manual repetido ----------
+  const manual = (chave: string, rotulo: string, medidas: Array<{ tam: string; cm: number }> = []) => ({ chave, rotulo, manual: true, medidas });
+
+  it(
+    "rotulo_so_tab_ou_nbsp_recusado: rotulo que so tem tab, NBSP (U+00A0) ou outro espaco unicode some no trim e e recusado como o rotulo vazio; nas pontas, o trim tira tudo",
+    () =>
+      cena(async ({ salvar, conta, linhasGravadas }) => {
+        for (const rot of ["\t", "\u00a0", " \t\u00a0 ", "\n\r", "\u2003", "\u3000", "\u202f\u2009"]) {
+          await expect(salvar([manual("m-x", rot)]), `rotulo=${JSON.stringify(rot)}`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: rotulo"));
+        }
+        // a linha padrao tambem valida o rotulo que o cliente mandou (fail-closed), mesmo que o servidor grave o canonico
+        await expect(salvar([{ chave: "busto", rotulo: "\t", manual: false, medidas: [] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: rotulo"));
+        expect(await conta()).toBe(0);
+        // o que sobra no meio fica; so as pontas saem
+        const r = await salvar([manual("m-x", "\t\u00a0Manga  longa\u2003 "), manual("m-y", "\u00a0GOLA\t")]);
+        expect(r.linhas.map((l: any) => l.rotulo)).toEqual(["Manga  longa", "GOLA"]);
+        expect(((await linhasGravadas()) ?? []).map((l: any) => l.rotulo)).toEqual(["Manga  longa", "GOLA"]);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "tam_com_tab_igual_ao_sem: '38' e '38\\t' (ou com NBSP) sao o MESMO tamanho: grava '38', e os dois na mesma linha sao tamanho repetido; tamanho so de espaco e recusado",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        const com = (...medidas: Array<{ tam: string; cm: number }>) => [{ chave: "busto", rotulo: "BUSTO", manual: false, medidas }];
+        for (const t of ["38\t", "\t38", "38\u00a0", "\u00a038", " 38\u3000"]) {
+          await expect(salvar(com({ tam: "38", cm: 1 }, { tam: t, cm: 2 })), `tam=${JSON.stringify(t)}`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: tam"));
+        }
+        for (const t of ["\t", "\u00a0", " \t\u00a0 ", "\u2003"]) {
+          await expect(salvar(com({ tam: t, cm: 1 })), `tam=${JSON.stringify(t)}`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: tam"));
+        }
+        expect(await conta()).toBe(0);
+        const r = await salvar(com({ tam: "38\t", cm: 92.5 }, { tam: "\u00a040", cm: 94 }));
+        expect(r.linhas[0].medidas).toEqual([
+          { tam: "38", cm: 92.5 },
+          { tam: "40", cm: 94 },
+        ]);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "manual_igual_a_fixo_recusado: linha MANUAL com o rotulo de uma das 5 padrao ('busto ', 'Busto', 'comprimento  total', 'Ombro a\\tombro') da cq_pcp_rotulo_repetido, mesmo sem a linha padrao no pacote; rotulo parecido mas diferente passa",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        for (const rot of ["busto ", "Busto", "BUSTO", "cintura", "QUADRIL", "comprimento  total", "Comprimento\u00a0Total", "Ombro a\tombro", "\tOMBRO A OMBRO\t"]) {
+          await expect(salvar([manual("m-x", rot)]), `rotulo=${JSON.stringify(rot)}`).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+        }
+        // com a linha padrao no mesmo pacote tambem
+        await expect(salvar([LINHA_OK, manual("m-x", "Busto")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+        expect(await conta()).toBe(0);
+        // chave de linha padrao + manual continua sendo o erro da chave (a conferencia da chave vem antes)
+        await expect(salvar([{ chave: "busto", rotulo: "BUSTO", manual: true, medidas: [] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave_padrao"));
+        // diferentes de verdade passam: 'BUSTO 2', 'Busto alto', 'Cintura baixa'
+        const r = await salvar([LINHA_OK, manual("m-a", "BUSTO 2"), manual("m-b", "Busto alto"), manual("m-c", "Cintura baixa")]);
+        expect(r.linhas.map((l: any) => l.rotulo)).toEqual(["BUSTO", "BUSTO 2", "Busto alto", "Cintura baixa"]);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "manual_repetido_recusado: dois rotulos manuais iguais depois de trim, maiuscula e espacos internos ('MANGA' e 'MANGA'; 'manga' e 'MANGA '; 'Gola  larga' e 'gola larga') da cq_pcp_rotulo_repetido; nada grava",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        const pares: Array<[string, string]> = [
+          ["MANGA", "MANGA"],
+          ["manga", "MANGA "],
+          ["Gola  larga", "gola larga"],
+          ["Gola\tlarga", "GOLA LARGA"],
+          ["\u00a0Manga\u00a0", "manga"],
+        ];
+        for (const [a, b] of pares) {
+          await expect(salvar([manual("m-a", a), manual("m-b", b)]), `${JSON.stringify(a)} x ${JSON.stringify(b)}`).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+        }
+        // o repetido pode estar longe: 3a linha igual a 1a
+        await expect(salvar([manual("m-a", "MANGA"), manual("m-b", "GOLA"), manual("m-c", "manga")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+        expect(await conta()).toBe(0);
+        // rotulos diferentes passam, na mesma ordem
+        const r = await salvar([manual("m-a", "MANGA"), manual("m-b", "MANGA LONGA"), manual("m-c", "GOLA")]);
+        expect(r.linhas.map((l: any) => l.rotulo)).toEqual(["MANGA", "MANGA LONGA", "GOLA"]);
+        // gravar de novo as MESMAS linhas manuais (agora com rev) nao e "repetido": o rotulo e comparado so dentro do pacote
+        const r2 = await salvar([manual("m-a", "MANGA"), manual("m-b", "MANGA LONGA"), manual("m-c", "GOLA"), manual("m-d", "BARRA")], { rev: r.rev });
+        expect(r2.linhas).toHaveLength(4);
+      }),
+    T_MAX,
+  );
 });

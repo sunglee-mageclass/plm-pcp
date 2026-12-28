@@ -15,7 +15,11 @@
 --        public.reabrir_cq_pcp(_modelo_id, _rev_base) -> jsonb
 --      O _core de salvar_cq_pcp: (a) so aceita o formato fechado [{chave,rotulo,manual,medidas:[{tam,cm}]}] (todo tipo conferido com IS DISTINCT FROM; chave que falta = recusa);
 --      (b) grava o rotulo CANONICO das 5 linhas padrao e recusa linha manual com chave de linha padrao; (c) o portao da Expedicao e public._cq_liberado(cad), conferido DEPOIS da trava
---      advisory do modelo (a Expedicao desfeita no meio do Salvar nao deixa o CQ do PCP confirmado).
+--      advisory do modelo (a Expedicao desfeita no meio do Salvar nao deixa o CQ do PCP confirmado); (d) rotulo e tamanho sao aparados de TODO espaco em branco (tab, NBSP e os espacos
+--      unicode, nao so o espaco) e linha MANUAL com o rotulo de uma das 5 padrao ou de outra manual (sem maiuscula, espacos internos juntos) e recusada (P0001 'cq_pcp_rotulo_repetido');
+--      (e) Salvar rascunho identico ao gravado nao grava (rev fica); (f) Auditoria: as 2 _core calam o registro automatico de campo SO desta tabela (app.audit_silencio, restaurado)
+--      e gravam UMA linha por acao com a funcao de registro de acao (_audit_acao, CRITICA = true): verbo 'salvou' (rascunho) ou 'editou' (Confirmar, Reabrir), entidade 'CQ do PCP',
+--      registro_id = o MODELO (por isso a Auditoria preenche o produto e o rotulo), descricao 'Salvou|Confirmou|Reabriu CQ do PCP' e dados so com o que mudou ({status,linhas}: de/para).
 -- TRAVAS / JANELA: ADD COLUMN em tenant_config + CREATE TABLE producao_cq_pcp (FKs para tenants e modelos) + CREATE POLICY no fim da transacao. HORARIO CALMO.
 -- VOLTA:
 --   - FREIO sem trava de tabela: supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql
@@ -29,13 +33,13 @@
 --       DEPOIS 62a9070be945fb33db542dff326e5ab4
 --       NEUTRO 31b6629e64d3feb9446ffe50829a1724
 --   public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)
---       DEPOIS f55a4070120341216c7b77430f4d9035
+--       DEPOIS e50b24199df03aa269fd7c12ee6e601c
 --       NEUTRO ca945594a5d961e0743563fc0515f872
 --   public.salvar_cq_pcp(uuid,jsonb,boolean,integer)
 --       DEPOIS 357075233263524243628d759f728543
 --       NEUTRO 81d54a1d58961e3f62fc1ee35f7e7284
 --   public._reabrir_cq_pcp_core(uuid,uuid,integer)
---       DEPOIS 24d0de707b4c0e4afb604b2d415c89fd
+--       DEPOIS 3a4994f8cb0bb8d8c30521336a7ecf11
 --       NEUTRO 1ff27f139ae507006f49d421659b4c54
 --   public.reabrir_cq_pcp(uuid,integer)
 --       DEPOIS 92ac1a3fb5e51730679a934e49346af9
@@ -66,10 +70,11 @@ BEGIN
      OR to_regprocedure('public._exige_modulos(text[])') IS NULL
      OR to_regprocedure('public._cq_liberado(uuid)') IS NULL
      OR to_regprocedure('public.fn_audit()') IS NULL
+     OR to_regprocedure('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)') IS NULL
      OR to_regprocedure('public.fn_seg_loja_fk()') IS NULL
      OR to_regprocedure('public._wipe_tenant_core(uuid,boolean)') IS NULL
      OR to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)') IS NULL THEN
-    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/expedicao ou funcoes de seguranca, modulo, FK, auditoria, portao da Expedicao ou salvar_config_loja)' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/expedicao ou funcoes de seguranca, modulo, FK, auditoria, registro de acao da auditoria, portao da Expedicao ou salvar_config_loja)' USING ERRCODE = 'P0001';
   END IF;
 
   v := pg_get_functiondef(to_regprocedure('public._wipe_tenant_core(uuid,boolean)'));
@@ -84,9 +89,9 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'f55a4070120341216c7b77430f4d9035', 'ca945594a5d961e0743563fc0515f872'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'e50b24199df03aa269fd7c12ee6e601c', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
-      ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '24d0de707b4c0e4afb604b2d415c89fd', '1ff27f139ae507006f49d421659b4c54'),
+      ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11', '1ff27f139ae507006f49d421659b4c54'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9', 'b9f4065e687ce2ea4d5a86981a76b8ad')
     ) AS f(sig, depois, neutro)
   LOOP
@@ -753,6 +758,15 @@ DECLARE
   v_conf_nome text;
   v_reab_em timestamptz;
   v_reab_nome text;
+  -- espaco em branco de verdade (nao so o espaco): a classe POSIX e o que mais o Unicode chama de espaco (NEL, NBSP, U+1680, U+2000..U+200A, separadores de linha e de
+  -- paragrafo, U+202F, U+205F, U+3000), escritos com chr() para o arquivo ficar ASCII e o resultado nao depender do idioma do banco.
+  c_esp constant text := '[[:space:]' || chr(133) || chr(160) || chr(5760) || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || ']';
+  v_rotulo_cmp text;
+  v_rotulos_manuais text[] := ARRAY[]::text[];
+  v_sil text;
+  v_verbo text;
+  v_desc text;
+  v_dados jsonb;
 BEGIN
   IF _tenant IS NULL THEN
     RAISE EXCEPTION 'Nao autenticado' USING ERRCODE = '42501';
@@ -832,7 +846,7 @@ BEGIN
     IF jsonb_typeof(v_it -> 'rotulo') IS DISTINCT FROM 'string' THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: rotulo' USING ERRCODE = 'P0001';
     END IF;
-    v_rotulo := btrim(v_it ->> 'rotulo');
+    v_rotulo := regexp_replace(v_it ->> 'rotulo', '^' || c_esp || '+|' || c_esp || '+$', '', 'g');
     IF v_rotulo IS NULL OR v_rotulo = '' OR char_length(v_rotulo) > 120 THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: rotulo' USING ERRCODE = 'P0001';
     END IF;
@@ -846,6 +860,13 @@ BEGIN
       IF v_chave IN ('ombro_a_ombro', 'busto', 'cintura', 'quadril', 'comprimento_total') THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave_padrao' USING ERRCODE = 'P0001';
       END IF;
+      -- o rotulo da linha manual nao pode ser o de uma das 5 linhas padrao (presente ou nao no pacote) nem o de outra linha manual:
+      -- comparado sem maiuscula e com cada trecho de espaco em branco virando um espaco so
+      v_rotulo_cmp := lower(regexp_replace(v_rotulo, c_esp || '+', ' ', 'g'));
+      IF v_rotulo_cmp IN ('ombro a ombro', 'busto', 'cintura', 'quadril', 'comprimento total') OR v_rotulo_cmp = ANY (v_rotulos_manuais) THEN
+        RAISE EXCEPTION 'cq_pcp_rotulo_repetido' USING ERRCODE = 'P0001';
+      END IF;
+      v_rotulos_manuais := v_rotulos_manuais || v_rotulo_cmp;
     ELSE
       -- linha padrao: so as 5 chaves, e o rotulo e sempre o canonico da chave (o que o cliente mandou e ignorado)
       v_rotulo := CASE v_chave
@@ -880,7 +901,7 @@ BEGIN
       IF jsonb_typeof(v_med -> 'tam') IS DISTINCT FROM 'string' THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: tam' USING ERRCODE = 'P0001';
       END IF;
-      v_tam := btrim(v_med ->> 'tam');
+      v_tam := regexp_replace(v_med ->> 'tam', '^' || c_esp || '+|' || c_esp || '+$', '', 'g');
       IF v_tam IS NULL OR v_tam = '' OR char_length(v_tam) > 40 OR v_tam = ANY (v_tams_vistos) THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: tam' USING ERRCODE = 'P0001';
       END IF;
@@ -912,12 +933,47 @@ BEGIN
 
   SELECT coalesce(jsonb_agg(x), '[]'::jsonb) INTO v_linhas_norm FROM unnest(v_linhas_arr) AS x;
 
+  -- Salvar rascunho IDENTICO ao que ja esta gravado (mesmas linhas, linha ja existente, sem confirmar): nao grava nada, o contador de revisao nao sobe e a Auditoria nao ganha linha.
+  -- Vem DEPOIS da conferencia de revisao (quem salva por cima de outra pessoa continua levando o conflito) e antes de qualquer escrita.
+  IF v_tem_linha AND NOT coalesce(_confirmar, false) AND v_row.linhas IS NOT DISTINCT FROM v_linhas_norm THEN
+    RETURN jsonb_build_object(
+      'id', v_row.id,
+      'modelo_id', _modelo_id,
+      'status', v_row.status,
+      'linhas', v_row.linhas,
+      'rev', v_row.rev,
+      'confirmado_em', v_row.confirmado_em,
+      'confirmado_por_nome', v_row.confirmado_por_nome,
+      'reaberto_em', v_row.reaberto_em,
+      'reaberto_por_nome', v_row.reaberto_por_nome
+    );
+  END IF;
+
   SELECT coalesce(nullif(btrim(u.nome), ''), nullif(btrim(u.email), ''), 'Sem nome')
     INTO v_autor
     FROM public.users u
    WHERE u.id = v_uid;
   v_autor := coalesce(v_autor, 'Sem nome');
   v_status := CASE WHEN coalesce(_confirmar, false) THEN 'confirmado' ELSE 'pendente' END;
+
+  -- Registro da acao (uma linha por acao, com autor): o que mudou, de/para. Sem linha gravada ainda, o "de" e nulo (v_row sai toda nula).
+  -- Confirmar leva o estado (e as linhas so se mudaram); o rascunho nunca muda o estado e leva so as linhas.
+  IF v_status = 'confirmado' THEN
+    v_verbo := 'editou';
+    v_desc := 'Confirmou CQ do PCP';
+    v_dados := jsonb_build_object('status', jsonb_build_object('de', v_row.status, 'para', v_status));
+    IF v_row.linhas IS DISTINCT FROM v_linhas_norm THEN
+      v_dados := v_dados || jsonb_build_object('linhas', jsonb_build_object('de', v_row.linhas, 'para', v_linhas_norm));
+    END IF;
+  ELSE
+    v_verbo := 'salvou';
+    v_desc := 'Salvou CQ do PCP';
+    v_dados := jsonb_build_object('linhas', jsonb_build_object('de', v_row.linhas, 'para', v_linhas_norm));
+  END IF;
+
+  -- So a escrita da tabela fica sem o registro automatico de campo (o registro da acao, abaixo, o substitui); o valor de antes volta logo depois.
+  v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+  PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'producao_cq_pcp' ELSE v_sil || ',producao_cq_pcp' END, true);
 
   IF NOT v_tem_linha THEN
     INSERT INTO public.producao_cq_pcp (
@@ -947,6 +1003,10 @@ BEGIN
     RETURNING q.id, q.status, q.rev, q.confirmado_em, q.confirmado_por_nome, q.reaberto_em, q.reaberto_por_nome
     INTO v_id, v_status_out, v_rev_out, v_conf_em, v_conf_nome, v_reab_em, v_reab_nome;
   END IF;
+
+  PERFORM set_config('app.audit_silencio', v_sil, true);
+  -- registro CRITICO: sem ele a gravacao volta (o registro da acao e o unico que diz quem confirmou e quando)
+  PERFORM public._audit_acao(v_verbo, 'CQ do PCP', 'producao_cq_pcp', _modelo_id, _tenant, v_desc, v_dados, true);
 
   RETURN jsonb_build_object(
     'id', v_id,
@@ -1005,6 +1065,7 @@ DECLARE
   v_conf_nome text;
   v_reab_em timestamptz;
   v_reab_nome text;
+  v_sil text;
 BEGIN
   IF _tenant IS NULL THEN
     RAISE EXCEPTION 'Nao autenticado' USING ERRCODE = '42501';
@@ -1047,6 +1108,10 @@ BEGIN
    WHERE u.id = v_uid;
   v_autor := coalesce(v_autor, 'Sem nome');
 
+  -- So a escrita da tabela fica sem o registro automatico de campo (o registro da acao, abaixo, o substitui); o valor de antes volta logo depois.
+  v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+  PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'producao_cq_pcp' ELSE v_sil || ',producao_cq_pcp' END, true);
+
   UPDATE public.producao_cq_pcp q
      SET status = 'pendente',
          confirmado_em = NULL,
@@ -1061,6 +1126,10 @@ BEGIN
      AND q.tenant_id = _tenant
   RETURNING q.id, q.status, q.linhas, q.rev, q.confirmado_em, q.confirmado_por_nome, q.reaberto_em, q.reaberto_por_nome
   INTO v_id, v_status_out, v_linhas_out, v_rev_out, v_conf_em, v_conf_nome, v_reab_em, v_reab_nome;
+
+  PERFORM set_config('app.audit_silencio', v_sil, true);
+  -- registro CRITICO: sem ele a reabertura volta (o registro da acao e o unico que diz quem reabriu e quando)
+  PERFORM public._audit_acao('editou', 'CQ do PCP', 'producao_cq_pcp', _modelo_id, _tenant, 'Reabriu CQ do PCP', jsonb_build_object('status', jsonb_build_object('de', v_row.status, 'para', v_status_out)), true);
 
   RETURN jsonb_build_object(
     'id', v_id,
@@ -1144,9 +1213,9 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'f55a4070120341216c7b77430f4d9035'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'e50b24199df03aa269fd7c12ee6e601c'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543'),
-      ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '24d0de707b4c0e4afb604b2d415c89fd'),
+      ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9')
     ) AS f(sig, depois)
   LOOP
