@@ -1,0 +1,151 @@
+/**
+ * Campos obrigatórios em 2 níveis (Deploy E, item a) — PROVA PENDENTE da revisão final: o card COMPRADO (revenda = Produto Acabado, importado = Produto Importado) com o PREÇO obrigatório, SEM cadastro do produto e
+ * com a CATEGORIA vazia. Como a pessoa sai desse caso pelo caminho REAL da tela?
+ *
+ * A ordem de chamadas do Salvar do Sheet (src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts, lida para escrever este teste):
+ *   (1) :794-801   `salvar_card_comprado_com_preco` (núcleo + `_preco` numa transação) — recusa `card_sem_produto_comprado` (o banco confere o produto ANTES de gravar qualquer coisa);
+ *   (2) :803-816   CAMINHO DE VOLTA: refaz `salvar_card_planejamento` SEM `_preco`, com o cabeçalho só do que MUDOU (`headerNucleoSemPreco`: o preço conta como NÃO cumprido);
+ *   (3) :939-952   (revenda) / :1000-1013 (importado) auto-criação do cadastro (`criar_produto_no_card`) SÓ `if (grupoId && d.categoria_principal_id)`; sem Categoria o passo nem roda;
+ *   (4) :1029,:1779-1788 `gravarPrecoSeparado`: importado sem cadastro lança "Crie o cadastro no Produto Importado antes de definir o preço." (`produtos_importados` vazio); revenda sem cadastro não tem `revendaCongelada`,
+ *                  então `montarPrecoComprado` devolve SEM_PRECO e não há o que chamar.
+ * Só a revenda tem um segundo caminho: o botão "Criar produto acabado" (`useRevendaPlanejamento.ts:122-163`, `RevendaSetores.tsx:296-306`) cria o cadastro com a Categoria do RASCUNHO (ainda não salva) e liga ao card
+ * na mesma transação (`criar_produto_no_card`); com o cadastro de pé, o Salvar seguinte é o (1) e passa. O Importado NÃO tem esse botão.
+ *
+ * Cada caso: txn nova (`withTx`, BEGIN…ROLLBACK), SÓ na cópia local. O que cada teste afirma é o que o BANCO responde a cada chamada da ordem acima; a decisão de cada passo da tela vem do código lido (acima).
+ */
+import { describe, it, expect } from "vitest";
+import type { Client } from "pg";
+import { hasDb, withTx, um, ehBancoLocal, semJwt } from "./db";
+import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import {
+  OBRIG_FILA, T, U_COMUM, criarCard, criarCategoriaComGrupo, ligaModulosComprados, obrigViva, prepararLoja, rpc, salvarNucleo, tabelaProduto, vencerMarcador,
+  type OrigemComprada,
+} from "./obrig-helpers";
+
+const RODA = hasDb && ehBancoLocal();
+const MIG = "supabase/migrations/20261231998900_obrig_preco_comprado_card.sql";
+const ENTRADA = OBRIG_FILA.find((e) => e.id === "998900")!;
+const FIXO_VAREJO = { tocar_varejo: true, preco_varejo_fixo: 150 };
+const NOME: Record<OrigemComprada, string> = { revenda: "Produto Acabado (revenda)", importado: "Produto Importado" };
+const FAMILIA: Record<OrigemComprada, "pa" | "pi"> = { revenda: "pa", importado: "pi" };
+const j = (v: unknown): string | null => (v === undefined || v === null ? null : JSON.stringify(v));
+
+/** A 998900 viva nesta txn (se a cópia ainda não a tem, o harness a aplica dentro da txn — mesmo molde de `obrig-preco-comprado.test.ts`). */
+async function garante(c: Client): Promise<void> {
+  exigeBancoLocal();
+  if (!(await obrigViva(c, ENTRADA))) {
+    await aplicarArquivo(c, MIG);
+    await c.query("SET LOCAL transaction_timeout = 0");
+    await c.query("SET LOCAL lock_timeout = '3s'");
+    await c.query("SET LOCAL check_function_bodies = on");
+  }
+}
+/** Quem salva o card (U_COMUM) ganha a permissão de PREÇO (editar `criacao_planejamento:preco_venda`): o `prepararLoja` não a dá. */
+async function darPreco(c: Client): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("DELETE FROM public.user_permissions WHERE user_id = $1 AND pagina = 'criacao_planejamento:preco_venda'", [U_COMUM]);
+    await c.query("INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_planejamento:preco_venda', true, true)", [U_COMUM, T]);
+  });
+}
+
+/** Loja com o PREÇO exigido a partir de `em_modelagem` (nível 2 do comprado) e um card comprado SEM cadastro do produto, SEM Categoria e já "antigo" (a isenção de criação só vale nas portas `_inicial`). */
+async function palco(c: Client, origem: OrigemComprada): Promise<{ card: string; cat: { grupo: string; cat: string } }> {
+  await garante(c);
+  await ligaModulosComprados(c);
+  await prepararLoja(c, { permitidos: ["preco_venda_preenchido"], colunas: {}, colunasComprado: { preco_venda_preenchido: "em_modelagem" } });
+  await darPreco(c);
+  const cat = await criarCategoriaComGrupo(c, `sem-cadastro ${origem}`);
+  const card = await criarCard(c, { origem }); // sem a linha em produtos_acabados / produtos_importados e sem categoria_principal_id
+  await vencerMarcador(c, card);
+  return { card, cat };
+}
+
+/** (1) `salvar_card_comprado_com_preco` com o `rev` atual, como a tela chama no card existente com preço a gravar. */
+async function salvarComPreco(c: Client, card: string, header: Record<string, unknown> | null, preco: unknown): Promise<any> {
+  const { rev } = await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card]);
+  return rpc(c, "public.salvar_card_comprado_com_preco($1::uuid, $2::jsonb, $3::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $4::jsonb)", [card, j(header), rev, j(preco)]);
+}
+/** (3) `criar_produto_no_card` com os `_dados` que a tela monta (nome, grupo e categoria; `ref` só se o card já tem — aqui o card nasce sem REF). */
+const criarCadastro = (c: Client, origem: OrigemComprada, card: string, dados: Record<string, unknown>): Promise<any> =>
+  rpc(c, "public.criar_produto_no_card($1, $2::uuid, $3::jsonb)", [FAMILIA[origem], card, JSON.stringify(dados)]);
+
+interface Foto { categoria: string | null; obs: string | null; preco: string | null; cadastros: number }
+async function foto(c: Client, origem: OrigemComprada, card: string): Promise<Foto> {
+  const m = await um<{ categoria: string | null; obs: string | null; preco: string | null }>(
+    c, "SELECT categoria_principal_id::text AS categoria, observacoes_gerais AS obs, preco_venda::text AS preco FROM public.modelos WHERE id = $1", [card],
+  );
+  const n = await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.${tabelaProduto(origem)} WHERE modelo_id = $1`, [card]);
+  return { ...m, cadastros: Number(n.n) };
+}
+const SEM_NADA: Foto = { categoria: null, obs: null, preco: null, cadastros: 0 };
+
+describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obrigatório, card comprado sem cadastro do produto e sem Categoria", () => {
+  for (const origem of ["revenda", "importado"] as const) {
+    it(`so_o_salvar_nao_sai (${NOME[origem]}): as chamadas do Salvar, na ordem da tela, dão em nada — (1) card_sem_produto_comprado; (2) o núcleo sem _preco recusa QUALQUER mudança de cabeçalho (inclusive a Categoria, também para o super admin); (3) sem Categoria a tela não cria o cadastro e o banco recusa; nada grava`, async () => {
+      await withTx(async (c) => {
+        const { card, cat } = await palco(c, origem);
+        expect(await foto(c, origem, card)).toEqual(SEM_NADA);
+
+        // (1) a tela manda núcleo + `_preco` (com a Categoria e uma observação junto): o banco confere o cadastro ANTES de gravar qualquer coisa
+        await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat, observacoes_gerais: "x" }, FIXO_VAREJO)).rejects.toMatchObject({
+          code: "P0001", message: expect.stringContaining("card_sem_produto_comprado"),
+        });
+        expect(await foto(c, origem, card)).toEqual(SEM_NADA);
+
+        // (2) CAMINHO DE VOLTA: o núcleo SEM `_preco`, só com o que mudou. O Preço (exigido) continua vazio no banco: a Categoria sozinha, outra mudança qualquer e as duas juntas voltam `obrigatorios_faltando`
+        const falta = { code: "P0001", message: expect.stringMatching(/^obrigatorios_faltando: .*preco_venda_preenchido/) };
+        await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat } })).rejects.toMatchObject(falta);
+        await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "x" } })).rejects.toMatchObject(falta);
+        await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat, observacoes_gerais: "x" } })).rejects.toMatchObject(falta);
+        await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat }, como: "super" })).rejects.toMatchObject(falta);
+        expect(await foto(c, origem, card)).toEqual(SEM_NADA);
+        // o Salvar que não muda nada do cabeçalho passa (no-op), mas aí a tela cai em (3) sem Categoria: nada a criar
+        await expect(salvarNucleo(c, card, { header: {} })).resolves.toMatchObject({ modelo_id: card });
+
+        // (3) a auto-criação só roda com Categoria (`if (grupoId && d.categoria_principal_id)`); a RPC, chamada sem ela, recusa
+        await expect(criarCadastro(c, origem, card, { nome: "ITEST sem categoria" })).rejects.toMatchObject({ code: "P0001", message: "Informe grupo e categoria do produto." });
+        // (4) sem cadastro não há o que `gravarPrecoSeparado` chame (importado: lança antes de qualquer RPC; revenda: SEM_PRECO)
+        expect(await foto(c, origem, card)).toEqual(SEM_NADA);
+      });
+    });
+  }
+
+  it("saida_pa_botao_criar_produto (Produto Acabado): a pessoa escolhe a Categoria no rascunho, clica em 'Criar produto acabado' (criar_produto_no_card com a Categoria AINDA NÃO salva) e o Salvar seguinte (núcleo + _preco, Categoria junto) PASSA: Categoria, preço e cadastro ficam gravados", async () => {
+    await withTx(async (c) => {
+      const { card, cat } = await palco(c, "revenda");
+      // o Salvar direto continua sem saída (prova de controle: sem o botão, o mesmo Salvar de depois recusa)
+      await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
+
+      // o botão (`useRevendaPlanejamento.criarProdutoAcabado`): grupo e categoria vêm do rascunho; a RPC cria o cadastro JÁ LIGADO ao card, sem a Categoria estar salva no card
+      const produto = await criarCadastro(c, "revenda", card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat });
+      expect(typeof produto).toBe("string");
+      expect(await foto(c, "revenda", card)).toEqual({ ...SEM_NADA, cadastros: 1 }); // o botão não gravou a Categoria nem o preço no card
+
+      // o Salvar (agora com o cadastro de pé): `salvar_card_comprado_com_preco` grava Categoria e preço NA MESMA transação; o banco julga o Preço já gravado, então não falta nada
+      await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO)).resolves.toMatchObject({ modelo_id: card });
+      const depois = await foto(c, "revenda", card);
+      expect(depois.categoria).toBe(cat.cat);
+      expect(Number(depois.preco)).toBe(150);
+      expect(depois.cadastros).toBe(1);
+      const fixo = await um<{ fx: string | null }>(c, "SELECT preco_varejo_fixo::text AS fx FROM public.produtos_acabados WHERE id = $1", [produto]);
+      expect(Number(fixo.fx)).toBe(150);
+      // e o card, com o Preço cumprido, salva outras coisas pelo núcleo comum
+      await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "depois do preço" } })).resolves.toMatchObject({ modelo_id: card });
+    });
+  });
+
+  // BECO: o Produto Importado não tem o botão. A ordem real do Salvar acima (1)→(2) pára no núcleo do caminho de volta (`obrigatorios_faltando: preço`) ANTES da auto-criação (3), e o preço depende do cadastro (4).
+  // Quem o desbloquearia: o núcleo do caminho de volta aceitar a Categoria sem o Preço (ou a tela criar o cadastro antes do núcleo, ou um botão "Criar produto importado"). NÃO se conserta o banco aqui.
+  // O corpo abaixo é a SAÍDA que a tela deveria dar (Categoria + preço num Salvar só); hoje o 1º `expect` já falha, por isso fica `it.skip`. Quando o beco for fechado, troque por `it`.
+  it.skip("saida_pi (Produto Importado) — beco pré-existente: Categoria + preço digitados no Sheet saem em um Salvar (núcleo sem _preco aceita a Categoria, a tela cria o cadastro e grava o preço)", async () => {
+    await withTx(async (c) => {
+      const { card, cat } = await palco(c, "importado");
+      await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
+      // (2) hoje volta `obrigatorios_faltando: preco_venda_preenchido` e a sequência pára aqui
+      await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat } })).resolves.toMatchObject({ modelo_id: card });
+      await criarCadastro(c, "importado", card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat });
+      await expect(salvarComPreco(c, card, null, FIXO_VAREJO)).resolves.toMatchObject({ modelo_id: card });
+      expect(Number((await foto(c, "importado", card)).preco)).toBe(150);
+    });
+  });
+});
