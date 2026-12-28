@@ -1,7 +1,7 @@
 # Revisão Opus do PLANO do Deploy F (CQ do PCP), 28/dez (-03)
 
 - Plano revisado: `docs/superpowers/plans/2026-12-28-cq-pcp.md` em `07c5ccc7` (o HEAD andou para `ce20c253`, que só muda o ledger: o dono respondeu **A** na Expedição desfeita).
-- Regras: `.claude/equipe/projeto.md` existe só na pasta-mãe (`PLM + Criação/.claude/equipe/`), não na worktree; `revisor-forte.md` não existe. Valeram `projeto.md` + regras gerais. Lente React: não se aplica (revisão de plano, sem código de tela novo).
+- Regras: `.claude/equipe/projeto.md` existe só na pasta-mãe (`PLM + Criação/.claude/equipe/`), não na worktree; `revisor-forte.md` não existe. Valeram `projeto.md` + regras gerais. Lente React: NÃO carregada. A Parte B (T9–T15) foi lida só para conferir cobertura e contratos; a lente vale para a revisão de cada tarefa de tela.
 - Banco: base própria `revplanof` (`pg_dump`/`pg_restore` do `postgres` local por dentro do contêiner; `public` igual: 1109 funções, 604 gatilhos, 576 policies; 2 FKs a menos, já conhecidas). Apagada no fim. O `postgres` só foi lido: no fim, `salvar_config_loja = 7bfbf743`, `_auditoria_numjson_ok = 0562e18f`, `producao_cq_pcp` com 0 linhas, nenhuma função nova. Produção não foi tocada.
 - task-observer não foi invocado: agente de revisão só leitura, com escopo fechado pelo coordenador.
 
@@ -20,7 +20,9 @@ Nenhum achado CRÍTICO. São 3 IMPORTANTES, todos correções pontuais nas Taref
 - **Prova (revplanof, com os 3 gatilhos do plano já instalados como protótipo):** o modelo `537d98e9` (cad `44d8f729`) estava com a Expedição confirmada e `_cq_liberado = t`. Com o CQ do PCP `confirmado`, `salvar_terceirizados` foi chamado como usuário real, com os blocos de hoje + 1 bloco "Caseado" (`pos_costura`). Resultado: `_cq_liberado = f`, Expedição `confirmado/pendente`, **CQ do PCP segue `confirmado`**. Pela tabela direta, o `xmin` de `controle_qualidade` ficou o mesmo (8264720): nenhum gatilho disparou.
 - **Efeito:** é o cenário I4 que o dono mandou corrigir com A. O item some da lista e volta depois "confirmado".
 - **Correção (Tarefa 5):** a regra dos gatilhos é "cobrir TODA entrada do `_cq_liberado`", e não só os caminhos que desfazem a Expedição:
-  - 4º gatilho `trg_rebaixa_cq_pcp_serv`, `AFTER INSERT OR UPDATE OF ativo, categoria_terceirizado_id, cad_id ON producao_terceirizados FOR EACH ROW`, com `WHEN` de mudança real no UPDATE. O `salvar_terceirizados` põe `ativo` no SET de todo bloco a cada Salvar, então sem o `WHEN` o gatilho roda em todo Salvar do PCP.
+  - Mais 2 gatilhos em `producao_terceirizados`, `FOR EACH ROW`, no molde de `trg_aab_loja_fk_ins/_upd`. São 2 porque um gatilho `INSERT OR UPDATE` não pode ter `WHEN` que leia `OLD`:
+    - `trg_rebaixa_cq_pcp_serv_ins` (`AFTER INSERT`, sem `WHEN`);
+    - `trg_rebaixa_cq_pcp_serv_upd` (`AFTER UPDATE OF ativo, categoria_terceirizado_id, cad_id`, com `WHEN (OLD.ativo IS DISTINCT FROM NEW.ativo OR OLD.categoria_terceirizado_id IS DISTINCT FROM NEW.categoria_terceirizado_id OR OLD.cad_id IS DISTINCT FROM NEW.cad_id)`). O `salvar_terceirizados` põe essas colunas no SET de todo bloco a cada Salvar.
   - Teste `caminho_servico_pos_novo`: o roteiro acima → `pendente`.
   - `categorias_terceirizado.etapa` trocada no cadastro (ate_costura → pos_costura) afeta TODOS os cads daquele serviço. Ou entra um 5º gatilho, ou o Manual registra a exceção. Isso é pergunta a quem coordena.
   - O "Lançado" (`fn_rebaixa_lancado_cq`, que é o molde) tem o MESMO furo hoje. Isso é anterior ao F e é pergunta ao dono, não achado do F.
@@ -52,7 +54,9 @@ Nenhum achado CRÍTICO. São 3 IMPORTANTES, todos correções pontuais nas Taref
 - **Efeito:** a frase "Confirmou CQ do PCP" só aparece na coluna de descrição. O dono pediu (Q7) que apareçam "Confirmou/Reabriu … CQ do PCP".
 - **Correção:** escolha de quem coordena.
   - **(a)** manter `editou` e pôr os 3 arquivos na Tarefa 12, com teste de cada leitor; ou
-  - **(b)** usar os verbos que JÁ existem na lista fechada: `confirmou_cq` ("Confirmou o CQ", tom verde, já na prioridade de `_auditoria_verbo_grupo`) para Confirmar e `desmarcou_cq` para Reabrir. Não há verbo novo nem md5 novo. O título do grupo e o Excel ficam certos. O selo do detalhe continua "Editou", igual às linhas da Expedição de hoje. O filtro "Confirmou o CQ" passa a misturar Expedição e CQ do PCP, mas a entidade os separa.
+  - **(b)** usar os verbos que JÁ existem na lista fechada: `confirmou_cq` ("Confirmou o CQ", tom verde, já na prioridade de `_auditoria_verbo_grupo`) para Confirmar e `desmarcou_cq` para Reabrir. Não há verbo novo nem md5 novo.
+    - Limites: o Reabrir sairia "Desmarcou o CQ", e NÃO "Reabriu", então não atende o Q7 por inteiro. O selo do detalhe continua "Editou", igual às linhas da Expedição de hoje. O filtro "Confirmou o CQ" passa a misturar Expedição e CQ do PCP (a entidade os separa).
+    - Não conferi as fixtures de verbo (`audit-verbo-casos.ts`) para esta opção.
 - Nos dois casos, o teste da Tarefa 12 tem de ler a saída de `tituloDoGrupo`, da linha do Excel e do selo.
 
 ---
@@ -81,12 +85,16 @@ Fica de fora só `tam` × grade do produto, que a revisão já tinha marcado com
 
 **3. O ciclo de banco (CB) é seguro?** Sim no essencial: os inversos do rascunho funcionam (provado na revisão anterior), e a tabela está com 0 linhas. Falta fechar 3 pontos (M-1, M-2 e M-3).
 
+Cuidado na T5: a 999920 põe gatilhos em `controle_qualidade` e `cad` (e, com I-A, em `producao_terceirizados`), tabelas que a prévia 5190 USA. O "deploy-e não usa esses objetos" do ledger não vale para a T5. Regra: verde primeiro dentro da transação do teste (`aplicaCqPcp`), e só então aplicar no `postgres`.
+
 **4. Tarefa 2: editar a 999500, que já está no ar, é aceitável?**
-- **Sim, editar é aceitável. Uma migration nova NÃO resolve:**
-  - o problema é RE-RODAR o arquivo antigo no "soltar o degrau 2" (`campos-obrigatorios.md:30`);
-  - os textos de função que a 999500 cria continuam byte a byte iguais (`3ec8cdbd` e as 3 `_obrig_*`);
-  - na produção, nada rastreia o hash do arquivo aplicado: os kits conferem o md5 das funções, e não há `schema_migrations`;
-  - o precedente é o `d959ae09`. Esse foi feito antes de a 999500 ir ao ar, então este é o primeiro caso depois do ar.
+- **Sim, editar é aceitável.**
+  - **Por quê:** o problema é RE-RODAR o arquivo antigo no "soltar o degrau 2" (`campos-obrigatorios.md:30`). Depois do 71º, o freio só solta com o arquivo da deploy-f: a cópia antiga para no meio, e essa é a prova da I2.
+  - **A outra saída:** uma cópia inteira da 999500 num arquivo novo, rodada no lugar dela na sequência do "soltar", também funcionaria e não mexeria em nenhum pin. Editar ganha porque:
+    - a regra (`campos-obrigatorios.md:30`) já manda reaplicar "a 999500";
+    - os textos de função que o arquivo cria continuam byte a byte iguais (`3ec8cdbd` e as 3 `_obrig_*`);
+    - pelos scripts dos kits e pelo CLAUDE.md, nada no banco rastreia o hash do arquivo: o Passo 0 confere o md5 das funções e não há `schema_migrations` nos kits. Isso não foi conferido NA produção (proibido ler);
+    - o precedente `d959ae09` fez o mesmo, mas antes de a 999500 ir ao ar; este é o primeiro caso depois do ar.
 - **O 70º continua de pé, com 2 condições:**
   - **(i) Pin do arquivo:**
     - o `volta.sh` do 70º chama `pins_ok`, que confere o sha256 dos 92 arquivos fixados, entre eles a 999500 (`480e0684…`, `savepoints/deploy-e/kit/pins.txt:18`);
@@ -106,7 +114,7 @@ Fica de fora só `tam` × grade do produto, que a revisão já tinha marcado com
 | `voltar_cq_para_servico` | `pendente`, rev 2 |
 | Wipe | usa `SET LOCAL session_replication_role = replica`, e gatilho comum não dispara |
 | `fn_rebaixa_lancado_cq` | gatilho separado que não lê `producao_cq_pcp`; os dois coexistem |
-| Cascata `modelos → cad` | NÃO existe: `cad_modelo_id_fkey` é NO ACTION. `DELETE FROM modelos` com CAD → erro de FK. O card só sai depois do `excluir_cad`, e aí o `DELETE` do modelo leva o CQ do PCP pela FK em cascata (ver M-5) |
+| Cascata `modelos → cad` | NÃO existe: `cad_modelo_id_fkey` é NO ACTION. `DELETE FROM modelos` com CAD → erro de FK (provado). O `DELETE` do modelo depois do `excluir_cad` NÃO foi rodado: o card de teste parou antes em `lacrado_card_excluir` (ver M-5) |
 | Gatilho em `controle_qualidade` durante a cascata do `cad` | não acha mais o `cad` e sai sem fazer nada; o gatilho de `cad` (com `OLD.modelo_id`) cobre esse caso |
 | `fn_seg_loja_fk` no UPDATE de rebaixa | só dispara quando `tenant_id`/`modelo_id` mudam, então não atrapalha |
 | `_audit_acao` com `_critica=false` | engole a falha (vai para `audit_falhas`), e `_audit_critica('producao_cq_pcp', *)` = false |
@@ -140,19 +148,25 @@ Os furos que existem são I-A e I-B.
   - **Texto novo:** "1. ANTES de cada edição, desfaça com os inversos da SUA cópia de trabalho, que são os que casam com o que está aplicado (na 1ª vez da tarefa, são os do HEAD). Se o `_down` recusar (md5 vivo não casa), PARE e avise quem coordena: nunca afrouxe guarda nem force `_down_drop`."
 - **M-2, CB, `_down_drop` em todo ciclo:**
   - **O problema:** dropar e recriar 4 colunas de `tenant_config` exige ACCESS EXCLUSIVE no banco que a 5190 usa, e o `app.confirmo_apagar_cq_pcp='sim'` apagaria medidas que alguém tenha gravado na prévia.
-  - **Correção:** no CB, só o `_down` (a ida aceita o NEUTRO, provado pelo teste `ida_por_cima_do_neutro` da T1). O `_down_drop` fica só no Passo 1 da T1 e nos testes.
+  - **Correção:** o CB passa a usar só o `_down` DEPOIS que o teste `ida_por_cima_do_neutro` da T1 estiver verde. Esse teste ainda não existe, e a ida por cima do NEUTRO nunca foi testada. Até lá, o CB mantém o `_down_drop`. Depois disso, o `_down_drop` fica só nos testes.
 - **M-3, `md5-cq-pcp.sh` (T1):** o arquivo da 999900 tem `BEGIN;`/`COMMIT;`, e rodá-lo "numa transação desfeita" por `psql` deixaria o COMMIT gravar no `postgres` uma cópia com as guardas desligadas. Correção: o script tira o `BEGIN`/`COMMIT` pelo `semTransacao` de `tests/integration/mig-txn.ts` (ou pela mesma regra) e recusa arquivo sem exatamente 1 de cada.
 - **M-4, T2 e T8, arquivos e kit:**
   - **Arquivos da T2:** "`:54-70` (só a guarda)" está incompleto. O md5 sucessor aparece em 3 lugares: a guarda (54-67), o "não redefinir" (`:161`, `IS DISTINCT FROM 'e7133f6e…'`) e a pós-condição (`:674-681`).
   - **Prova (revplanof):** `994000_down → 994000 → 998600 →` 999500 com SÓ a guarda trocada passou, deixou `salvar_config_loja = 3ec8cdbd` e perdeu as chaves `cq_pcp_*` e `nasce_dev_*`, e a pós-condição aceitou. O teste `sucessor_999900` da T2 pega isso, por isso é MENOR.
   - **Correção dos arquivos:** listar os 3 trechos. Com `sucessores text[]`, comparar com `v <> ALL (coalesce(r.sucessores, '{}'))`. `NOT (v = ANY(NULL))` dá NULL e ABRIRIA a guarda das outras 3 funções. O teste `freio` atual, "a ida da 999500 recusa o NEUTRO", tem de seguir verde.
   - **Kit do 71º (T8):** o kit herdado PARA com a 999500 modificada (`confere_supabase_so_esta_frente` só aceita arquivo novo (A); `migrations_alem_da_base` a poria na ida). A T8 tem de dizer: "999500 = Modified, fixada no `pins.txt` do 71º, NÃO roda na ida (fica para soltar o freio); `migrations_alem_da_base` com `--diff-filter=A`".
-- **M-5, T5:** o teste `excluir_modelo_com_cq_confirmado` parte de uma cascata que não existe (prova acima). Reescrever: "`excluir_cad` (PA confirmado) → uma linha 'Reabriu (Expedicao desfeita)' com o autor; depois `DELETE` do modelo sem CAD → o CQ do PCP sai pela FK em cascata, sem erro".
-- **M-6, T15:** `ColabTabela` (`useColabRegistro.ts:26`) não tem `"producao_cq_pcp"`. A T15 tem de dizer `tabela: "producao_cq_pcp"`, `filtroColuna: "modelo_id"`, `registroId: modeloId`. Ouvindo `modelos`, o aviso de "outra pessoa salvou" nunca viria. O canal escuta `event: "*"`, então o 1º gravar (INSERT) e a rebaixa (UPDATE) chegam. A policy da presença só exige loja + canal não vazio, então nada muda no banco.
+- **M-5, T5:** o teste `excluir_modelo_com_cq_confirmado` parte de uma cascata que não existe (prova acima).
+  - **Reescrever:** "`excluir_cad` (PA confirmado) → uma linha 'Reabriu (Expedicao desfeita)' com o autor; depois `DELETE` do modelo sem CAD → o CQ do PCP sai pela FK em cascata, sem erro".
+  - **Palco:** o card do teste tem de estar livre de `fn_lacrado_card_excluir` E de `fn_seg_card_com_oc` (este recusa card com item de OC quando há usuário logado, o que vale para todo PA recebido). Num PA real, o card nem sai pelo site, então rode o `DELETE` sem JWT, como dono da tabela, ou use um PP.
+- **M-6, T15:** `ColabTabela` (`useColabRegistro.ts:26`) não tem `"producao_cq_pcp"`. A T15 tem de dizer `tabela: "producao_cq_pcp"`, `filtroColuna: "modelo_id"`, `registroId: modeloId`. Ouvindo `modelos`, o aviso de "outra pessoa salvou" nunca viria. O canal escuta `event: "*"`, então o 1º gravar (INSERT) e a rebaixa (UPDATE) chegam. A policy `segb_canal_loja_sel` (`qual` lido no banco) exige só `t:`, a loja do usuário e um 3º pedaço não vazio, então o canal novo não precisa de nada no banco.
 - **M-7, T13:** a lista depende de `_cq_liberado`, que lê `producao_terceirizados`. Acrescentar `producao_terceirizados` às tabelas que invalidam `"pcp-cq-list"`.
 - **M-8, T1, helper:** `aplicaCqPcp` "sem efeito se viva" olha só a 999900. Com a 999900 viva e a 999920 ainda não aplicada, os testes da T5 rodariam sem os gatilhos. Conferir cada migration pela sua própria sentinela.
 
 ## O que verifiquei e rodei
+- **Contratos das tarefas:**
+  - colunas e FKs do `select` da T13 existem no banco (`subcategoria1_id`, `categoria_principal_id → categorias_produto.grupo_id → grupos_produto`, `semana`, `molde`, `cad_grades.variante_numero/grades_reais/grade_total_real`);
+  - os símbolos que a T2 e a T7 citam existem (`SUCESSORAS_POS_OBRIG`, `LOSSG_SUCESSORAS`, `SIG_SALVAR_CONFIG_LOJA`, `voltaObrigAuditoriaSePreciso`);
+  - `comoUsuario` existe, mas em outros arquivos de teste, e não em `seg-b-helpers.ts`, como o plano diz.
 - Li o plano inteiro, a spec, a revisão do rascunho, o ledger (até `ce20c253`) e `cq-e-direcionamento.md`.
 - **Banco:**
   - `_cq_liberado`, `fn_rebaixa_lancado_cq` e os gatilhos de `cad`, `controle_qualidade` e `producao_terceirizados`;
