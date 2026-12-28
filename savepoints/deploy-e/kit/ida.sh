@@ -156,6 +156,15 @@ LOG="$BKP_RAIZ/ida-$(date +%Y%m%d-%H%M%S).log"
 case "$SIT" in
   POS-IDA|POS-CHAVE)
     echo; echo "O banco JÁ está pronto ($SIT)."; garante_registro_do_backup
+    # A 999800 fica FORA da cadeia (não tem volta): o banco pode estar em POS-IDA/POS-CHAVE com alguma _bkp_ aberta de novo (m999800=ANTES).
+    # Nesse caso reaplica a 999800 (idempotente: liga RLS e tira grants das _bkp_), confere e só então segue. Sem isso o portão/chave não liberam.
+    if [ "$(resultado "$SAIDA" m999800)" != "DEPOIS" ]; then
+      echo "⚠️  999800 em ANTES: $(resultado "$SAIDA" bkp_sem_rls) tabela(s) _bkp_ sem RLS / $(resultado "$SAIDA" bkp_com_grant) com grant aberto. Reaplicando a 999800 (idempotente)."
+      pede_palavra "Reaplicar a $(nome_mig 999800)?" "SIM"
+      IDA_FASE="aplicando"; aplica_mig 999800 "$POS"; IDA_FASE="fim"
+      [ "$(resultado "$OUTV" m999800)" = "DEPOIS" ] || die "depois de reaplicar a 999800 ainda há _bkp_ aberta (sem_rls=$(resultado "$OUTV" bkp_sem_rls), com_grant=$(resultado "$OUTV" bkp_com_grant)). Log: $LOG"
+      echo "   999800: as _bkp_ estão fechadas ✔"
+    fi
     [ "$SIT" = "POS-CHAVE" ] || echo "Próximos passos: ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID> → conferências → ./chave.sh"
     exit 0 ;;
   PRE-IDA|MEIO-IDA) ;;

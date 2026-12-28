@@ -27,6 +27,7 @@ case "$SIT" in
   POS-IDA) ;;
   *) die "banco em '$SIT' (a chave só entra com o banco em POS-IDA, depois do site novo). Nada foi aplicado." ;;
 esac
+[ "$(resultado "$SAIDA" m999800)" = "DEPOIS" ] || die "banco em POS-IDA mas a 999800 está ANTES (tabela _bkp_ aberta): rode ./ida.sh (reaplica a 999800) antes da chave. Nada foi aplicado."
 
 echo "== site no ar: tem de ser o NOVO (≠ 69º) e o mesmo do marcador do portão (--no-ar) =="
 le_versao_ativa "$(dir_wrangler)"

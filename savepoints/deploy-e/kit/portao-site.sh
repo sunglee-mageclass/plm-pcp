@@ -30,6 +30,7 @@ if [ "$NO_AR" = "1" ]; then
   SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "Passo 0 não está limpo"; }
   SIT="$(resultado "$SAIDA" situacao)"
   [ "$SIT" = "POS-IDA" ] || die "banco em '$SIT' (esperado POS-IDA)."
+  [ "$(resultado "$SAIDA" m999800)" = "DEPOIS" ] || die "banco em POS-IDA mas a 999800 está ANTES (tabela _bkp_ aberta): rode ./ida.sh (reaplica a 999800) e depois este portão."
   le_versao_ativa "$(dir_wrangler)"
   confere_site_novo_no_ar
   LC_ALL=C grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<<"$VERSAO_INFORMADA" || die "Version ID inválido: '$VERSAO_INFORMADA'"
@@ -85,6 +86,7 @@ echo "== 1/7 banco e git conferidos (Passo 0 inteiro) =="
 SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "Passo 0 não está limpo"; }
 SIT="$(resultado "$SAIDA" situacao)"
 [ "$SIT" = "POS-IDA" ] || die "banco em '$SIT' (o site novo só com o banco em POS-IDA: rode ./ida.sh ANTES do site)."
+[ "$(resultado "$SAIDA" m999800)" = "DEPOIS" ] || die "banco em POS-IDA mas a 999800 está ANTES (tabela _bkp_ aberta): rode ./ida.sh (reaplica a 999800) e depois este portão."
 kit_esquece_conexao
 REF="$(site_ref)"
 echo "OK git/banco: SITE_REF=$REF | situação POS-IDA (posição $POS_BANCO; a chave 999890 vem DEPOIS do site, ./chave.sh)."

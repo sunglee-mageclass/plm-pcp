@@ -63,6 +63,17 @@ upd_modelo_id() { sql1 "SELECT string_agg(t || '=' || has_column_privilege('auth
   echo "   UPDATE de modelo_id por authenticated: $(upd_modelo_id)"
   retrato "$SP/r1.tsv"
 
+  passo "4b. _bkp_ aberta de novo com o banco em POS-IDA (a 999800 não tem volta) → portão e chave PARAM; ./ida.sh reaplica a 999800"
+  "$KIT_DIR/gerar-estados.sh" --local-copia "$DB" --furo 2>&1 | grep -E '^(OK|PARE)' | cut -c1-160
+  "$KIT_DIR/passo0.sh" --local-copia "$DB" --so-banco 2>&1 | grep '^VEREDITO' | cut -c1-120
+  printf 'data x\nversao_no_ar 11111111-2222-3333-4444-555555555555\nmodo ensaio\nalvo 127.0.0.1:54422/%s\n' "$DB" > "$BKP/site-no-ar-conferido.txt" 2>/dev/null || { mkdir -p "$BKP"; chmod 700 "$BKP"; printf 'data x\nversao_no_ar 11111111-2222-3333-4444-555555555555\nmodo ensaio\nalvo 127.0.0.1:54422/%s\n' "$DB" > "$BKP/site-no-ar-conferido.txt"; }
+  espera_pare env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/voutra.json" "$KIT_DIR/chave.sh" --local-copia "$DB" --sim
+  rm -f "$BKP/site-no-ar-conferido.txt"
+  espera_pare env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v69.json" "$KIT_DIR/portao-site.sh" --local-copia "$DB" --sim
+  env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v69.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim 2>&1 | grep -E '^(O banco JÁ|⚠️|<<<|   999800|PARE)' | cut -c1-200
+  "$KIT_DIR/passo0.sh" --local-copia "$DB" --so-banco 2>&1 | grep '^VEREDITO' | cut -c1-120
+  retrato "$SP/r1b.tsv"; igual "$SP/r1.tsv" "$SP/r1b.tsv" "a 999800 reaplicada não mexeu no resto do catálogo"
+
   passo "5a. Chave com o site ainda no 69º → tem de PARAR"
   espera_pare env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v69.json" "$KIT_DIR/chave.sh" --local-copia "$DB" --sim
 
@@ -96,6 +107,20 @@ upd_modelo_id() { sql1 "SELECT string_agg(t || '=' || has_column_privilege('auth
   "$KIT_DIR/passo0.sh" --local-copia "$DB" > "$SP/p0-6.txt" 2>&1 || { tail -20 "$SP/p0-6.txt"; echo FALHOU; exit 1; }
   sit "$SP/p0-6.txt" POS-IDA
   retrato "$SP/r3.tsv"; igual "$SP/r1.tsv" "$SP/r3.tsv" "a 2ª ida deixou o catálogo idêntico ao da 1ª"
+
+  passo "8b. Obrigação 3: 55P03 na 999808 = retomada SÓ da 808, sem portão (simulado: 999808_down + _down_drop deixam a posição 31)"
+  psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$KIT_DIR/../../../supabase/rollback/20261231999808_seg_b_item_recebido_produto_down.sql" > /dev/null
+  psql -X -q -v ON_ERROR_STOP=1 "$URL" -c "SET app.confirmo_apagar_seg_b='sim'" -f "$KIT_DIR/../../../supabase/rollback/20261231999808_seg_b_item_recebido_produto_down_drop.sql" > /dev/null
+  "$KIT_DIR/passo0.sh" --local-copia "$DB" --so-banco > "$SP/p0-8b.txt" 2>&1 || true
+  grep '^VEREDITO' "$SP/p0-8b.txt" | cut -c1-120
+  if grep -q '^VEREDITO ok. situacao=MEIO-IDA posicao=31 ' "$SP/p0-8b.txt"; then
+    env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v69.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim > "$SP/ida3.txt" 2>&1 || { tail -30 "$SP/ida3.txt"; echo "FALHOU: retomada da 808"; exit 1; }
+    grep -E '^(── PASSO|<<< 2026|== PORT|=== OK)' "$SP/ida3.txt" | cut -c1-160
+    [ "$(grep -c '^<<< 2026' "$SP/ida3.txt")" = "1" ] && ! grep -q 'PORTÃO' "$SP/ida3.txt" && echo "   CONFERE: só a 999808 rodou, sem portão" || { echo "FALHOU: a retomada não rodou só a 808 sem portão"; exit 1; }
+    "$KIT_DIR/passo0.sh" --local-copia "$DB" > "$SP/p0-8c.txt" 2>&1 || { tail -20 "$SP/p0-8c.txt"; echo FALHOU; exit 1; }
+    sit "$SP/p0-8c.txt" POS-IDA
+    retrato "$SP/r4.tsv"; igual "$SP/r1.tsv" "$SP/r4.tsv" "depois da retomada da 808 o catálogo é o da 1ª ida"
+  else echo "   ACHADO: depois de 999808_down + _down_drop o banco NÃO está na posição 31 (veja acima); retomada não ensaiada"; exit 1; fi
 
   echo; echo "════════ ENSAIO DO BANCO: TUDO CONFERE (o banco $DB ficou em POS-IDA, pronto para o portão do site em modo ensaio) ════════"
 } 2>&1 | tee "$SAIDA"
