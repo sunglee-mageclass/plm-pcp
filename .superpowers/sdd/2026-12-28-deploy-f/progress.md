@@ -11,3 +11,4 @@
 - Plano reescrito (Fable): 946f8369 + 07c5ccc7, 17 tarefas (1–8 banco/Opus; 9–17 tela). T5 (Expedição desfeita, escrita com A) e T6 (confirmar sem medida, parâmetro) aguardam o dono; T8/T16 dependem delas.
 - Decisões do planejador a validar na revisão: sem verbo novo na Auditoria (salvou/editou + frase fixa); registro_id = modelo; salvar idêntico não grava; canal de colaboração pelo id do modelo; 999920 nova para a T5.
 - Revisão Opus do plano despachada → revisao-plano.md.
+- DONO respondeu A (chat, 28/dez ~15h40): Expedição desfeita → CQ do PCP volta sozinho a pendente com as medidas guardadas. T5 fica como está escrita (opção A). Pergunta 2/2 (confirmar sem medida) no painel m-deploy-f-p4-confirmar-sem-medida.
