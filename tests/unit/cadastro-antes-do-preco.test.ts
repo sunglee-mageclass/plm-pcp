@@ -58,18 +58,29 @@ describe("decidirCadastroAntesDoSalvar", () => {
   });
 });
 
-describe("revDepoisDeCriarCadastro", () => {
-  it("aceita o congelado (card com REF: a criação não mexe no card) e o congelado + 1 (card sem REF: a REF do produto é copiada)", () => {
-    expect(revDepoisDeCriarCadastro(1, 1)).toBe(1);
-    expect(revDepoisDeCriarCadastro(1, 2)).toBe(2);
+describe("revDepoisDeCriarCadastro (SÓ o incremento esperado para o caso)", () => {
+  it("card que JÁ tinha REF: a criação não mexe no card — só o rev IGUAL ao congelado passa", () => {
+    expect(revDepoisDeCriarCadastro(1, 1, true)).toBe(1);
+    expect(revDepoisDeCriarCadastro(7, 7, true)).toBe(7);
   });
-  it("outro valor = alguém salvou no meio: não aceita (vira o P0409 de verdade)", () => {
-    expect(revDepoisDeCriarCadastro(1, 3)).toBeNull();
-    expect(revDepoisDeCriarCadastro(5, 4)).toBeNull();
+  it("card SEM REF: a criação copia a REF do produto para o card (+1) — só o congelado + 1 passa", () => {
+    expect(revDepoisDeCriarCadastro(1, 2, false)).toBe(2);
+    expect(revDepoisDeCriarCadastro(7, 8, false)).toBe(8);
+  });
+  it("OUTRA PESSOA grava no meio: o +1 dela NÃO passa por o incremento da criação (card com REF: +1 ≠ +0; card sem REF: +2 ≠ +1) — vira P0409", () => {
+    expect(revDepoisDeCriarCadastro(1, 2, true)).toBeNull(); // só a gravação alheia (+1) num card que já tinha REF
+    expect(revDepoisDeCriarCadastro(1, 3, true)).toBeNull();
+    expect(revDepoisDeCriarCadastro(1, 3, false)).toBeNull(); // a alheia (+1) + a da criação (+1)
+    expect(revDepoisDeCriarCadastro(1, 4, false)).toBeNull();
+  });
+  it("o rev não pode ficar atrás nem faltar o incremento esperado", () => {
+    expect(revDepoisDeCriarCadastro(5, 4, true)).toBeNull();
+    expect(revDepoisDeCriarCadastro(5, 4, false)).toBeNull();
+    expect(revDepoisDeCriarCadastro(5, 5, false)).toBeNull(); // card sem REF e o rev não subiu: algo estranho, não segue
   });
   it("sem `rev` congelado ou sem leitura: não aceita", () => {
-    expect(revDepoisDeCriarCadastro(null, 2)).toBeNull();
-    expect(revDepoisDeCriarCadastro(1, null)).toBeNull();
+    expect(revDepoisDeCriarCadastro(null, 2, false)).toBeNull();
+    expect(revDepoisDeCriarCadastro(1, null, true)).toBeNull();
   });
 });
 
@@ -110,6 +121,7 @@ describe("âncoras de fonte — usePlanejamentoSave", () => {
     expect(codigo).toContain('(eCad as any).etapaFalha = "cadastro"');
     expect(codigo).toContain('e?.etapaFalha === "cadastro"');
     expect(codigo).toContain("if (!refDigitada) delete payload.ref;");
+    expect(codigo).toContain("revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef)");
     expect(codigo).toContain("compradoTemCadastro(decisao.familia, modeloId)");
   });
 });

@@ -192,30 +192,39 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
   }
 
   // CORREÇÃO 2 (Deploy E, achado da revisão final): a tela agora CRIA O CADASTRO ANTES do Salvar (Categoria do rascunho) quando o Preço é exigido e o card comprado não tem cadastro; depois segue o caminho com preço.
-  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: 1 → 2); com o `rev` velho o Salvar
-  // dá P0409. A tela, por isso, relê o `rev` DEPOIS de criar (e só o aceita se for o de antes ou o de antes + 1; outro valor = alguém salvou no meio, volta ao P0409 de verdade).
+  // `revAntes` = o `rev` que a tela congelou ANTES de criar o cadastro. Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card sem REF: +1; card que já tinha REF: +0 — medido aqui, nos 3 casos);
+  // com o `rev` velho o Salvar dá P0409. A tela relê o `rev` DEPOIS de criar e só o aceita se for EXATAMENTE o esperado para o caso (`revDepoisDeCriarCadastro`: +0 com REF no card, +1 sem); qualquer outro valor é
+  // outra pessoa salvando no meio e volta ao P0409 de verdade.
   const refs = async (c: Client, origem: OrigemComprada, card: string) =>
     (await um<{ card: string | null; produto: string | null }>(c, `SELECT m.ref AS card, p.ref AS produto FROM public.modelos m LEFT JOIN public.${tabelaProduto(origem)} p ON p.modelo_id = m.id WHERE m.id = $1`, [card]));
   const revDe = async (c: Client, card: string): Promise<number> => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
+  /** Os 3 jeitos de a REF chegar: o card já tem uma; não tem e a pessoa nada digitou (o produto gera a dele); não tem e a pessoa digitou no rascunho (a tela manda a digitada em `criar_produto_no_card`). `delta` = quanto o `rev` sobe. */
+  const CASOS_REF = [
+    { id: "sem REF no card", cardRef: null, refDigitada: null, delta: 1 },
+    { id: "COM REF no card", cardRef: "ITEST-REF-FIXA", refDigitada: null, delta: 0 },
+    { id: "REF digitada no rascunho", cardRef: null, refDigitada: "ITEST-REF-DIGITADA", delta: 1 },
+  ] as const;
+  const poRef = async (c: Client, card: string, ref: string): Promise<void> => semJwt(c, async () => {
+    await c.query("SET LOCAL session_replication_role = replica");
+    await c.query("UPDATE public.modelos SET ref = $2 WHERE id = $1", [card, ref]);
+    await c.query("SET LOCAL session_replication_role = origin");
+  });
   for (const origem of ["revenda", "importado"] as const) {
-    for (const comRef of [false, true]) {
-      it(`nova_ordem_da_tela (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): cria o cadastro pela Categoria do rascunho; o Salvar com o rev congelado ANTES dá P0409 e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
+    for (const k of CASOS_REF) {
+      it(`nova_ordem_da_tela (${NOME[origem]}, ${k.id}): cria o cadastro pela Categoria do rascunho; o rev sobe EXATAMENTE ${k.delta}; o Salvar com o rev congelado ANTES dá P0409 (quando sobe) e com o rev relido DEPOIS passa — Categoria, preço e cadastro gravados, REF do card = REF do produto`, async () => {
         await withTx(async (c) => {
           const { card, cat } = await palco(c, origem);
-          if (comRef) {
-            await semJwt(c, async () => { await c.query("SET LOCAL session_replication_role = replica"); await c.query("UPDATE public.modelos SET ref = 'ITEST-REF-FIXA' WHERE id = $1", [card]); await c.query("SET LOCAL session_replication_role = origin"); });
-          }
+          if (k.cardRef) await poRef(c, card, k.cardRef);
           const revAntes = await revDe(c, card);
           // sem cadastro, o Salvar com preço continua recusado (é o que a tela evita criando antes o cadastro)
           await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
 
-          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
+          const ref = k.cardRef ?? k.refDigitada; // a tela manda a REF que o card já tem, ou a digitada
+          const produto = await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(ref ? { ref } : {}) });
           expect(typeof produto).toBe("string");
           const revDepois = await revDe(c, card);
-          expect([revAntes, revAntes + 1], "a criação do cadastro sobe o rev em no máximo 1").toContain(revDepois);
-          // eslint-disable-next-line no-console
-          console.log(`[${origem}${comRef ? " com REF" : ""}] rev antes=${revAntes} depois da criação=${revDepois}`);
-          if (revDepois !== revAntes) {
+          expect(revDepois - revAntes, `o rev sobe ${k.delta} (${k.id})`).toBe(k.delta);
+          if (k.delta > 0) {
             await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revAntes)).rejects.toMatchObject({ code: "P0409" });
           }
 
@@ -228,6 +237,27 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
           const r = await refs(c, origem, card);
           expect(r.card, "a REF do card é a do produto").toBe(r.produto);
           expect(r.card).not.toBeNull();
+          if (ref) expect(r.card).toBe(ref);
+        });
+      });
+    }
+
+    // OUTRA PESSOA grava o card ENTRE o congelamento do rev e a criação do cadastro: o rev relido não é o esperado (a tela vira P0409 de verdade). Prova no banco: o rev de depois NÃO bate com o esperado em nenhum dos 2 casos de REF,
+    // e salvar com o rev congelado dá P0409 (o Salvar não passa por cima da gravação alheia).
+    for (const comRef of [false, true]) {
+      it(`outra_pessoa_grava_no_meio (${NOME[origem]}, card ${comRef ? "COM" : "SEM"} REF): o rev relido depois da criação NÃO é o esperado (congelado + ${comRef ? 0 : 1}) e o Salvar com o rev congelado dá P0409`, async () => {
+        await withTx(async (c) => {
+          const { card, cat } = await palco(c, origem);
+          if (comRef) await poRef(c, card, "ITEST-REF-FIXA");
+          const revCongelado = await revDe(c, card);
+          const esperado = revCongelado + (comRef ? 0 : 1);
+          // a outra pessoa grava o card (o rev sobe por gatilho)
+          await semJwt(c, async () => { await c.query("UPDATE public.modelos SET observacoes_gerais = 'outra pessoa' WHERE id = $1", [card]); });
+          expect(await revDe(c, card), "a gravação alheia sobe o rev").toBeGreaterThan(revCongelado);
+          await criarCadastro(c, origem, card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat, ...(comRef ? { ref: "ITEST-REF-FIXA" } : {}) });
+          const relido = await revDe(c, card);
+          expect(relido, "o rev relido NÃO bate com o esperado: a tela não o aceita").not.toBe(esperado);
+          await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO, revCongelado)).rejects.toMatchObject({ code: "P0409" });
         });
       });
     }

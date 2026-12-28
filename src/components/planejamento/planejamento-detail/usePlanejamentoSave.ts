@@ -673,7 +673,7 @@ export function usePlanejamentoSave({
       // grava DEPOIS da auto-criação do produto, pelo passo separado (`gravarPrecoSeparado`), como antes da 9B. Vale também no card existente.
       let precoPeloCaminhoAntigo = false;
       // Correção 2 do Deploy E: o cadastro do produto que ESTE Salvar criou ANTES do núcleo (card comprado sem cadastro com o Preço exigido); vira o `autoProduto` do aviso de sucesso.
-      let criouCadastroAntes: { tela: "Produto Acabado" | "Produto Importado" } | null = null;
+      let criouCadastroAntes: { tela: "Produto Acabado" | "Produto Importado"; cardTinhaRef: boolean } | null = null;
       // Card NOVO: falhas dos passos pós-INSERT (tecidos/insumos/grade/M.O.), juntadas e lançadas UMA vez no fim (M1/M2).
       const falhasCriacao: FalhaPosCriacao[] = [];
       // #Erro marcado nas etapas seguintes: vem do retorno da RPC do núcleo (`revisao_marcada`); card novo nunca marca.
@@ -792,7 +792,7 @@ export function usePlanejamentoSave({
                   const refDigitada = podeEditarDev && refEditavel ? (d.ref ?? "").trim() : "";
                   const criado = await criarCadastroAntesDoSalvar({ familia: decisao.familia, modeloId, grupoId: decisao.grupoId, d, refDigitada });
                   if (criado.resultado === "criado") {
-                    criouCadastroAntes = { tela };
+                    criouCadastroAntes = { tela, cardTinhaRef: !!criado.refDoCard };
                     dicaCadastroRef.current = { texto: textoCadastroCriadoAgora(tela, faltaPreco(exigidosObrig ?? [])), soComPreco: false, criou: true };
                     // o produto e o card mudaram no banco: as telas que os leem se refazem (o `onSuccess` pode não rodar se o Salvar for recusado logo abaixo)
                     for (const k of [["pa-produto-modelo", modeloId], ["plan-comprado-produto", modeloId], ["plan-kanban-cond", modeloId]]) void qc.invalidateQueries({ queryKey: k });
@@ -806,10 +806,10 @@ export function usePlanejamentoSave({
               throw eCad;
             }
             if (criouCadastroAntes) {
-              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for o congelado ou o seguinte; outro valor = alguém salvou no meio (P0409 de verdade).
+              // Criar o cadastro sobe o `rev` do card (a REF do produto copiada para ele): o Salvar segue com o `rev` de DEPOIS, só se for EXATAMENTE o esperado (+0 se o card já tinha REF, +1 se não); outro valor = alguém salvou no meio (P0409 de verdade).
               let revAgora: number | null = null;
               try { revAgora = await lerRevDoCard(modeloId); } catch { revAgora = null; }
-              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora);
+              const revOk = revDepoisDeCriarCadastro(revCongelado, revAgora, criouCadastroAntes.cardTinhaRef);
               if (revOk === null) {
                 const conflito: any = new Error("conflito_versao: o registro foi salvo por outra pessoa");
                 conflito.code = "P0409";

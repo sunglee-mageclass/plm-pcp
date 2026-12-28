@@ -60,13 +60,14 @@ export function decidirCadastroAntesDoSalvar(i: {
 }
 
 /**
- * Criar o cadastro SOBE o `rev` do card quando o vínculo copia a REF do produto para o card (card sem REF: +1; card com REF: +0 — provado no teste de integração). O Salvar que segue precisa do `rev` de DEPOIS da criação,
- * senão o banco dá P0409. Só se aceita o `rev` relido quando é o congelado ou o congelado + 1: qualquer outro valor é outra pessoa salvando no meio, e aí o certo é o P0409 de verdade (a tela relê, mescla e tenta de novo).
- * `null` = não aceita.
+ * Criar o cadastro SOBE o `rev` do card SÓ quando o vínculo escreve a REF no card (card SEM REF: +1, com a REF gerada pelo produto ou a digitada; card que JÁ tinha REF: +0) — medido no banco em
+ * `tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts` ("nova_ordem_da_tela", nos 3 casos). O Salvar que segue precisa do `rev` de DEPOIS da criação, senão o banco dá P0409. Só se aceita o `rev` relido quando
+ * é EXATAMENTE o esperado para o caso (`cardTinhaRef` = o card já tinha REF quando o cadastro foi criado: congelado + 0; senão congelado + 1). Qualquer outro valor — inclusive o "+1" de uma gravação de OUTRA pessoa no meio,
+ * que não pode passar por o incremento da própria criação — vira `null` = P0409 de verdade (a tela relê, junta e tenta de novo). Sugestão para depois (fora desta rodada, mexe no banco): a RPC devolver o `rev` novo.
  */
-export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null): number | null {
+export function revDepoisDeCriarCadastro(revCongelado: number | null, revRelido: number | null, cardTinhaRef: boolean): number | null {
   if (revCongelado === null || revRelido === null) return null;
-  return revRelido === revCongelado || revRelido === revCongelado + 1 ? revRelido : null;
+  return revRelido === revCongelado + (cardTinhaRef ? 0 : 1) ? revRelido : null;
 }
 
 /** O produto da família já existe para este card? Leitura com erro LANÇA (nunca vira "não tem" e cria um 2º espelho). */
