@@ -15,7 +15,7 @@ import { isDeepStrictEqual } from "node:util";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { kanbanChaveDesligada } from "./loja-fixture";
-import { LOSSG_ARQUIVOS, LOSSG_ORDEM, LOSSG_ATE_PADRAO, LOSSG_REG, aplicaLossg, blocoViva, comChaveLigada, lossgViva, voltaLossgSePreciso, voltaSucessorasSePreciso } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_ORDEM, LOSSG_ATE_PADRAO, LOSSG_REG, aplicaLossg, blocoViva, comChaveLigada, isolaLinhasQueMudariamABaixa, lossgViva, voltaLossgDepoisDe, voltaLossgSePreciso, voltaSucessorasSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -192,16 +192,21 @@ async function aplica420(c: Client) {
 }
 async function aplica430(c: Client) {
   await aplica420(c);
-  if (await todasEm(c, R430, "depois")) return;
-  try {
-    await aplicarArquivo(c, A430.mig);
-  } finally {
-    await zeraTravas(c);
+  if (!(await todasEm(c, R430, "depois"))) {
+    try {
+      await aplicarArquivo(c, A430.mig);
+    } finally {
+      await zeraTravas(c);
+    }
   }
+  // "aplica430" = o estado EXATO da 430000: a cópia tem a 440000 e a 450000 no ar (chave `_explosao_semente_vazia()` LIGADA) e os testes daqui partem da chave DESLIGADA. LIFO, com a confirmação da volta que o harness da LOSS passa
+  // (as 2 linhas da Loja Debugger 64-A fazem a 450000_down/440000_down PARAREM sem ela); a txn do teste desfaz tudo no fim. No-op sem nada por cima.
+  await voltaLossgDepoisDe(c, "430000");
 }
 /** Volta a 430000 (se alguma das 5 estiver no DEPOIS) — a ordem LIFO: ela sai ANTES da 420000. */
 async function desfaz430(c: Client) {
-  await voltaSucessorasSePreciso(c); // as sucessoras (ex.: a 700000) saem antes da 430000
+  // LIFO: as sucessoras (ex.: a 700000) E os blocos da LOSS por cima da 430000 (440000, 450000: na cópia a 450000 está no ar, com a chave `_explosao_semente_vazia()` LIGADA) saem antes — o `_down` da 430000 recusa (`lossg430_down`) com eles vivos
+  await voltaLossgDepoisDe(c, "430000");
   let viva = false;
   for (const [sig, m] of Object.entries(R430.MD5)) if ((await md5De(c, sig)) === m.depois) viva = true;
   if (!viva) return;
@@ -212,7 +217,7 @@ async function desfaz430(c: Client) {
   }
 }
 async function desfaz420(c: Client) {
-  await voltaSucessorasSePreciso(c); // idem: a 420000 só desfaz sobre o texto dela
+  await voltaLossgDepoisDe(c, "420000"); // idem: a 420000 só desfaz sobre o texto dela (430000, 440000, 450000 e as sucessoras saem antes)
   try {
     await aplicarArquivo(c, A420.down);
   } finally {
@@ -501,6 +506,7 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — ida/volta no harness (txn
   it("`comChaveLigada` liga a chave só dentro do bloco e devolve o texto EXATO (md5 da 420000) — mesmo se o bloco falhar", async () => {
     await withTx(async (c) => {
       await aplica420(c);
+      await voltaLossgDepoisDe(c, "420000"); // a cópia tem a 430000, a 440000 e a 450000 por cima (chave LIGADA): o teste parte da chave DESLIGADA (estado da 420000); a txn desfaz tudo no fim
       const chave = async () => (await um<{ v: boolean }>(c, `select public._explosao_semente_vazia() v`)).v;
       expect(await chave()).toBe(false);
       await comChaveLigada(c, async () => expect(await chave()).toBe(true));
@@ -1612,6 +1618,7 @@ const chaveValor = async (c: Client) => (await um<{ v: boolean }>(c, `select pub
 async function aplica440(c: Client) {
   await aplica430(c);
   if (await todasEm(c, R440, "depois")) return;
+  await isolaLinhasQueMudariamABaixa(c); // a ida da 440000 recusa (`lossg_baixa_mudaria`) com as 2 linhas da Loja Debugger 64-A da cópia; isoladas NA txn do teste (nada é apagado da cópia)
   try {
     await aplicarArquivo(c, A440.mig);
   } finally {
@@ -1620,6 +1627,7 @@ async function aplica440(c: Client) {
 }
 async function aplica450(c: Client) {
   await aplica440(c);
+  await isolaLinhasQueMudariamABaixa(c); // idem: as guardas de dados do `_down` da 450000 (2 linhas da Loja Debugger 64-A) não preemptam as guardas de chave que estes testes provam
   if ((await md5De(c, SIG_CHAVE)) === CHAVE_LIGADA) return;
   try {
     await aplicarArquivo(c, A450.mig);

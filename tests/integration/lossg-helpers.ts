@@ -539,7 +539,7 @@ async function aplicaDownDoBloco(c: Client, b: LossgBlocoNoDisco): Promise<void>
  * (`aplicaLossg`) morria nelas. Aqui as linhas são ISOLADAS só nesta txn (a do teste, desfeita no fim): `quantidade_separar` recebe o `quantidade_enviar`, que é o que a conta da guarda considera "sem mudança".
  * Nada é apagado nem mudado na cópia. Só o `aplicaLossg` chama; os testes que provam a RECUSA da guarda aplicam o arquivo direto (`aplicarArquivo(c, A.mig)`) e continuam vendo as linhas.
  */
-async function isolaLinhasQueMudariamABaixa(c: Client): Promise<void> {
+export async function isolaLinhasQueMudariamABaixa(c: Client): Promise<void> {
   exigeBancoLocal();
   await c.query(
     `UPDATE public.cad_aviamentos ca SET quantidade_separar = ca.quantidade_enviar
