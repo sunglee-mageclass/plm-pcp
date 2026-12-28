@@ -432,9 +432,9 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — correcao 1: REF 
     await withTx(async (c) => {
       const { tax } = await preparaPortas(c);
       await chaves(c, false, true, true);
-      for (const [origem, rpc, tabela] of [
-        ["revenda", "salvar_produto_acabado", "produtos_acabados"],
-        ["importado", "salvar_produto_importado", "produtos_importados"],
+      for (const [origem, familia, tabela] of [
+        ["revenda", "pa", "produtos_acabados"],
+        ["importado", "pi", "produtos_importados"],
       ] as const) {
         await comoUsuario(c, U);
         // o card nasce no Desenvolvimento ja com a REF (tem Categoria): gasta 1 numero
@@ -448,12 +448,19 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — correcao 1: REF 
         const apos = await proximoN(c);
         expect(Number(apos.n)).toBe(Number(antes.n) + 1);
 
-        // o botao (agora): lê a REF do card e a manda em `_dados.ref`
+        // o botao (agora): lê a REF do card e a manda em `_dados.ref`, e cria o produto JÁ LIGADO ao card pela RPC que a tela usa (`criar_produto_no_card`, 999804), como `authenticated`
+        // com as claims do JWT (o caminho real: o UPDATE direto de `modelo_id` foi fechado pela 999890, e a conexão do teste, no papel do dono do banco, o deixaria passar sem provar nada)
         const dados = JSON.stringify({ nome: `I1 ${origem}`, ref: card.ref, grupo_id: tax.grupo_id, categoria_id: tax.cat_id });
-        const extra = origem === "importado" ? ", '[]'::jsonb, NULL::int" : "";
-        const pid = (await um<{ id: string }>(c, `SELECT public.${rpc}(NULL, $1::jsonb, '[]'::jsonb${extra}) AS id`, [dados])).id;
-        await c.query(`UPDATE public.${tabela} SET modelo_id = $2 WHERE id = $1`, [pid, card.id]);
-        const prod = await um<{ ref: string }>(c, `SELECT ref FROM public.${tabela} WHERE id = $1`, [pid]);
+        await comoUsuario(c, U);
+        await c.query("SET LOCAL ROLE authenticated");
+        let pid: string;
+        try {
+          pid = (await um<{ id: string }>(c, "SELECT public.criar_produto_no_card($1, $2::uuid, $3::jsonb) AS id", [familia, card.id, dados])).id;
+        } finally {
+          await c.query("RESET ROLE");
+        }
+        const prod = await um<{ ref: string; modelo_id: string }>(c, `SELECT ref, modelo_id FROM public.${tabela} WHERE id = $1`, [pid]);
+        expect(prod.modelo_id, "a RPC ligou o produto ao card").toBe(card.id);
         const depois = await proximoN(c);
         expect(prod.ref).toBe(card.ref);
         expect((await lerCard(c, card.id)).ref).toBe(card.ref);
