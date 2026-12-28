@@ -453,12 +453,21 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — correcao 1: REF 
         const dados = JSON.stringify({ nome: `I1 ${origem}`, ref: card.ref, grupo_id: tax.grupo_id, categoria_id: tax.cat_id });
         await comoUsuario(c, U);
         await c.query("SET LOCAL ROLE authenticated");
-        let pid: string;
+        // Se a RPC falha, a txn do teste fica ABORTADA (25P02) e o `RESET ROLE` também recusa: um `finally { RESET ROLE }` trocaria o erro de verdade por "current transaction is aborted". Guarda o
+        // erro original, tenta o RESET sem deixar o dele esconder o original e relança o ORIGINAL (se o RESET for o único a falhar, relança o dele).
+        let pid: string | undefined;
+        let erroDaRpc: unknown;
         try {
           pid = (await um<{ id: string }>(c, "SELECT public.criar_produto_no_card($1, $2::uuid, $3::jsonb) AS id", [familia, card.id, dados])).id;
-        } finally {
-          await c.query("RESET ROLE");
+        } catch (e) {
+          erroDaRpc = e;
         }
+        try {
+          await c.query("RESET ROLE");
+        } catch (e) {
+          erroDaRpc ??= e;
+        }
+        if (erroDaRpc !== undefined) throw erroDaRpc;
         const prod = await um<{ ref: string; modelo_id: string }>(c, `SELECT ref, modelo_id FROM public.${tabela} WHERE id = $1`, [pid]);
         expect(prod.modelo_id, "a RPC ligou o produto ao card").toBe(card.id);
         const depois = await proximoN(c);
