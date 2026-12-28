@@ -153,10 +153,12 @@ export interface PalcoCqPcp {
  * Palco do CQ do PCP na Loja Teste, dentro da transacao do teste: 1 modelo (`origem`) + 1 CAD + o CQ da Expedicao (`confirmada` = status 'confirmado',
  * sem servico pos-costura, entao `_cq_liberado` = true; `pendente` = o CQ da Expedicao ainda pendente) + 4 usuarios COMUNS (o unico usuario da Loja Teste
  * da copia e super admin, que passa em tudo). Gravacao direta como dono do banco, sem JWT.
+ * `categoria`: `"acessorio"` poe o produto numa categoria cujo grupo e de Acessorios (o `_core` trata o rotulo das linhas manuais de outro jeito);
+ * `"roupa"` numa categoria de um grupo comum; sem a opcao o produto fica sem categoria (= roupa).
  */
 export async function palcoCqPcp(
   c: Client,
-  o: { origem?: "interno" | "revenda" | "importado"; expedicao?: "confirmada" | "pendente" } = {},
+  o: { origem?: "interno" | "revenda" | "importado"; expedicao?: "confirmada" | "pendente"; categoria?: "acessorio" | "roupa" } = {},
 ): Promise<PalcoCqPcp> {
   exigeBancoLocal();
   const origem = o.origem ?? "interno";
@@ -188,8 +190,23 @@ export async function palcoCqPcp(
     await perm(ids.outraLoja, outra.id, true);
   });
 
+  // `categoria`: o produto nasce numa categoria cujo grupo e "Acessorios" (o nome tem "acessor") ou de roupa; sem a opcao, sem categoria (= roupa)
+  let categoriaId: string | null = null;
+  if (o.categoria) {
+    const sufixo = randomUUID().slice(0, 8);
+    const grupoId = (
+      await um<{ id: string }>(c, "INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, o.categoria === "acessorio" ? `ITEST Acessorios ${sufixo}` : `ITEST Vestuario ${sufixo}`])
+    ).id;
+    categoriaId = (
+      await um<{ id: string }>(c, "INSERT INTO public.categorias_produto (tenant_id, nome, grupo_id) VALUES ($1, $2, $3) RETURNING id", [T, `ITEST categoria ${sufixo}`, grupoId])
+    ).id;
+  }
   const modeloId = (
-    await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $3, $2) RETURNING id", [T, origem, `ITEST CQ PCP ${randomUUID().slice(0, 8)}`])
+    await um<{ id: string }>(
+      c,
+      "INSERT INTO public.modelos (tenant_id, nome, origem, categoria_principal_id) VALUES ($1, $3, $2, $4) RETURNING id",
+      [T, origem, `ITEST CQ PCP ${randomUUID().slice(0, 8)}`, categoriaId],
+    )
   ).id;
   const cadId = (await um<{ id: string }>(c, "INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id", [T, modeloId])).id;
   await c.query("INSERT INTO public.controle_qualidade (tenant_id, cad_id, status) VALUES ($1, $2, $3)", [

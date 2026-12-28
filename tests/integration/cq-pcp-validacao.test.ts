@@ -288,7 +288,7 @@ describe.skipIf(!RODA)("cq-pcp-validacao (I1): o servidor so aceita o formato fe
   );
 
   // ---------- Tarefa 3 (extra, 2 minors da revisao da Tarefa 1): espaco em branco de verdade e rotulo manual repetido ----------
-  const manual = (chave: string, rotulo: string, medidas: Array<{ tam: string; cm: number }> = []) => ({ chave, rotulo, manual: true, medidas });
+  const manual = (chave: string, rotulo: string, medidas: Array<{ tam: string; cm?: number | null }> = []) => ({ chave, rotulo, manual: true, medidas });
 
   it(
     "rotulo_so_tab_ou_nbsp_recusado: rotulo que so tem tab, NBSP (U+00A0) ou outro espaco unicode some no trim e e recusado como o rotulo vazio; nas pontas, o trim tira tudo",
@@ -372,6 +372,128 @@ describe.skipIf(!RODA)("cq-pcp-validacao (I1): o servidor so aceita o formato fe
         const r2 = await salvar([manual("m-a", "MANGA"), manual("m-b", "MANGA LONGA"), manual("m-c", "GOLA"), manual("m-d", "BARRA")], { rev: r.rev });
         expect(r2.linhas).toHaveLength(4);
       }),
+    T_MAX,
+  );
+
+  // ---------- Tarefa 6 (decisoes do dono e do coordenador): Confirmar exige pelo menos uma medida; no Acessorio o rotulo manual so e comparado com as outras manuais ----------
+  it(
+    "confirmar_sem_medida_recusado: [] e linhas sem cm -> 'cq_pcp_sem_medida', nada grava (nem sobre um rascunho existente); com 1 cm em qualquer linha confirma; Salvar rascunho vazio segue aceito",
+    () =>
+      cena(async ({ c, p, salvar, conta, linhasGravadas }) => {
+        const erro = erroExato("cq_pcp_sem_medida");
+        const logs = async () => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log WHERE tabela = 'producao_cq_pcp' AND modelo_id = $1", [p.modeloId])).n);
+        const gravado = async () => (await c.query("SELECT status, rev, linhas FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).rows[0] ?? null;
+        const semCm: Array<[string, unknown[]]> = [
+          ["lista vazia", []],
+          ["linha padrao com medidas vazias", [{ ...LINHA_OK, medidas: [] }]],
+          ["tamanhos sem cm (omitido e null)", [{ ...LINHA_OK, medidas: [{ tam: "38" }, { tam: "40", cm: null }] }]],
+          ["varias linhas, nenhuma com cm", [{ ...LINHA_OK, medidas: [{ tam: "38", cm: null }] }, manual("m-gola", "GOLA"), manual("m-barra", "BARRA", [{ tam: "38" }])]],
+        ];
+        for (const [nome, linhas] of semCm) await expect(salvar(linhas, { confirmar: true }), nome).rejects.toMatchObject(erro);
+        expect(await conta(), "nenhuma linha gravada").toBe(0);
+        expect(await logs(), "nenhuma linha de Auditoria").toBe(0);
+
+        // Salvar rascunho (sem confirmar) sem nenhuma medida segue aceito: a linha nasce pendente
+        const r0 = await salvar([]);
+        expect(r0).toMatchObject({ status: "pendente", rev: 1, linhas: [] });
+        // o rascunho com uma medida por cima
+        const r1 = await salvar([LINHA_OK], { rev: r0.rev });
+        expect(r1).toMatchObject({ status: "pendente", rev: 2 });
+        const logsDoRascunho = await logs();
+        expect(logsDoRascunho).toBe(2);
+
+        // Confirmar com as celulas esvaziadas: recusa e o rascunho fica como estava (status, rev, linhas e Auditoria)
+        for (const [nome, linhas] of semCm) await expect(salvar(linhas, { confirmar: true, rev: r1.rev }), `sobre o rascunho: ${nome}`).rejects.toMatchObject(erro);
+        expect(await gravado()).toEqual({ status: "pendente", rev: 2, linhas: [LINHA_OK] });
+        expect(await logs(), "a recusa nao grava Auditoria").toBe(logsDoRascunho);
+        expect(await linhasGravadas()).toEqual([LINHA_OK]);
+
+        // uma medida em QUALQUER linha basta, as outras podem estar vazias
+        const r2 = await salvar([{ ...LINHA_OK, medidas: [{ tam: "38" }] }, manual("m-gola", "GOLA", [{ tam: "38", cm: 10 }])], { confirmar: true, rev: r1.rev });
+        expect(r2).toMatchObject({ status: "confirmado", rev: 3 });
+        expect(await logs()).toBe(logsDoRascunho + 1);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "confirmar_cm_zero_conta_como_medida: cm = 0 e uma medida digitada (nao e celula vazia) e confirma",
+    () =>
+      cena(async ({ salvar }) => {
+        const r = await salvar([{ ...LINHA_OK, medidas: [{ tam: "38", cm: 0 }] }], { confirmar: true });
+        expect(r).toMatchObject({ status: "confirmado", linhas: [{ ...LINHA_OK, medidas: [{ tam: "38", cm: 0 }] }] });
+      }),
+    T_MAX,
+  );
+
+  it(
+    "confirmar_acessorio_sem_linha_recusado: Acessorio sem nenhuma linha (lista vazia) ou so com linhas manuais sem cm -> 'cq_pcp_sem_medida'; com 1 cm na coluna UN confirma",
+    () =>
+      cena(
+        async ({ salvar, conta }) => {
+          await expect(salvar([], { confirmar: true })).rejects.toMatchObject(erroExato("cq_pcp_sem_medida"));
+          await expect(salvar([manual("m-alca", "ALCA", [{ tam: "UN" }])], { confirmar: true })).rejects.toMatchObject(erroExato("cq_pcp_sem_medida"));
+          expect(await conta()).toBe(0);
+          expect((await salvar([], {})).status, "rascunho vazio de Acessorio segue aceito").toBe("pendente");
+          const r = await salvar([manual("m-alca", "ALCA", [{ tam: "UN", cm: 25 }])], { confirmar: true, rev: 1 });
+          expect(r.status).toBe("confirmado");
+        },
+        { categoria: "acessorio" },
+      ),
+    T_MAX,
+  );
+
+  it(
+    "acessorio_manual_com_nome_de_fixa_aceito: Acessorio nao tem as 5 linhas padrao, entao a linha MANUAL 'COMPRIMENTO TOTAL' (ou 'Busto', 'cintura ') grava; a chave de linha padrao em linha manual segue recusada",
+    () =>
+      cena(
+        async ({ salvar, linhasGravadas }) => {
+          const r = await salvar([manual("m-ct", "COMPRIMENTO TOTAL", [{ tam: "UN", cm: 30 }]), manual("m-bu", "Busto"), manual("m-ci", "cintura "), manual("m-om", "Ombro  a ombro")]);
+          expect(r.linhas.map((l: any) => l.rotulo)).toEqual(["COMPRIMENTO TOTAL", "Busto", "cintura", "Ombro  a ombro"]);
+          expect(((await linhasGravadas()) ?? []).map((l: any) => l.rotulo)).toEqual(["COMPRIMENTO TOTAL", "Busto", "cintura", "Ombro  a ombro"]);
+          // so o rotulo foi liberado: a chave continua reservada
+          await expect(salvar([{ chave: "busto", rotulo: "BUSTO", manual: true, medidas: [] }], { rev: r.rev })).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave_padrao"));
+        },
+        { categoria: "acessorio" },
+      ),
+    T_MAX,
+  );
+
+  it(
+    "acessorio_manual_repetido_recusado: duas linhas manuais 'ALCA' no Acessorio (tambem 'alca ' e 'Alca') da cq_pcp_rotulo_repetido; nada grava",
+    () =>
+      cena(
+        async ({ salvar, conta }) => {
+          for (const [a, b] of [["ALCA", "ALCA"], ["ALCA", "alca "], ["Alca", "ALCA\t"]] as Array<[string, string]>) {
+            await expect(salvar([manual("m-a", a), manual("m-b", b)]), `${JSON.stringify(a)} x ${JSON.stringify(b)}`).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+          }
+          expect(await conta()).toBe(0);
+          // o repetido tambem vale quando o nome e o de uma linha fixa: 'COMPRIMENTO TOTAL' duas vezes
+          await expect(salvar([manual("m-a", "COMPRIMENTO TOTAL"), manual("m-b", "comprimento  total")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+          expect(await conta()).toBe(0);
+          expect((await salvar([manual("m-a", "ALCA"), manual("m-b", "ALCA 2")])).linhas).toHaveLength(2);
+        },
+        { categoria: "acessorio" },
+      ),
+    T_MAX,
+  );
+
+  it(
+    "roupa_com_categoria_segue_recusando_nome_de_fixa: produto de roupa (categoria de grupo que nao e Acessorios) e produto sem categoria continuam recusando manual 'COMPRIMENTO TOTAL' (cq_pcp_rotulo_repetido); so o grupo Acessorios libera",
+    async () => {
+      await cena(
+        async ({ salvar, conta }) => {
+          await expect(salvar([manual("m-ct", "COMPRIMENTO TOTAL")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+          await expect(salvar([manual("m-bu", "busto ")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+          expect(await conta()).toBe(0);
+        },
+        { categoria: "roupa" },
+      );
+      await cena(async ({ salvar, conta }) => {
+        await expect(salvar([manual("m-ct", "COMPRIMENTO TOTAL")])).rejects.toMatchObject(erroExato("cq_pcp_rotulo_repetido"));
+        expect(await conta()).toBe(0);
+      });
+    },
     T_MAX,
   );
 });

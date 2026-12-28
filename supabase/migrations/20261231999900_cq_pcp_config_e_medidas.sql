@@ -16,10 +16,13 @@
 --      O _core de salvar_cq_pcp: (a) so aceita o formato fechado [{chave,rotulo,manual,medidas:[{tam,cm}]}] (todo tipo conferido com IS DISTINCT FROM; chave que falta = recusa);
 --      (b) grava o rotulo CANONICO das 5 linhas padrao e recusa linha manual com chave de linha padrao; (c) o portao da Expedicao e public._cq_liberado(cad), conferido DEPOIS da trava
 --      advisory do modelo (a Expedicao desfeita no meio do Salvar nao deixa o CQ do PCP confirmado); (d) rotulo e tamanho sao aparados de TODO espaco em branco (tab, NBSP e os espacos
---      unicode, nao so o espaco) e linha MANUAL com o rotulo de uma das 5 padrao ou de outra manual (sem maiuscula, espacos internos juntos) e recusada (P0001 'cq_pcp_rotulo_repetido');
+--      unicode, nao so o espaco) e linha MANUAL com o rotulo de uma das 5 padrao ou de outra manual (sem maiuscula, espacos internos juntos) e recusada (P0001 'cq_pcp_rotulo_repetido'),
+--      MAS no produto do grupo Acessorios (categoria principal do modelo -> grupo, pelo helper de grupo acessorio) o rotulo manual e comparado so com as outras manuais, porque Acessorio nao tem as 5 linhas padrao;
 --      (e) Salvar rascunho identico ao gravado nao grava (rev fica); (f) Auditoria: as 2 _core calam o registro automatico de campo SO desta tabela (app.audit_silencio, restaurado)
 --      e gravam UMA linha por acao com a funcao de registro de acao (_audit_acao, CRITICA = true): verbo 'salvou' (rascunho) ou 'editou' (Confirmar, Reabrir), entidade 'CQ do PCP',
---      registro_id = o MODELO (por isso a Auditoria preenche o produto e o rotulo), descricao 'Salvou|Confirmou|Reabriu CQ do PCP' e dados so com o que mudou ({status,linhas}: de/para).
+--      registro_id = o MODELO (por isso a Auditoria preenche o produto e o rotulo), descricao 'Salvou|Confirmou|Reabriu CQ do PCP' e dados so com o que mudou ({status,linhas}: de/para);
+--      (g) CONFIRMAR exige pelo menos uma medida (decisao do dono): depois da normalizacao, sem nenhum cm em nenhuma linha (inclui lista vazia e Acessorio sem linha) e recusado (P0001 'cq_pcp_sem_medida')
+--      e nada grava; Salvar rascunho sem medida segue aceito (cm = 0 conta como medida).
 -- TRAVAS / JANELA: ADD COLUMN em tenant_config + CREATE TABLE producao_cq_pcp (FKs para tenants e modelos) + CREATE POLICY no fim da transacao. HORARIO CALMO.
 -- VOLTA:
 --   - FREIO sem trava de tabela: supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql
@@ -33,7 +36,7 @@
 --       DEPOIS 62a9070be945fb33db542dff326e5ab4
 --       NEUTRO 31b6629e64d3feb9446ffe50829a1724
 --   public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)
---       DEPOIS e50b24199df03aa269fd7c12ee6e601c
+--       DEPOIS 9a3668fb0ad341b6dc49f7edaf3aabcd
 --       NEUTRO ca945594a5d961e0743563fc0515f872
 --   public.salvar_cq_pcp(uuid,jsonb,boolean,integer)
 --       DEPOIS 357075233263524243628d759f728543
@@ -64,6 +67,8 @@ BEGIN
      OR to_regclass('public.categorias_terceirizado') IS NULL
      OR to_regclass('public.users') IS NULL
      OR to_regclass('public.audit_log') IS NULL
+     OR to_regclass('public.categorias_produto') IS NULL
+     OR to_regprocedure('public._grupo_eh_acessorio(uuid)') IS NULL
      OR to_regprocedure('public.get_user_tenant_id()') IS NULL
      OR to_regprocedure('public.user_can_view(text)') IS NULL
      OR to_regprocedure('public._seg_exige_pagina(text[])') IS NULL
@@ -74,7 +79,7 @@ BEGIN
      OR to_regprocedure('public.fn_seg_loja_fk()') IS NULL
      OR to_regprocedure('public._wipe_tenant_core(uuid,boolean)') IS NULL
      OR to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)') IS NULL THEN
-    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/expedicao ou funcoes de seguranca, modulo, FK, auditoria, registro de acao da auditoria, portao da Expedicao ou salvar_config_loja)' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/categorias/expedicao ou funcoes de seguranca, modulo, FK, auditoria, registro de acao da auditoria, portao da Expedicao, grupo acessorio ou salvar_config_loja)' USING ERRCODE = 'P0001';
   END IF;
 
   v := pg_get_functiondef(to_regprocedure('public._wipe_tenant_core(uuid,boolean)'));
@@ -89,7 +94,7 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'e50b24199df03aa269fd7c12ee6e601c', 'ca945594a5d961e0743563fc0515f872'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '9a3668fb0ad341b6dc49f7edaf3aabcd', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11', '1ff27f139ae507006f49d421659b4c54'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9', 'b9f4065e687ce2ea4d5a86981a76b8ad')
@@ -763,6 +768,8 @@ DECLARE
   c_esp constant text := '[[:space:]' || chr(133) || chr(160) || chr(5760) || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || ']';
   v_rotulo_cmp text;
   v_rotulos_manuais text[] := ARRAY[]::text[];
+  v_acessorio boolean := false;
+  v_tem_medida boolean := false;
   v_sil text;
   v_verbo text;
   v_desc text;
@@ -825,6 +832,15 @@ BEGIN
     RAISE EXCEPTION 'cq_pcp_linhas_invalidas: limite' USING ERRCODE = 'P0001';
   END IF;
 
+  -- Produto do grupo Acessorios: a categoria principal do modelo aponta o grupo (sem categoria = roupa). So muda a comparacao do rotulo das linhas manuais.
+  SELECT public._grupo_eh_acessorio(c.grupo_id)
+    INTO v_acessorio
+    FROM public.modelos m
+    JOIN public.categorias_produto c ON c.id = m.categoria_principal_id
+   WHERE m.id = _modelo_id
+     AND m.tenant_id = _tenant;
+  v_acessorio := coalesce(v_acessorio, false);
+
   -- Validacao FECHADA: toda conferencia de tipo usa IS DISTINCT FROM (chave que falta = NULL, e NULL nao pode passar como valido).
   FOR v_it IN SELECT a.value FROM jsonb_array_elements(_linhas) WITH ORDINALITY AS a(value, ord) ORDER BY a.ord LOOP
     IF jsonb_typeof(v_it) IS DISTINCT FROM 'object' THEN
@@ -861,9 +877,9 @@ BEGIN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave_padrao' USING ERRCODE = 'P0001';
       END IF;
       -- o rotulo da linha manual nao pode ser o de uma das 5 linhas padrao (presente ou nao no pacote) nem o de outra linha manual:
-      -- comparado sem maiuscula e com cada trecho de espaco em branco virando um espaco so
+      -- comparado sem maiuscula e com cada trecho de espaco em branco virando um espaco so. No Acessorio (sem as 5 linhas padrao) so conta o de outra manual.
       v_rotulo_cmp := lower(regexp_replace(v_rotulo, c_esp || '+', ' ', 'g'));
-      IF v_rotulo_cmp IN ('ombro a ombro', 'busto', 'cintura', 'quadril', 'comprimento total') OR v_rotulo_cmp = ANY (v_rotulos_manuais) THEN
+      IF (NOT v_acessorio AND v_rotulo_cmp IN ('ombro a ombro', 'busto', 'cintura', 'quadril', 'comprimento total')) OR v_rotulo_cmp = ANY (v_rotulos_manuais) THEN
         RAISE EXCEPTION 'cq_pcp_rotulo_repetido' USING ERRCODE = 'P0001';
       END IF;
       v_rotulos_manuais := v_rotulos_manuais || v_rotulo_cmp;
@@ -921,6 +937,7 @@ BEGIN
       -- guarda o valor canonico: sem zero sobrando (38.50 vira 38.5, 38.00 vira 38)
       v_cm_val := trim_scale(round(v_cm_val, 2));
       v_medidas_norm := v_medidas_norm || jsonb_build_array(jsonb_build_object('tam', v_tam, 'cm', v_cm_val));
+      v_tem_medida := true;
     END LOOP;
 
     v_linhas_arr := v_linhas_arr || jsonb_build_object(
@@ -932,6 +949,11 @@ BEGIN
   END LOOP;
 
   SELECT coalesce(jsonb_agg(x), '[]'::jsonb) INTO v_linhas_norm FROM unnest(v_linhas_arr) AS x;
+
+  -- Confirmar exige pelo menos uma medida (cm = 0 conta; celula vazia nao): conferido sobre o que sobrou da normalizacao, antes de qualquer escrita.
+  IF coalesce(_confirmar, false) AND NOT v_tem_medida THEN
+    RAISE EXCEPTION 'cq_pcp_sem_medida' USING ERRCODE = 'P0001';
+  END IF;
 
   -- Salvar rascunho IDENTICO ao que ja esta gravado (mesmas linhas, linha ja existente, sem confirmar): nao grava nada, o contador de revisao nao sobe e a Auditoria nao ganha linha.
   -- Vem DEPOIS da conferencia de revisao (quem salva por cima de outra pessoa continua levando o conflito) e antes de qualquer escrita.
@@ -1213,7 +1235,7 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', 'e50b24199df03aa269fd7c12ee6e601c'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '9a3668fb0ad341b6dc49f7edaf3aabcd'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9')

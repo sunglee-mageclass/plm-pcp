@@ -172,13 +172,14 @@ async function esperaRebaixado(x: Cena, antes: LinhaCq): Promise<LinhaCq> {
   return dep!;
 }
 
-const falha = async (p: Promise<unknown>, re: RegExp) => {
+const falha = async (p: Promise<unknown>, re: RegExp, code?: string) => {
   const e: any = await p.then(
     () => null,
     (z) => z,
   );
   expect(e, "devia ter recusado").not.toBeNull();
   expect(String(e?.message ?? e)).toMatch(re);
+  if (code !== undefined) expect(e?.code, "codigo do erro").toBe(code);
 };
 
 describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve o CQ do PCP a pendente", () => {
@@ -320,15 +321,65 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
   );
 
   it(
-    "servico_sem_efeito: Salvar dos servicos sem mudar ativo, categoria nem cad -> CQ do PCP segue confirmado, rev igual, 0 linha de Auditoria",
+    "servico_sem_efeito: com o CQ do PCP confirmado e o portao FECHADO por um pos-costura ativo (a etapa do servico virou pos_costura no cadastro: sem gatilho), um Salvar dos servicos que atualiza a linha sem mudar ativo, categoria nem cad NAO rebaixa (a condicao WHEN do gatilho); mudar a categoria na mesma situacao rebaixa",
     () => {
       let pre: Bloco;
-      let pos: Bloco;
+      let catPos2: string;
+      return cena(
+        async (x) => {
+          // o estado em que o corpo do gatilho REBAIXARIA se rodasse: confirmado + portao fechado (nenhum gatilho disparou ate aqui)
+          await x.c.query("UPDATE public.categorias_terceirizado SET etapa = 'pos_costura' WHERE id = $1", [pre.catId]);
+          expect(await x.liberado(), "precondicao: o portao esta fechado (o servico ativo agora e pos-costura e o Pos nao esta confirmado)").toBe(false);
+          const antes = (await x.cq())!;
+          expect(antes.status, "precondicao: o CQ do PCP segue confirmado (a troca de etapa no cadastro nao rebaixa)").toBe("confirmado");
+          const logAntes = (await x.todas()).length;
+          const linhaDoServico = async () =>
+            await um<{ ctid: string; observacao: string | null; ativo: boolean; categoria_terceirizado_id: string }>(
+              x.c,
+              "SELECT ctid::text AS ctid, observacao, ativo, categoria_terceirizado_id FROM public.producao_terceirizados WHERE id = $1",
+              [pre.id],
+            );
+          const servicoAntes = await linhaDoServico();
+
+          // o Salvar poe ativo e categoria no SET (o gatilho de UPDATE OF dispara), com os MESMOS valores; so a observacao (fora do WHEN) muda
+          await x.salvaServicos([{ id: pre.id, categoria_terceirizado_id: pre.catId, ativo: true, observacao: "ITEST sem efeito" }]);
+          const servicoDepois = await linhaDoServico();
+          expect(servicoDepois.ctid, "o Salvar de fato atualizou a linha do servico (nova versao da linha)").not.toBe(servicoAntes.ctid);
+          expect(servicoDepois).toMatchObject({ observacao: "ITEST sem efeito", ativo: true, categoria_terceirizado_id: pre.catId });
+          expect(await x.liberado(), "o portao segue fechado: se o corpo do gatilho tivesse rodado, teria rebaixado").toBe(false);
+          const dep = (await x.cq())!;
+          expect(dep.status).toBe("confirmado");
+          expect(dep.rev).toBe(antes.rev);
+          expect(dep.updated_at).toBe(antes.updated_at);
+          expect(await x.motivo()).toHaveLength(0);
+          expect((await x.todas()).length, "0 linha nova de Auditoria").toBe(logAntes);
+
+          // controle positivo, no MESMO estado: mudar a categoria (coluna do WHEN) para outra de pos-costura rebaixa
+          await x.salvaServicos([{ id: pre.id, categoria_terceirizado_id: catPos2, ativo: true }]);
+          expect(await x.liberado()).toBe(false);
+          await esperaRebaixado(x, antes);
+          expect(await x.motivo()).toHaveLength(1);
+        },
+        {
+          antes: async (x) => {
+            pre = await x.bloco({ pos: false, ativo: true });
+            catPos2 = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'pos_costura') RETURNING id", [T, `ITEST pos2 ${randomUUID().slice(0, 8)}`])).id;
+          },
+        },
+      );
+    },
+    T_MAX,
+  );
+
+  it(
+    "servico_sem_efeito_com_portao_aberto: com a Expedicao liberada, Salvar dos servicos sem mudar nada e um servico NOVO que nao e pos-costura nao tiram o liberado -> CQ do PCP segue confirmado, rev igual, 0 linha de Auditoria",
+    () => {
+      let pre: Bloco;
       return cena(
         async (x) => {
           const antes = (await x.cq())!;
           const logAntes = (await x.todas()).length;
-          // o mesmo estado completo: ativo e categoria iguais (o pos esta INATIVO e fica de fora do Salvar de estado completo)
+          // o mesmo estado completo: ativo e categoria iguais (o pos-costura inativo fica de fora do Salvar de estado completo e segue inativo)
           await x.salvaServicos([{ id: pre.id, categoria_terceirizado_id: pre.catId, ativo: true }]);
           // e um servico NOVO que nao e pos-costura nem tira o liberado
           const ate = await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST pre ${randomUUID().slice(0, 8)}`]);
@@ -342,13 +393,11 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect(dep.rev).toBe(antes.rev);
           expect(dep.updated_at).toBe(antes.updated_at);
           expect((await x.todas()).length, "0 linha nova de Auditoria").toBe(logAntes);
-          // o gatilho de UPDATE nao dispara sem mudar ativo, categoria ou cad: a condicao esta no WHEN (ver `gatilhos_de_pe`)
-          expect(pos.id).toBeTruthy();
         },
         {
           antes: async (x) => {
             pre = await x.bloco({ pos: false, ativo: true });
-            pos = await x.bloco({ pos: true, ativo: false });
+            await x.bloco({ pos: true, ativo: false });
           },
         },
       );
@@ -380,7 +429,6 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
   it(
     "desmarcar_pos: com pos-costura ativo, desmarcar so o Pos -> idem",
     () => {
-      let pos: Bloco;
       return cena(
         async (x) => {
           const antes = (await x.cq())!;
@@ -391,11 +439,10 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect(await x.liberado()).toBe(false);
           await esperaRebaixado(x, antes);
           expect(await x.motivo()).toHaveLength(1);
-          expect(pos.id).toBeTruthy();
         },
         {
           antes: async (x) => {
-            pos = await x.bloco({ pos: true, ativo: true });
+            await x.bloco({ pos: true, ativo: true });
             await x.c.query("UPDATE public.controle_qualidade SET status_pos = 'confirmado' WHERE cad_id = $1", [x.p.cadId]);
           },
         },
@@ -458,7 +505,7 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
         // a Expedicao volta a confirmada (isso NAO reconfirma o CQ do PCP): so entao o portao libera e e o `rev` que decide
         await x.c.query("UPDATE public.controle_qualidade SET status = 'confirmado' WHERE cad_id = $1", [x.p.cadId]);
         expect(await x.liberado()).toBe(true);
-        await falha(x.como(x.p.editor, () => x.c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, false, $3)", [x.p.modeloId, JSON.stringify([LINHA_OK]), antes.rev])), /conflito_versao: cq_pcp/);
+        await falha(x.como(x.p.editor, () => x.c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, false, $3)", [x.p.modeloId, JSON.stringify([LINHA_OK]), antes.rev])), /^conflito_versao: cq_pcp$/, "P0409");
         const ok = await x.como(x.p.editor, async () => (await x.c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, false, $3) AS r", [x.p.modeloId, JSON.stringify([LINHA_OK]), dep.rev])).rows[0].r);
         expect(ok.status).toBe("pendente");
         expect(ok.rev).toBe(dep.rev + 1);
@@ -809,7 +856,7 @@ const assenta = (p: Promise<any>): Promise<Resultado> => p.then((ok) => ({ ok })
 describe.skipIf(!RODA)("cq-pcp-rebaixa: concorrencia_portao (3 conexoes reais, commit de verdade)", () => {
   /**
    * L segura a trava `cq_pcp:<modelo>`. `primeiro` entra na fila dela antes do `segundo`; L solta e a ordem da fila decide.
-   * A = `salvar_cq_pcp(modelo, '[]', true)` (editor); B = `desmarcar_cq` (quem desfaz a Expedicao).
+   * A = `salvar_cq_pcp(modelo, [LINHA_OK], true)` (editor; Confirmar exige 1 medida); B = `desmarcar_cq` (quem desfaz a Expedicao).
    */
   async function rodada(primeiro: "A" | "B") {
     const s = await conecta();
@@ -834,7 +881,7 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa: concorrencia_portao (3 conexoes reais, c
       // atencao: o `return pr` de uma funcao async ESPERARIA a consulta terminar (e ela so anda depois do unlock): devolve-se embrulhada num array
       const iniciaA = async (): Promise<[Promise<Resultado>]> => {
         await comoRls(A, p.editor);
-        const pr = assenta(A.query("SELECT public.salvar_cq_pcp($1, '[]'::jsonb, true, NULL) AS r", [p.modeloId]));
+        const pr = assenta(A.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, true, NULL) AS r", [p.modeloId, JSON.stringify([LINHA_OK])]));
         await esperaNaTrava(obs, pidA);
         return [pr];
       };
