@@ -1,0 +1,8174 @@
+[
+ {
+  "v": "2",
+  "r": "r1",
+  "c": {
+   "w6": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.05,
+      "script_ms_s": 10.39,
+      "tarefa_ms_s": 76.96,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.17,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 601,
+       "C": 601
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798434912000,
+      "ini": 1798434901950,
+      "amb": {
+       "load1": 12.373333333333333,
+       "vsc": 878.9333333333334,
+       "outro": 3.266666666666667,
+       "outro_max": 9.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.05,
+      "script_ms_s": 155.27,
+      "tarefa_ms_s": 279.19,
+      "layout_ms_s": 0.18,
+      "estilo_ms_s": 3.28,
+      "quadros": 604,
+      "script_ms_quadro": 2.58,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 32,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 283,
+       "B": 601,
+       "C": 601
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 116,
+          "cursor_pos_tela": 44
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 23,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 23,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798434963000,
+      "ini": 1798434952950,
+      "amb": {
+       "load1": 13.160000000000002,
+       "vsc": 799.1333333333333,
+       "outro": 8.233333333333333,
+       "outro_max": 24.7,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.04,
+      "script_ms_s": 9.94,
+      "tarefa_ms_s": 85.81,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.17,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 299,
+       "B": 598,
+       "C": 598
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 24
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 24
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435064000,
+      "ini": 1798435053960,
+      "amb": {
+       "load1": 12.966666666666669,
+       "vsc": 830.5666666666667,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.06,
+      "script_ms_s": 159.69,
+      "tarefa_ms_s": 283.39,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 4.1,
+      "quadros": 604,
+      "script_ms_quadro": 2.66,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 35,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 274,
+       "B": 597,
+       "C": 597
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 117,
+          "cursor_pos_tela": 43
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_tela": 21,
+          "cursor_pos_campo": 60,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 20
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 24,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435014000,
+      "ini": 1798435003940,
+      "amb": {
+       "load1": 12.57,
+       "vsc": 822.4,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.12,
+      "script_ms_s": 11.55,
+      "tarefa_ms_s": 93.15,
+      "layout_ms_s": 0.25,
+      "estilo_ms_s": 0,
+      "quadros": 607,
+      "script_ms_quadro": 0.19,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 18,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 299,
+       "B": 597,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435114000,
+      "ini": 1798435103880,
+      "amb": {
+       "load1": 13.676666666666668,
+       "vsc": 460.9666666666667,
+       "outro": 41.63333333333333,
+       "outro_max": 97.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.04,
+      "script_ms_s": 159.7,
+      "tarefa_ms_s": 284.08,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 3.36,
+      "quadros": 604,
+      "script_ms_quadro": 2.66,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 18,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 272,
+       "B": 599,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 118,
+          "cursor_pos_tela": 42
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_tela": 20,
+          "cursor_pos_campo": 61,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 61,
+          "cursor_pos_tela": 19
+         },
+         "rec": {
+          "cursor_pos_tela": 24,
+          "cursor_pos_campo": 57,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435164000,
+      "ini": 1798435153960,
+      "amb": {
+       "load1": 14.396666666666667,
+       "vsc": 859.4666666666666,
+       "outro": 9.333333333333334,
+       "outro_max": 24.7,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 15.99,
+      "tarefa_ms_s": 152.22,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798434901000,
+      "ini": 1798434890980,
+      "amb": {
+       "load1": 12.646666666666667,
+       "vsc": 868.2000000000002,
+       "outro": 5.1000000000000005,
+       "outro_max": 9.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 27.67,
+      "tarefa_ms_s": 162.61,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.46,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 590,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798434952000,
+      "ini": 1798434941980,
+      "amb": {
+       "load1": 13.040000000000001,
+       "vsc": 859.6666666666666,
+       "outro": 8.933333333333334,
+       "outro_max": 24.7,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 16.07,
+      "tarefa_ms_s": 148.73,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 589,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435053000,
+      "ini": 1798435042990,
+      "amb": {
+       "load1": 13.023333333333335,
+       "vsc": 867.5666666666666,
+       "outro": 3.466666666666667,
+       "outro_max": 8.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 26.22,
+      "tarefa_ms_s": 154.13,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 592,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435002000,
+      "ini": 1798434991990,
+      "amb": {
+       "load1": 12.853333333333333,
+       "vsc": 904.7666666666668,
+       "outro": 1.1333333333333333,
+       "outro_max": 3.4,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 16.31,
+      "tarefa_ms_s": 146.41,
+      "layout_ms_s": 0.19,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435102000,
+      "ini": 1798435091980,
+      "amb": {
+       "load1": 13.763333333333334,
+       "vsc": 641.6333333333333,
+       "outro": 36.93333333333333,
+       "outro_max": 97.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 25.81,
+      "tarefa_ms_s": 150.16,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.43,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798435153000,
+      "ini": 1798435142980,
+      "amb": {
+       "load1": 14.86,
+       "vsc": 797.5999999999999,
+       "outro": 8.533333333333333,
+       "outro_max": 25.6,
+       "n": 3
+      }
+     }
+    }
+   ]
+  },
+  "o": {
+   "w8": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 8.94,
+      "tarefa_ms_s": 26.26,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434310000,
+      "ini": 1798434299990,
+      "amb": {
+       "load1": 12.69,
+       "vsc": 886.2666666666668,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 102.51,
+      "tarefa_ms_s": 132.75,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0.97,
+      "quadros": 603,
+      "script_ms_quadro": 1.7,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 390,
+      "commits_s": 38.92,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 114,
+        "tela": 45
+       }
+      },
+      "msgs_rec_s": 15.87,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434415000,
+      "ini": 1798434404980,
+      "amb": {
+       "load1": 12.306666666666667,
+       "vsc": 875.3333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 8.79,
+      "tarefa_ms_s": 25.49,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434615000,
+      "ini": 1798434604990,
+      "amb": {
+       "load1": 14.336666666666666,
+       "vsc": 891.5,
+       "outro": 3,
+       "outro_max": 9,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 94.14,
+      "tarefa_ms_s": 127.19,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 1.01,
+      "quadros": 603,
+      "script_ms_quadro": 1.56,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 377,
+      "commits_s": 37.62,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 115,
+        "tela": 43
+       }
+      },
+      "msgs_rec_s": 15.77,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434509000,
+      "ini": 1798434498980,
+      "amb": {
+       "load1": 12.053333333333333,
+       "vsc": 818.1999999999999,
+       "outro": 17.2,
+       "outro_max": 29.7,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 8.74,
+      "tarefa_ms_s": 26.73,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434742000,
+      "ini": 1798434731980,
+      "amb": {
+       "load1": 12.876666666666667,
+       "vsc": 714.0999999999999,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 105.23,
+      "tarefa_ms_s": 137.09,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 1.12,
+      "quadros": 601,
+      "script_ms_quadro": 1.75,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 381,
+      "commits_s": 38.07,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 119,
+        "tela": 39
+       }
+      },
+      "msgs_rec_s": 15.79,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434846000,
+      "ini": 1798434835990,
+      "amb": {
+       "load1": 12.503333333333336,
+       "vsc": 803.5666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 15.38,
+      "tarefa_ms_s": 150.16,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434272000,
+      "ini": 1798434261980,
+      "amb": {
+       "load1": 13.32,
+       "vsc": 901.8333333333334,
+       "outro": 7.266666666666667,
+       "outro_max": 9.6,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 26.78,
+      "tarefa_ms_s": 165.18,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.45,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 23
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.98,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434377000,
+      "ini": 1798434366980,
+      "amb": {
+       "load1": 12.399999999999999,
+       "vsc": 883.2666666666668,
+       "outro": 11.200000000000001,
+       "outro_max": 26.3,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 15.84,
+      "tarefa_ms_s": 153.08,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 598,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434577000,
+      "ini": 1798434566980,
+      "amb": {
+       "load1": 16.95,
+       "vsc": 785.1,
+       "outro": 0.8666666666666667,
+       "outro_max": 2.6,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 27.56,
+      "tarefa_ms_s": 163.12,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.46,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 58,
+        "tela": 21
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.89,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434470000,
+      "ini": 1798434459990,
+      "amb": {
+       "load1": 12.416666666666666,
+       "vsc": 858.0333333333334,
+       "outro": 34.26666666666667,
+       "outro_max": 47.9,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 15.89,
+      "tarefa_ms_s": 158.17,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434703000,
+      "ini": 1798434692980,
+      "amb": {
+       "load1": 13.25,
+       "vsc": 912.0999999999999,
+       "outro": 6.866666666666667,
+       "outro_max": 14.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 25.37,
+      "tarefa_ms_s": 157.17,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.42,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 599,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 22
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.89,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798434808000,
+      "ini": 1798434797990,
+      "amb": {
+       "load1": 12.403333333333334,
+       "vsc": 887.6999999999998,
+       "outro": 8.700000000000001,
+       "outro_max": 22.8,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w8p": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 4.73,
+      "tarefa_ms_s": 14.89,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 62,
+      "contagens": null,
+      "fim": 1798434299000,
+      "ini": 1798434288980,
+      "amb": {
+       "load1": 12.966666666666667,
+       "vsc": 864.3333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.015286636187465898
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 74,
+      "tarefa_ms_s": 98.63,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 1.03,
+      "quadros": 606,
+      "script_ms_quadro": 1.22,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 11,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 334,
+      "commits_s": 33.38,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 118,
+        "tela": 42
+       }
+      },
+      "msgs_rec_s": 15.99,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 81,
+      "contagens": null,
+      "fim": 1798434404000,
+      "ini": 1798434393990,
+      "amb": {
+       "load1": 12.186666666666667,
+       "vsc": 879.6666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 6.837992765837191
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 5.01,
+      "tarefa_ms_s": 15.58,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 607,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 12,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798434638000,
+      "ini": 1798434627980,
+      "amb": {
+       "load1": 13.706666666666669,
+       "vsc": 875.1666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.1140729563829864
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 101.85,
+      "tarefa_ms_s": 140.48,
+      "layout_ms_s": 0.7,
+      "estilo_ms_s": 1.37,
+      "quadros": 607,
+      "script_ms_quadro": 1.68,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 372,
+      "commits_s": 37.17,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 588,
+       "C": 587
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 112,
+        "tela": 48
+       }
+      },
+      "msgs_rec_s": 15.99,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 83,
+      "contagens": null,
+      "fim": 1798434531000,
+      "ini": 1798434520990,
+      "amb": {
+       "load1": 13.563333333333333,
+       "vsc": 627.2666666666667,
+       "outro": 73.13333333333334,
+       "outro_max": 148.3,
+       "n": 3
+      },
+      "gc": 13.048349336780758
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 4.86,
+      "tarefa_ms_s": 15.55,
+      "layout_ms_s": 0.12,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 11,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798434730000,
+      "ini": 1798434719980,
+      "amb": {
+       "load1": 13.156666666666666,
+       "vsc": 845.8666666666667,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.03442806763863361
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 76.45,
+      "tarefa_ms_s": 103.27,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 1.05,
+      "quadros": 607,
+      "script_ms_quadro": 1.26,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 393,
+      "commits_s": 39.22,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 115,
+        "tela": 45
+       }
+      },
+      "msgs_rec_s": 15.97,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 82,
+      "contagens": null,
+      "fim": 1798434835000,
+      "ini": 1798434824980,
+      "amb": {
+       "load1": 12.573333333333332,
+       "vsc": 874,
+       "outro": 0.9666666666666667,
+       "outro_max": 2.9,
+       "n": 3
+      },
+      "gc": 7.475643643190222
+     }
+    }
+   ]
+  }
+ },
+ {
+  "v": "3",
+  "r": "r1",
+  "c": {
+   "w6": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.05,
+      "script_ms_s": 9.85,
+      "tarefa_ms_s": 78.37,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.16,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 31,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 601,
+       "C": 601
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436043000,
+      "ini": 1798436032950,
+      "amb": {
+       "load1": 13.446666666666667,
+       "vsc": 880.2666666666668,
+       "outro": 5,
+       "outro_max": 15,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.04,
+      "script_ms_s": 135.91,
+      "tarefa_ms_s": 261.55,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 3.23,
+      "quadros": 604,
+      "script_ms_quadro": 2.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 281,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 116,
+          "cursor_pos_tela": 44
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 24,
+          "cursor_pos_campo": 57,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 59,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436093000,
+      "ini": 1798436082960,
+      "amb": {
+       "load1": 14.233333333333334,
+       "vsc": 817.6,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.05,
+      "script_ms_s": 10.48,
+      "tarefa_ms_s": 81.29,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 605,
+      "script_ms_quadro": 0.17,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 601,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 25
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 25
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436193000,
+      "ini": 1798436182950,
+      "amb": {
+       "load1": 13.420000000000002,
+       "vsc": 803.3333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.07,
+      "script_ms_s": 134.1,
+      "tarefa_ms_s": 256.39,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 3.2,
+      "quadros": 605,
+      "script_ms_quadro": 2.23,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 280,
+       "B": 599,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 119,
+          "cursor_pos_tela": 41
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 21,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 20
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 22,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436144000,
+      "ini": 1798436133930,
+      "amb": {
+       "load1": 14.549999999999999,
+       "vsc": 820.7333333333332,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.03,
+      "script_ms_s": 10.8,
+      "tarefa_ms_s": 81.25,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.18,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 300,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436242000,
+      "ini": 1798436231970,
+      "amb": {
+       "load1": 14.076666666666666,
+       "vsc": 698.9333333333334,
+       "outro": 40.96666666666667,
+       "outro_max": 122.9,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.03,
+      "script_ms_s": 140.98,
+      "tarefa_ms_s": 268.33,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 3.44,
+      "quadros": 603,
+      "script_ms_quadro": 2.34,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 268,
+       "B": 599,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 115,
+          "cursor_pos_tela": 44
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 58,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 24,
+          "cursor_pos_campo": 57,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436292000,
+      "ini": 1798436281970,
+      "amb": {
+       "load1": 13.573333333333332,
+       "vsc": 855.8666666666668,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 15.91,
+      "tarefa_ms_s": 147.99,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 598,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436032000,
+      "ini": 1798436021980,
+      "amb": {
+       "load1": 13.74,
+       "vsc": 907.9666666666667,
+       "outro": 16.133333333333333,
+       "outro_max": 22.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 26.58,
+      "tarefa_ms_s": 154.97,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436082000,
+      "ini": 1798436071980,
+      "amb": {
+       "load1": 14.589999999999998,
+       "vsc": 895.7666666666668,
+       "outro": 1.8333333333333333,
+       "outro_max": 5.5,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 16.48,
+      "tarefa_ms_s": 153.01,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436182000,
+      "ini": 1798436171980,
+      "amb": {
+       "load1": 13.593333333333334,
+       "vsc": 844.6333333333332,
+       "outro": 5.333333333333333,
+       "outro_max": 16,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 25.93,
+      "tarefa_ms_s": 157.67,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.43,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 597,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 20
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436133000,
+      "ini": 1798436122990,
+      "amb": {
+       "load1": 14.9,
+       "vsc": 872.7999999999998,
+       "outro": 1.8333333333333333,
+       "outro_max": 5.5,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 15.81,
+      "tarefa_ms_s": 149.77,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 599,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436231000,
+      "ini": 1798436220980,
+      "amb": {
+       "load1": 14.88,
+       "vsc": 894.9333333333334,
+       "outro": 2.766666666666667,
+       "outro_max": 4.6,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 26.55,
+      "tarefa_ms_s": 160.77,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 23
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 56,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798436281000,
+      "ini": 1798436270980,
+      "amb": {
+       "load1": 13.756666666666668,
+       "vsc": 904.3666666666668,
+       "outro": 0.7000000000000001,
+       "outro_max": 2.1,
+       "n": 3
+      }
+     }
+    }
+   ]
+  },
+  "o": {
+   "w8": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 8.02,
+      "tarefa_ms_s": 24.19,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.13,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435446000,
+      "ini": 1798435435990,
+      "amb": {
+       "load1": 12.235,
+       "vsc": 882.1999999999999,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 2
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 88.69,
+      "tarefa_ms_s": 121.09,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 1.02,
+      "quadros": 602,
+      "script_ms_quadro": 1.48,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 400,
+      "commits_s": 39.91,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 110,
+        "tela": 49
+       }
+      },
+      "msgs_rec_s": 15.87,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435551000,
+      "ini": 1798435540980,
+      "amb": {
+       "load1": 12.133333333333333,
+       "vsc": 858.0666666666666,
+       "outro": 13.333333333333334,
+       "outro_max": 40,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 8.81,
+      "tarefa_ms_s": 25.98,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435747000,
+      "ini": 1798435736990,
+      "amb": {
+       "load1": 12,
+       "vsc": 907.2000000000002,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 89.06,
+      "tarefa_ms_s": 122.36,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 1.2,
+      "quadros": 603,
+      "script_ms_quadro": 1.48,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 392,
+      "commits_s": 39.12,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 113,
+        "tela": 46
+       }
+      },
+      "msgs_rec_s": 15.87,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435643000,
+      "ini": 1798435632980,
+      "amb": {
+       "load1": 12.353333333333333,
+       "vsc": 869.7999999999998,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 8.32,
+      "tarefa_ms_s": 24.58,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.14,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435873000,
+      "ini": 1798435862980,
+      "amb": {
+       "load1": 11.936666666666667,
+       "vsc": 756.1666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 91.66,
+      "tarefa_ms_s": 118.97,
+      "layout_ms_s": 0.19,
+      "estilo_ms_s": 1.11,
+      "quadros": 602,
+      "script_ms_quadro": 1.53,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 395,
+      "commits_s": 39.41,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 116,
+        "tela": 43
+       }
+      },
+      "msgs_rec_s": 15.87,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435978000,
+      "ini": 1798435967980,
+      "amb": {
+       "load1": 14.765,
+       "vsc": 863.8,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 2
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 16.21,
+      "tarefa_ms_s": 158.21,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435408000,
+      "ini": 1798435397980,
+      "amb": {
+       "load1": 12.753333333333332,
+       "vsc": 914.2000000000002,
+       "outro": 12.5,
+       "outro_max": 12.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 26.61,
+      "tarefa_ms_s": 170.44,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 22
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435512000,
+      "ini": 1798435501980,
+      "amb": {
+       "load1": 12.43,
+       "vsc": 858.5333333333333,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 16.11,
+      "tarefa_ms_s": 156.98,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435709000,
+      "ini": 1798435698990,
+      "amb": {
+       "load1": 12.103333333333332,
+       "vsc": 891.8666666666668,
+       "outro": 1.0666666666666667,
+       "outro_max": 3.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 26.24,
+      "tarefa_ms_s": 160.7,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 597,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 59,
+        "tela": 20
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435605000,
+      "ini": 1798435594980,
+      "amb": {
+       "load1": 12.86,
+       "vsc": 915.2999999999998,
+       "outro": 1.1333333333333333,
+       "outro_max": 3.4,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 15.92,
+      "tarefa_ms_s": 157.27,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 601,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435835000,
+      "ini": 1798435824980,
+      "amb": {
+       "load1": 11.983333333333334,
+       "vsc": 923.0666666666666,
+       "outro": 3.233333333333333,
+       "outro_max": 5.3,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.03,
+      "script_ms_s": 27.87,
+      "tarefa_ms_s": 173.16,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.46,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 22
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798435940000,
+      "ini": 1798435929970,
+      "amb": {
+       "load1": 13.770000000000001,
+       "vsc": 752.3000000000001,
+       "outro": 62.63333333333333,
+       "outro_max": 89.9,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w8p": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 4.74,
+      "tarefa_ms_s": 14.98,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 9,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798435435000,
+      "ini": 1798435424990,
+      "amb": {
+       "load1": 12.523333333333333,
+       "vsc": 884.6333333333332,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.048768339397812076
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 56.8,
+      "tarefa_ms_s": 81.96,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0.89,
+      "quadros": 607,
+      "script_ms_quadro": 0.94,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 9,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 347,
+      "commits_s": 34.68,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 113,
+        "tela": 47
+       }
+      },
+      "msgs_rec_s": 15.99,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 80,
+      "contagens": null,
+      "fim": 1798435539000,
+      "ini": 1798435528990,
+      "amb": {
+       "load1": 12.219999999999999,
+       "vsc": 861.0333333333334,
+       "outro": 17.766666666666666,
+       "outro_max": 40,
+       "n": 3
+      },
+      "gc": 7.161030978910011
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 4.62,
+      "tarefa_ms_s": 22.82,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 11,
+      "commits_s": 1.1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 62,
+      "contagens": null,
+      "fim": 1798435770000,
+      "ini": 1798435759990,
+      "amb": {
+       "load1": 11.963333333333333,
+       "vsc": 839.2333333333332,
+       "outro": 17.766666666666666,
+       "outro_max": 38.4,
+       "n": 3
+      },
+      "gc": 5.892479851286666
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 61.15,
+      "tarefa_ms_s": 85.38,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0.92,
+      "quadros": 606,
+      "script_ms_quadro": 1.01,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 400,
+      "commits_s": 39.94,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 117,
+        "tela": 43
+       }
+      },
+      "msgs_rec_s": 15.98,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 81,
+      "contagens": null,
+      "fim": 1798435666000,
+      "ini": 1798435655980,
+      "amb": {
+       "load1": 11.893333333333333,
+       "vsc": 815.0666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 6.407740918748971
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 4.7,
+      "tarefa_ms_s": 15.17,
+      "layout_ms_s": 0.12,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798435862000,
+      "ini": 1798435851980,
+      "amb": {
+       "load1": 11.866666666666665,
+       "vsc": 889.5333333333333,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.03124765214055723
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 58.76,
+      "tarefa_ms_s": 84.98,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0.91,
+      "quadros": 606,
+      "script_ms_quadro": 0.97,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 12,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 374,
+      "commits_s": 37.37,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 596,
+       "C": 595
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 115,
+        "tela": 44
+       }
+      },
+      "msgs_rec_s": 15.89,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 80,
+      "contagens": null,
+      "fim": 1798435967000,
+      "ini": 1798435956990,
+      "amb": {
+       "load1": 14.416666666666666,
+       "vsc": 810.6,
+       "outro": 7.1000000000000005,
+       "outro_max": 21.3,
+       "n": 3
+      },
+      "gc": 6.046249678406561
+     }
+    }
+   ]
+  }
+ },
+ {
+  "v": "2",
+  "r": "r2",
+  "c": {
+   "w6": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.05,
+      "script_ms_s": 10.01,
+      "tarefa_ms_s": 78.79,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.17,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437173000,
+      "ini": 1798437162950,
+      "amb": {
+       "load1": 12.316666666666668,
+       "vsc": 879.5333333333333,
+       "outro": 2.4,
+       "outro_max": 7.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.04,
+      "script_ms_s": 151.5,
+      "tarefa_ms_s": 274.4,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 3.23,
+      "quadros": 604,
+      "script_ms_quadro": 2.52,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 277,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 118,
+          "cursor_pos_tela": 42
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 59,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 59,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437223000,
+      "ini": 1798437212960,
+      "amb": {
+       "load1": 13.31,
+       "vsc": 799.9333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.03,
+      "script_ms_s": 10.9,
+      "tarefa_ms_s": 88.53,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.18,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 32,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 300,
+       "B": 599,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437323000,
+      "ini": 1798437312970,
+      "amb": {
+       "load1": 13.123333333333335,
+       "vsc": 851.9666666666667,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.04,
+      "script_ms_s": 153.57,
+      "tarefa_ms_s": 274.67,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 3.33,
+      "quadros": 603,
+      "script_ms_quadro": 2.56,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 277,
+       "B": 599,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 118,
+          "cursor_pos_tela": 41
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 20
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 21,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437273000,
+      "ini": 1798437262960,
+      "amb": {
+       "load1": 13.39,
+       "vsc": 856.9666666666668,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.03,
+      "script_ms_s": 10.71,
+      "tarefa_ms_s": 78.66,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 601,
+      "script_ms_quadro": 0.18,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 2,
+      "intervalo_max_ms": 50,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 299,
+       "B": 596,
+       "C": 597
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 25
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 54,
+          "cursor_pos_tela": 25
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437372000,
+      "ini": 1798437361970,
+      "amb": {
+       "load1": 13.263333333333334,
+       "vsc": 645.4666666666667,
+       "outro": 63.1,
+       "outro_max": 189.3,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 162.22,
+      "tarefa_ms_s": 288.93,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 3.47,
+      "quadros": 603,
+      "script_ms_quadro": 2.7,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 279,
+       "B": 598,
+       "C": 598
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 116,
+          "cursor_pos_tela": 43
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 58,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 23,
+          "cursor_pos_campo": 58,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437422000,
+      "ini": 1798437411980,
+      "amb": {
+       "load1": 13.153333333333334,
+       "vsc": 846.4,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 15.76,
+      "tarefa_ms_s": 151.04,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 601,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437162000,
+      "ini": 1798437151980,
+      "amb": {
+       "load1": 12.556666666666667,
+       "vsc": 907.1999999999999,
+       "outro": 8.866666666666665,
+       "outro_max": 19.4,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 26.9,
+      "tarefa_ms_s": 159.48,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.45,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 598,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 19
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 19
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 60,
+          "cursor_pos_tela": 19
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437212000,
+      "ini": 1798437201980,
+      "amb": {
+       "load1": 13.426666666666668,
+       "vsc": 889.4333333333334,
+       "outro": 5.1000000000000005,
+       "outro_max": 15.3,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 15.63,
+      "tarefa_ms_s": 148.85,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437312000,
+      "ini": 1798437301980,
+      "amb": {
+       "load1": 13.506666666666666,
+       "vsc": 857.3000000000001,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 27.02,
+      "tarefa_ms_s": 162.93,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.45,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 597,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437262000,
+      "ini": 1798437251980,
+      "amb": {
+       "load1": 13.19,
+       "vsc": 906.8000000000001,
+       "outro": 0.4666666666666666,
+       "outro_max": 1.4,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 16.59,
+      "tarefa_ms_s": 153.04,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.28,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 594,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437360000,
+      "ini": 1798437349980,
+      "amb": {
+       "load1": 13.683333333333332,
+       "vsc": 910,
+       "outro": 7.8,
+       "outro_max": 12.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 25.65,
+      "tarefa_ms_s": 154.41,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.43,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 24
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 24
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 24
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798437411000,
+      "ini": 1798437400980,
+      "amb": {
+       "load1": 12.723333333333334,
+       "vsc": 907.6,
+       "outro": 3.033333333333333,
+       "outro_max": 9.1,
+       "n": 3
+      }
+     }
+    }
+   ]
+  },
+  "o": {
+   "w8": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 8.89,
+      "tarefa_ms_s": 24.84,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 598,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436575000,
+      "ini": 1798436564980,
+      "amb": {
+       "load1": 12.86,
+       "vsc": 873.4,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 98.75,
+      "tarefa_ms_s": 128.84,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 1.04,
+      "quadros": 602,
+      "script_ms_quadro": 1.64,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 362,
+      "commits_s": 36.13,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 597,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 111,
+        "tela": 47
+       }
+      },
+      "msgs_rec_s": 15.77,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436680000,
+      "ini": 1798436669980,
+      "amb": {
+       "load1": 11.486666666666665,
+       "vsc": 892.4666666666667,
+       "outro": 7.566666666666666,
+       "outro_max": 19.9,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.03,
+      "script_ms_s": 8.64,
+      "tarefa_ms_s": 26.5,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.14,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 598,
+       "C": 597
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436877000,
+      "ini": 1798436866970,
+      "amb": {
+       "load1": 12.343333333333334,
+       "vsc": 782.7333333333332,
+       "outro": 26.600000000000005,
+       "outro_max": 79.80000000000001,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 103.95,
+      "tarefa_ms_s": 135.8,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 1.04,
+      "quadros": 603,
+      "script_ms_quadro": 1.73,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 375,
+      "commits_s": 37.41,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 114,
+        "tela": 44
+       }
+      },
+      "msgs_rec_s": 15.76,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436772000,
+      "ini": 1798436761980,
+      "amb": {
+       "load1": 13.823333333333332,
+       "vsc": 824.2999999999998,
+       "outro": 23.400000000000002,
+       "outro_max": 49.6,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.03,
+      "script_ms_s": 8.75,
+      "tarefa_ms_s": 35.78,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 599,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437003000,
+      "ini": 1798436992970,
+      "amb": {
+       "load1": 12.233333333333334,
+       "vsc": 862.7333333333335,
+       "outro": 10.9,
+       "outro_max": 32.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 102.68,
+      "tarefa_ms_s": 134.97,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 1.11,
+      "quadros": 601,
+      "script_ms_quadro": 1.71,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 2,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 401,
+      "commits_s": 40.02,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 109,
+        "tela": 49
+       }
+      },
+      "msgs_rec_s": 15.77,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437108000,
+      "ini": 1798437097980,
+      "amb": {
+       "load1": 12.783333333333333,
+       "vsc": 736.1666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 16.73,
+      "tarefa_ms_s": 163.12,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.28,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436537000,
+      "ini": 1798436526980,
+      "amb": {
+       "load1": 13.65,
+       "vsc": 880.3666666666667,
+       "outro": 10.633333333333333,
+       "outro_max": 18.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 27.37,
+      "tarefa_ms_s": 174.95,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.45,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 59,
+        "tela": 20
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436641000,
+      "ini": 1798436630980,
+      "amb": {
+       "load1": 11.949999999999998,
+       "vsc": 879.9666666666667,
+       "outro": 1.9333333333333333,
+       "outro_max": 5.8,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 15.99,
+      "tarefa_ms_s": 170.6,
+      "layout_ms_s": 1.37,
+      "estilo_ms_s": 0,
+      "quadros": 600,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 2,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 590,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436838000,
+      "ini": 1798436827990,
+      "amb": {
+       "load1": 13.806666666666667,
+       "vsc": 859.6,
+       "outro": 28.799999999999997,
+       "outro_max": 64.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 27.41,
+      "tarefa_ms_s": 165.33,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.46,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 595,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 55,
+        "tela": 24
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.89,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436734000,
+      "ini": 1798436723990,
+      "amb": {
+       "load1": 12.796666666666667,
+       "vsc": 854.7666666666668,
+       "outro": 19.866666666666667,
+       "outro_max": 31.1,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 16.09,
+      "tarefa_ms_s": 162.26,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 601,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798436965000,
+      "ini": 1798436954980,
+      "amb": {
+       "load1": 13.273333333333333,
+       "vsc": 789.1333333333333,
+       "outro": 37.76666666666667,
+       "outro_max": 100.80000000000001,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 27.98,
+      "tarefa_ms_s": 167.01,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.47,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 58,
+        "tela": 21
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437070000,
+      "ini": 1798437059980,
+      "amb": {
+       "load1": 12.533333333333333,
+       "vsc": 882.4333333333334,
+       "outro": 2.9,
+       "outro_max": 8.7,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w8p": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 4.75,
+      "tarefa_ms_s": 14.51,
+      "layout_ms_s": 0.12,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 596
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798436564000,
+      "ini": 1798436553990,
+      "amb": {
+       "load1": 12.986666666666666,
+       "vsc": 891.8000000000001,
+       "outro": 10.966666666666667,
+       "outro_max": 30.4,
+       "n": 3
+      },
+      "gc": 0.03623109287762322
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 74.89,
+      "tarefa_ms_s": 99.84,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 1.01,
+      "quadros": 607,
+      "script_ms_quadro": 1.24,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 12,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 366,
+      "commits_s": 36.56,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 116,
+        "tela": 44
+       }
+      },
+      "msgs_rec_s": 15.98,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 89,
+      "contagens": null,
+      "fim": 1798436669000,
+      "ini": 1798436658990,
+      "amb": {
+       "load1": 11.573333333333332,
+       "vsc": 876.2333333333332,
+       "outro": 11.899999999999999,
+       "outro_max": 32.9,
+       "n": 3
+      },
+      "gc": 7.756243398053645
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 6.01,
+      "tarefa_ms_s": 19.36,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.1,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 598,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 65,
+      "contagens": null,
+      "fim": 1798436899000,
+      "ini": 1798436888980,
+      "amb": {
+       "load1": 13.273333333333333,
+       "vsc": 712.4333333333334,
+       "outro": 55.166666666666664,
+       "outro_max": 85.8,
+       "n": 3
+      },
+      "gc": 0.13221889455014285
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 74.99,
+      "tarefa_ms_s": 100.01,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 1.08,
+      "quadros": 607,
+      "script_ms_quadro": 1.24,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 391,
+      "commits_s": 39.02,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 597,
+       "C": 597
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 114,
+        "tela": 46
+       }
+      },
+      "msgs_rec_s": 15.97,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 88,
+      "contagens": null,
+      "fim": 1798436795000,
+      "ini": 1798436784980,
+      "amb": {
+       "load1": 13.363333333333335,
+       "vsc": 641.5999999999999,
+       "outro": 10.066666666666666,
+       "outro_max": 30.2,
+       "n": 3
+      },
+      "gc": 5.175310497085209
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 4.89,
+      "tarefa_ms_s": 15.69,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 12,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 11,
+      "commits_s": 1.1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 63,
+      "contagens": null,
+      "fim": 1798436992000,
+      "ini": 1798436981980,
+      "amb": {
+       "load1": 12.456666666666669,
+       "vsc": 870.6333333333332,
+       "outro": 16.766666666666666,
+       "outro_max": 50.3,
+       "n": 3
+      },
+      "gc": 0.043843130645596445
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 69.53,
+      "tarefa_ms_s": 93.67,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0.97,
+      "quadros": 607,
+      "script_ms_quadro": 1.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 9,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 334,
+      "commits_s": 33.37,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 598,
+       "C": 598
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 114,
+        "tela": 46
+       }
+      },
+      "msgs_rec_s": 15.98,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 85,
+      "contagens": null,
+      "fim": 1798437097000,
+      "ini": 1798437086990,
+      "amb": {
+       "load1": 13.1,
+       "vsc": 858.5333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 6.728410901224762
+     }
+    }
+   ]
+  }
+ },
+ {
+  "v": "3",
+  "r": "r2",
+  "c": {
+   "w6": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.04,
+      "script_ms_s": 10.87,
+      "tarefa_ms_s": 82.85,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.18,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438302000,
+      "ini": 1798438291960,
+      "amb": {
+       "load1": 13.63,
+       "vsc": 843.7000000000002,
+       "outro": 6.033333333333334,
+       "outro_max": 18.1,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.06,
+      "script_ms_s": 134.78,
+      "tarefa_ms_s": 260.33,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 3.22,
+      "quadros": 605,
+      "script_ms_quadro": 2.24,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 280,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 116,
+          "cursor_pos_tela": 44
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_tela": 23,
+          "cursor_pos_campo": 58,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_tela": 23,
+          "cursor_pos_campo": 58,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438352000,
+      "ini": 1798438341940,
+      "amb": {
+       "load1": 13.673333333333332,
+       "vsc": 697.8666666666667,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.05,
+      "script_ms_s": 10.08,
+      "tarefa_ms_s": 78.49,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.17,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 301,
+       "B": 601,
+       "C": 601
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438453000,
+      "ini": 1798438442950,
+      "amb": {
+       "load1": 13.589999999999998,
+       "vsc": 673.1666666666666,
+       "outro": 62.9,
+       "outro_max": 188.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.06,
+      "script_ms_s": 142.54,
+      "tarefa_ms_s": 269.07,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 3.44,
+      "quadros": 605,
+      "script_ms_quadro": 2.37,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 277,
+       "B": 600,
+       "C": 600
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 116,
+          "cursor_pos_tela": 44
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 21
+         },
+         "rec": {
+          "cursor_pos_tela": 24,
+          "cursor_pos_campo": 57,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 23
+         },
+         "rec": {
+          "cursor_pos_tela": 22,
+          "cursor_pos_campo": 59,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438403000,
+      "ini": 1798438392940,
+      "amb": {
+       "load1": 13.99,
+       "vsc": 666.3,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w6c_rolar_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.04,
+      "script_ms_s": 10.76,
+      "tarefa_ms_s": 90.98,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 604,
+      "script_ms_quadro": 0.18,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 300,
+       "B": 598,
+       "C": 597
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438502000,
+      "ini": 1798438491960,
+      "amb": {
+       "load1": 12.013333333333334,
+       "vsc": 890.6,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w6c_rolar_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.06,
+      "script_ms_s": 142.28,
+      "tarefa_ms_s": 263.16,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 3.48,
+      "quadros": 604,
+      "script_ms_quadro": 2.37,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 266,
+       "B": 600,
+       "C": 599
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_tela": 1,
+          "cursor_sai": 1
+         },
+         "rec": {
+          "cursor_pos_campo": 113,
+          "cursor_pos_tela": 47
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 2,
+         "rec": 1
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 22
+         },
+         "rec": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 26,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 55,
+          "cursor_pos_tela": 25
+         },
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 23,
+          "cursor_sai": 1
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438552000,
+      "ini": 1798438541940,
+      "amb": {
+       "load1": 12.953333333333333,
+       "vsc": 832.7333333333332,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 15.55,
+      "tarefa_ms_s": 143.56,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.26,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 32,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 597,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438291000,
+      "ini": 1798438280980,
+      "amb": {
+       "load1": 14.076666666666668,
+       "vsc": 919.1999999999999,
+       "outro": 4.366666666666666,
+       "outro_max": 10.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 26.36,
+      "tarefa_ms_s": 154.42,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 58,
+          "cursor_pos_tela": 21
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438341000,
+      "ini": 1798438330980,
+      "amb": {
+       "load1": 13.633333333333333,
+       "vsc": 850,
+       "outro": 4.666666666666667,
+       "outro_max": 14,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 16.39,
+      "tarefa_ms_s": 153.47,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 594,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438441000,
+      "ini": 1798438430980,
+      "amb": {
+       "load1": 14.346666666666666,
+       "vsc": 919.2666666666665,
+       "outro": 3.8666666666666667,
+       "outro_max": 7.8,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 25.87,
+      "tarefa_ms_s": 156.58,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.43,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 592,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 59,
+          "cursor_pos_tela": 20
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438391000,
+      "ini": 1798438380980,
+      "amb": {
+       "load1": 14.68,
+       "vsc": 811.1500000000001,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 2
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c_grade_campos",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 16.67,
+      "tarefa_ms_s": 153.2,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.28,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 1,
+      "intervalo_max_ms": 33,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 596,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438490000,
+      "ini": 1798438479980,
+      "amb": {
+       "load1": 12.136666666666665,
+       "vsc": 924.3666666666667,
+       "outro": 1.4000000000000001,
+       "outro_max": 4.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c_grade_campos",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 25.94,
+      "tarefa_ms_s": 155.49,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.43,
+      "tarefas_longas": {
+       "n": 0,
+       "max_ms": 0,
+       "lista": []
+      },
+      "quadros_perdidos": 0,
+      "intervalo_max_ms": 19,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "dom": {
+       "nos_do_scope": 26076,
+       "data_colab_path_do_scope": 1108,
+       "scrollHeight": 42210,
+       "clientWidth": 1439
+      },
+      "eventos_de_mouse_ou_roda": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws": {
+       "A": {
+        "cursor_topico_da_colecao": {
+         "env": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         },
+         "rec": {}
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 0,
+         "rec": 0
+        }
+       },
+       "B": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       },
+       "C": {
+        "cursor_topico_da_colecao": {
+         "env": {},
+         "rec": {
+          "cursor_pos_campo": 57,
+          "cursor_pos_tela": 22
+         }
+        },
+        "outro_topico_cursor": {
+         "env": {},
+         "rec": {}
+        },
+        "fora_do_cursor": {
+         "env": 1,
+         "rec": 0
+        }
+       }
+      },
+      "fim": 1798438540000,
+      "ini": 1798438529990,
+      "amb": {
+       "load1": 13.306666666666667,
+       "vsc": 833.7333333333332,
+       "outro": 10.466666666666667,
+       "outro_max": 31.4,
+       "n": 3
+      }
+     }
+    }
+   ]
+  },
+  "o": {
+   "w8": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 8.83,
+      "tarefa_ms_s": 25.56,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 11,
+      "commits_s": 1.1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 597,
+       "C": 596
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437704000,
+      "ini": 1798437693980,
+      "amb": {
+       "load1": 12.263333333333334,
+       "vsc": 485,
+       "outro": 105.43333333333332,
+       "outro_max": 194.2,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 87.6,
+      "tarefa_ms_s": 119.52,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 1.08,
+      "quadros": 602,
+      "script_ms_quadro": 1.46,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 396,
+      "commits_s": 39.52,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 113,
+        "tela": 46
+       }
+      },
+      "msgs_rec_s": 15.87,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437809000,
+      "ini": 1798437798980,
+      "amb": {
+       "load1": 12.063333333333333,
+       "vsc": 894.1333333333333,
+       "outro": 1.8,
+       "outro_max": 5.4,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 8.89,
+      "tarefa_ms_s": 26.44,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.15,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798438006000,
+      "ini": 1798437995980,
+      "amb": {
+       "load1": 12.903333333333334,
+       "vsc": 899.6666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 86.19,
+      "tarefa_ms_s": 118.63,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 1.1,
+      "quadros": 602,
+      "script_ms_quadro": 1.43,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 387,
+      "commits_s": 38.61,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 116,
+        "tela": 42
+       }
+      },
+      "msgs_rec_s": 15.76,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437902000,
+      "ini": 1798437891980,
+      "amb": {
+       "load1": 13.266666666666666,
+       "vsc": 842.3666666666667,
+       "outro": 7.2,
+       "outro_max": 21.6,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 9.49,
+      "tarefa_ms_s": 27.3,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.16,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798438133000,
+      "ini": 1798438122990,
+      "amb": {
+       "load1": 12.076666666666668,
+       "vsc": 702.3000000000001,
+       "outro": 8.166666666666666,
+       "outro_max": 24.5,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 79.95,
+      "tarefa_ms_s": 105.45,
+      "layout_ms_s": 0.15,
+      "estilo_ms_s": 1.09,
+      "quadros": 602,
+      "script_ms_quadro": 1.33,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 355,
+      "commits_s": 35.42,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 112,
+        "tela": 46
+       }
+      },
+      "msgs_rec_s": 15.76,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798438237000,
+      "ini": 1798438226980,
+      "amb": {
+       "load1": 15.61,
+       "vsc": 865.2999999999998,
+       "outro": 13.566666666666668,
+       "outro_max": 29.8,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w9": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 16.11,
+      "tarefa_ms_s": 160.62,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 601,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437666000,
+      "ini": 1798437655980,
+      "amb": {
+       "load1": 12.446666666666665,
+       "vsc": 920.5666666666666,
+       "outro": 0.9,
+       "outro_max": 2.7,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.02,
+      "script_ms_s": 27.34,
+      "tarefa_ms_s": 171.64,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.46,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 59,
+        "tela": 20
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437771000,
+      "ini": 1798437760980,
+      "amb": {
+       "load1": 12.65,
+       "vsc": 903.4666666666666,
+       "outro": 2.6,
+       "outro_max": 7.8,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 16.07,
+      "tarefa_ms_s": 156.71,
+      "layout_ms_s": 0.17,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 595,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437968000,
+      "ini": 1798437957990,
+      "amb": {
+       "load1": 13.143333333333336,
+       "vsc": 913.8000000000001,
+       "outro": 3.1999999999999997,
+       "outro_max": 4,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 27.12,
+      "tarefa_ms_s": 163.25,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.45,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 1,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 598,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 22
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.88,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798437864000,
+      "ini": 1798437853980,
+      "amb": {
+       "load1": 13.413333333333332,
+       "vsc": 897.7999999999998,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      }
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 16.06,
+      "tarefa_ms_s": 161.96,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 603,
+      "script_ms_quadro": 0.27,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 599,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798438094000,
+      "ini": 1798438083980,
+      "amb": {
+       "load1": 12.623333333333335,
+       "vsc": 911.7666666666668,
+       "outro": 15.9,
+       "outro_max": 25.9,
+       "n": 3
+      }
+     },
+     "com": {
+      "medida": "w9c",
+      "tipo": "sem",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 26.55,
+      "tarefa_ms_s": 162.79,
+      "layout_ms_s": 0.16,
+      "estilo_ms_s": 0,
+      "quadros": 602,
+      "script_ms_quadro": 0.44,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 0,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 600,
+       "B": 0,
+       "C": 0
+      },
+      "ws_A": {
+       "env": {
+        "campo": 57,
+        "tela": 22
+       },
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 7.89,
+      "arquivo": null,
+      "perfil_kb": null,
+      "contagens": null,
+      "fim": 1798438199000,
+      "ini": 1798438188990,
+      "amb": {
+       "load1": 13.043333333333335,
+       "vsc": 878.6999999999998,
+       "outro": 5.3,
+       "outro_max": 15.9,
+       "n": 3
+      }
+     }
+    }
+   ],
+   "w8p": [
+    {
+     "rep": 1,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 4.76,
+      "tarefa_ms_s": 15.31,
+      "layout_ms_s": 0.13,
+      "estilo_ms_s": 0,
+      "quadros": 608,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 8,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 599
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 62,
+      "contagens": null,
+      "fim": 1798437693000,
+      "ini": 1798437682990,
+      "amb": {
+       "load1": 12.033333333333331,
+       "vsc": 751.7333333333332,
+       "outro": 45.599999999999994,
+       "outro_max": 122.1,
+       "n": 3
+      },
+      "gc": 0
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 1,
+      "dur_s": 10.01,
+      "script_ms_s": 60.42,
+      "tarefa_ms_s": 86.48,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0.97,
+      "quadros": 607,
+      "script_ms_quadro": 1,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 12,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 370,
+      "commits_s": 36.95,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 119,
+        "tela": 41
+       }
+      },
+      "msgs_rec_s": 15.98,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep1-w8c.cpuprofile.gz",
+      "perfil_kb": 80,
+      "contagens": null,
+      "fim": 1798437798000,
+      "ini": 1798437787990,
+      "amb": {
+       "load1": 12.226666666666667,
+       "vsc": 849.3000000000002,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 6.113619785758372
+     }
+    },
+    {
+     "rep": 2,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 2,
+      "dur_s": 10.01,
+      "script_ms_s": 4.77,
+      "tarefa_ms_s": 15.21,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 64,
+      "contagens": null,
+      "fim": 1798438029000,
+      "ini": 1798438018990,
+      "amb": {
+       "load1": 12.523333333333333,
+       "vsc": 876.8333333333334,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.03242308382513242
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 2,
+      "dur_s": 10.02,
+      "script_ms_s": 57.88,
+      "tarefa_ms_s": 75.12,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0.91,
+      "quadros": 607,
+      "script_ms_quadro": 0.96,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 397,
+      "commits_s": 39.64,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 601,
+       "C": 601
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 115,
+        "tela": 45
+       }
+      },
+      "msgs_rec_s": 15.97,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep2-w8c.cpuprofile.gz",
+      "perfil_kb": 81,
+      "contagens": null,
+      "fim": 1798437925000,
+      "ini": 1798437914980,
+      "amb": {
+       "load1": 13.246666666666668,
+       "vsc": 692.0666666666666,
+       "outro": 0,
+       "outro_max": 0,
+       "n": 3
+      },
+      "gc": 0.39525366307923093
+     }
+    },
+    {
+     "rep": 3,
+     "base": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "base",
+      "rep": 3,
+      "dur_s": 10.01,
+      "script_ms_s": 4.63,
+      "tarefa_ms_s": 14.81,
+      "layout_ms_s": 0.12,
+      "estilo_ms_s": 0,
+      "quadros": 606,
+      "script_ms_quadro": 0.08,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 9,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 0,
+      "setas_max": 0,
+      "commits": 10,
+      "commits_s": 1,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {}
+      },
+      "msgs_rec_s": 0,
+      "msgs_env_s": 0,
+      "arquivo": "base-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 61,
+      "contagens": null,
+      "fim": 1798438121000,
+      "ini": 1798438110990,
+      "amb": {
+       "load1": 12.226666666666667,
+       "vsc": 825.5666666666667,
+       "outro": 37.199999999999996,
+       "outro_max": 52.2,
+       "n": 3
+      },
+      "gc": 0.04848462482862305
+     },
+     "com": {
+      "medida": "w8c",
+      "tipo": "perfil",
+      "cond": "com",
+      "rep": 3,
+      "dur_s": 10.02,
+      "script_ms_s": 55.65,
+      "tarefa_ms_s": 79.07,
+      "layout_ms_s": 0.14,
+      "estilo_ms_s": 0.86,
+      "quadros": 607,
+      "script_ms_quadro": 0.92,
+      "tarefas_longas": 0,
+      "tarefa_longa_max_ms": 0,
+      "quadros_perdidos": 10,
+      "setas_amostras": 40,
+      "setas_amostras_com_seta": 40,
+      "setas_max": 2,
+      "commits": 327,
+      "commits_s": 32.64,
+      "eventos_mouse": {
+       "A": 0,
+       "B": 600,
+       "C": 600
+      },
+      "ws_A": {
+       "env": {},
+       "rec": {
+        "campo": 119,
+        "tela": 41
+       }
+      },
+      "msgs_rec_s": 15.97,
+      "msgs_env_s": 0,
+      "arquivo": "com-rep3-w8c.cpuprofile.gz",
+      "perfil_kb": 80,
+      "contagens": null,
+      "fim": 1798438226000,
+      "ini": 1798438215980,
+      "amb": {
+       "load1": 15.466666666666667,
+       "vsc": 875.5333333333333,
+       "outro": 3.6333333333333333,
+       "outro_max": 10.9,
+       "n": 3
+      },
+      "gc": 6.51271486899783
+     }
+    }
+   ]
+  }
+ }
+]

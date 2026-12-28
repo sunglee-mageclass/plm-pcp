@@ -1,0 +1,21 @@
+##### t3-3-r1 (versao 3) inicio 2026-12-28 02:19:26  HEAD da worktree: 4ffaf50688c206ca6aac524f900f18b89966c243  loadavg: { 14.00 13.61 13.22 }
+--- status antes:
+servidor 5199: parado (sem PID).
+Subindo (PID 81829) worktree: /private/tmp/claude-501/s/466887887068/scratchpad/t3/wt-3 · log: /Users/sunglee/PLM + Criação/debugger/logs/vite-5199.log
+vite no ar (6s). Aquecendo /auth (1ª compilação do SSR, pode demorar) ...
+GET /auth -> 200 em 14s
+OK -> http://localhost:5199
+worktree servida: /private/tmp/claude-501/s/466887887068/scratchpad/t3/wt-3  (esperada /private/tmp/claude-501/s/466887887068/scratchpad/t3/wt-3)
+PROVA DO CODIGO SERVIDO: indiceDosCampos ancora-dom=1 CursoresDoRegistro=2 ; MAX_PONTOS_DO_TIQUE ancora-dom=1 CursoresDoRegistro=2 ; 'new Map' em CursoresDoRegistro=1   (2: indice>0,>0 e MAX=0,0 ; 3: indice>0,>0 e MAX>0,>0)
+--- aquecimento (--rapido, descartado) 02:19:46
+aquecimento exit=0 02:22:18
+vite.log linhas apos aquecimento:       14
+--- 8c completa 02:22:18  loadavg: { 11.92 13.07 13.08 }
+8c exit=0 02:32:58
+--- 6c/9c (--campos) 02:32:58  loadavg: { 14.86 13.41 13.11 }
+campos exit=0 02:38:13
+vite.log linhas no fim:       14 (apos aquecimento:       14)
+worktree servida ao fim: /private/tmp/claude-501/s/466887887068/scratchpad/t3/wt-3
+Servidor 5199 parado (PID 81829).
+servidor 5199: parado (sem PID).
+##### t3-3-r1 fim 2026-12-28 02:38:14  (exit aquecimento=0 8c=0 campos=0)
