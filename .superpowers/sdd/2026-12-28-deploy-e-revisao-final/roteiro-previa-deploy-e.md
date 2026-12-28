@@ -2,7 +2,7 @@
 
 ## Antes de começar
 - Endereço `http://localhost:5190`. Entre com a **sua conta** (super admin). Depois de entrar, troque a loja ativa para **"Loja Debugger 20261227-2101"** (nunca a Ave Rara). Recarregue com **Cmd+Shift+R** agora e depois de qualquer pausa.
-- Os cards de teste estão na coleção **"Coleção Medida Setas (estacionamento)"** (Planejamento, busque pelo nome; use "Expandir todos"). Os cards "C2 …" já existiam; os "PREVIA (…)" foram feitos para este roteiro. **Cada card serve uma vez só**: o nome do card entre aspas diz qual usar.
+- Os cards de teste estão na coleção **"Coleção Medida Setas (estacionamento)"** (Planejamento, busque pelo nome; use "Expandir todos"). Os cards "C2 …" já existiam; os "PREVIA (…)" foram feitos para este roteiro. **Cada card serve uma vez só**: o nome do card entre aspas diz qual usar. Os cards "ENSAIO…" (coleção "Coleção Medida Setas", sem "estacionamento") são do ensaio do Claude: ignore.
 - O 2º navegador (setas e presença) entra como **dbg-editor-a** (senha com Claude). É o único outro usuário deste roteiro.
 - Claude **não roda testes no banco** enquanto o senhor testa (pode derrubar um Salvar seu).
 - Depois da seta (→) está o que deve acontecer. Os campos "Preço para venda" e (no bloco 2) "NCM" ficam como estão: **não desmarque o Preço**.
@@ -12,8 +12,8 @@
 O Preço é exigido nos comprados. Se faltar algum campo de preço na sua conta, repita o passo no 2º navegador (dbg-editor-a) e avise.
 1. "C2 PA sem categoria": mude só a Descrição e Salve (sem preço, sem Categoria). → "Para salvar, preencha: Preço para venda. Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar."; nada gravado; ficha aberta.
 2. "C2 PI sem categoria": na seção "6. Preço e Custos" digite Preço de venda 199,90, **sem escolher Categoria**, e Salve. → "Nada foi salvo. Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar."; ficha aberta.
-3. "PREVIA (1c) PI sem cadastro: Categoria e preço": Grupo "Dbg C2 Grupo", Categoria "Dbg C2 Categoria PI", Preço de venda 199,90, Salve. → **1 Salvar só**: "Produto criado no Produto Importado."; REF no cabeçalho; ficha aberta.
-4. "PREVIA (1d) PA sem cadastro: dois Salvar": Categoria "Dbg C2 Categoria PA" (Grupo "Dbg C2 Grupo"), **sem preço**, Salve. → Cadastro criado; ficha aberta; surgem os campos de preço e o aviso "…O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo." Digite Preço varejo 249,90 e Salve de novo. → "Modelo salvo"; preço gravado.
+3. "PREVIA (1c) PI sem cadastro: Categoria e preço": Grupo "Dbg C2 Grupo", Categoria "Dbg C2 Categoria PI", Preço de venda 199,90 (seção 6), Salve. → **1 Salvar só**: "Produto criado no Produto Importado." (e "Modelo salvo"); REF no cabeçalho; ficha aberta.
+4. "PREVIA (1d) PA sem cadastro: dois Salvar": Categoria "Dbg C2 Categoria PA" (Grupo "Dbg C2 Grupo"), **sem preço**, Salve. → Cadastro criado; ficha aberta; no aviso da barra "…O cadastro do Produto Acabado foi criado. Agora digite o Preço e salve de novo." e, na seção 6, aparecem os campos de preço. Digite Preço varejo 249,90 e Salve de novo. → "Modelo salvo"; preço gravado.
 5. "PREVIA (1e) PI sem cadastro: Categoria sem Grupo": escolha a Categoria **"Categoria M1"** (ela não tem Grupo), digite o preço 199,90 e Salve. → "Nada foi salvo. A Categoria escolhida não tem Grupo: ligue-a a um Grupo no cadastro de Categorias para o cadastro do produto ser criado."
 
 Anote: o **PA sai em 2 Salvar** (se preferir 1 Salvar só no Acabado, diga). Depois do Salvar que cria o cadastro pode surgir a faixa amarela "Alguém salvou agora" e o PA fica com "alterações não salvas" até o 2º Salvar; anote se estranhar. Se algo diferente acontecer, anote o passo.
@@ -38,20 +38,20 @@ Se algo diferente acontecer, anote o passo.
 
 ## 4. Parte (d) — Grade do PA/PI e do card, em mão dupla
 Cada card tem 2 cores (Cor M1 = 60 peças, Cor M2 = 40) e proporção P:M = 1:1.
-1. "PREVIA (d1) PA sem OC": no card, digite **80** no campo "Total" da Cor M1 (a linha se refaz pela proporção) e Salve; abra o Produto Acabado dele (botão "Ver no Produto Acabado"); lá digite **50** no Total da Cor M2 e Salve; volte ao card. → Mesma grade nos dois, nas duas direções.
-2. No mesmo card, digite uma cor fora da proporção (Cor M1: P 40, M 10). → "Verifique a proporção.", com a linha certa e "Usar sugestão". Zere a Cor M2 e Salve → a meta Programada dela some (esperado; diga se não quer).
-3. "PREVIA (d3) PA com OC encomendada" (OC **PRV-D3**). → Grade do card só leitura, "Ajuste pela OC nº PRV-D3."; em Entrada e Saída → OC Produto Acabado, abra a PRV-D3, mude a grade da Cor M1 (P 35, M 35) e Salve: card e produto acompanham.
+1. "PREVIA (d1) PA sem OC": no card, digite **80** no campo "Total" da Cor M1 (a linha se refaz pela proporção) e Salve; abra a seção "7. Produto Acabado" e clique "Ver no Produto Acabado" (abre a coleção: entre em "Sub M1" e no produto); na linha da Cor M2 digite **50** em "qtd" **e troque a "Qtd total" para 130** (só a qtd dá "A soma das variantes precisa bater com a Qtd total…") e Salve; volte ao card. → Mesma grade nos dois, nas duas direções (Cor M2 vira 25 + 25).
+2. No mesmo card, digite uma cor fora da proporção (Cor M1: P 40, M 10). → "A cor Cor M1 não segue a proporção do produto. Para 50 peças a linha certa é: P 25 · M 25." e "Usar sugestão"; o Salvar assim recusa ("Verifique a proporção."). Clique "Usar sugestão", zere a Cor M2 e Salve → salva; a meta Programada da Cor M2 some (esperado; diga se não quer).
+3. "PREVIA (d3) PA com OC encomendada" (OC **PRV-D3**). → Grade do card só leitura, "Ajuste pela OC nº PRV-D3."; em Entrada e Saída → OC P. Acabado, aba Encomendadas, abra a PRV-D3 e mude a grade pedida: Cor M1 P 35 e M 35, Cor M2 P 15 e M 15 (a soma tem de continuar 100) e Salve ("OC salva."; sem fornecedor nem datas): card e produto acompanham.
 4. "PREVIA (d4) PA recebido" (OC **PRV-D4**, já recebida). → "Este produto já foi recebido: a grade planejada não muda mais."; "Planejada × Real"; real ainda não lançada = "—".
-5. "PREVIA (d5) PA custo fechado" (OC **PRV-D5**; custo já fechado): na OC PRV-D5 mude a grade e Salve. → No card: "O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card…"; ao reabrir o custo (Preço e Custos), a OC passa a valer.
+5. "PREVIA (d5) PA custo fechado" (OC **PRV-D5**; custo já fechado): na OC PRV-D5 (aba Encomendadas) mude a grade como acima e Salve. → No card: "O custo deste produto está fechado: a mudança na OC não chegou ao produto nem ao card…"; ao reabrir o custo (Preço e Custos), a OC passa a valer.
 
 Se algo diferente acontecer, anote o passo.
 
 ## 5. Parte (b) — Segurança (só o que se vê)
 1. Os dois navegadores (sua conta e dbg-editor-a), mesma loja, **mesmo card** ("PREVIA (d1) PA sem OC"). → Faixa azul "também está nesta tela" com o **nome** da outra pessoa e anel no campo; entra logo (no máximo ~6 s). No 2º navegador abra 2 abas do card, entre num campo e feche uma aba → o campo libera em até 10 s.
 2. "PREVIA (d3) PA com OC encomendada". → Excluir cinza; o "i" diz "Este card tem produto em pedido de compra (OC nº PRV-D3). Para excluir o card, tire antes o produto da OC." (vale até para o senhor).
-3. "PREVIA (d4) PA recebido": no Produto Acabado dele, aba da OC vinculada. → "Desvincular OC" cinza ("Este item da OC já foi recebido e não pode ser desligado do produto."); Excluir produto diz "…já tem grade real… não pode ser excluído", sem botão Excluir.
+3. "PREVIA (d4) PA recebido": no Produto Acabado dele (seção "Compra & variantes"). → no lugar do botão "Desvincular OC" vem "Este item da OC já foi recebido e não pode ser desligado do produto."; sem botão Excluir produto.
 4. "PREVIA (b4) Revenda sem produto" (Categoria já escolhida): abra a seção "Produto Acabado" e clique "Criar produto acabado" **sem salvar antes**. → "Produto acabado criado e vinculado."; a tela vai para o Produto Acabado e o produto nasce ligado ao card; se falhar, nada é criado e a tela diz o motivo.
-5. Janela de 360 px: Planejamento, selecione 2 cards. → A barra de baixo cabe sem estourar.
+5. Janela de 360 px: Planejamento, "Selecionar todos". → A barra de baixo ("Limpar (N) Definir em massa") cabe sem estourar.
 
 Se algo diferente acontecer, anote o passo.
 
@@ -60,14 +60,14 @@ Se algo diferente acontecer, anote o passo.
 2. Um passa o mouse num campo (Plan. Tecido: consumo m/pç ou % Loss); mude o tamanho da janela do outro. → A seta cai no mesmo campo; fora de campo, com janelas diferentes, ela some.
 3. Um para 5 s; depois rola sem mexer o mouse. → A seta some e volta ao mexer. Faça em **Chrome e em Firefox** e anote cada um.
 4. Outro card, outra coleção ou OC, e card/OC nova não salva. → Nenhuma seta.
-5. Repita 1 e 2 no **Plan. Tecido** (coleção "Coleção Medida Setas (estacionamento)") e nas OCs de **Produto Acabado** (**PRV-D3**) e **Produto Importado** (**PRV-E1**). → Nas OCs a seta fica por cima da ficha e não atrapalha o clique.
+5. Repita 1 e 2 no **Plan. Tecido** (coleção "Coleção Medida Setas (estacionamento)", clique em "Sub M1"; campo: consumo), nas OCs de **Produto Acabado** (**PRV-D3**) e **Produto Importado** (**PRV-E1**), na **OC de Tecido** (Entrada e Saída → OC Tecido, aba Encomendadas, **PRV-T1**; campo "Nº do pedido") e na **Explosão** (Entrada e Saída → Explosão, card "PREVIA (e) Explosão aberta (não salvar)"; campo: coluna "Metr. a Separar/Enviar"). **Na Explosão não clique em Salvar**: depois de salvar o lápis trava e o card não serve mais. → Nas OCs a seta fica por cima da ficha e não atrapalha o clique. As OCs abrem pela aba "Encomendadas".
 6. "Descartar alterações?" aberto no 2º navegador. → A seta não fica sobre o aviso.
 
-Fora desta prévia (a loja de teste não tem dado): setas na Explosão e na OC de Tecido, e o teste com usuário só-leitura e no celular. Claude conferiu por teste automático.
+Fora desta prévia: o teste com usuário só-leitura e no celular. Claude conferiu por teste automático.
 Se algo diferente acontecer, anote o passo.
 
 ## O que NÃO precisa testar (Claude já conferiu)
-- Ida e volta do banco no banco de ensaio; testes antigos que já falhavam estão listados à parte.
+- Ida e volta do banco no banco de ensaio; testes antigos que já falhavam (listados à parte).
 - Segurança por trás da tela (lojas isoladas, backups trancados, gravação direta barrada; 203 testes), inclusive a presença de outra loja.
 - Duas pessoas salvando ao mesmo tempo no card comprado sem cadastro; OC que chega enquanto alguém edita a grade.
 - Obrigatórios na Lista tipo Excel, Editar em massa, Importar e Integração.
