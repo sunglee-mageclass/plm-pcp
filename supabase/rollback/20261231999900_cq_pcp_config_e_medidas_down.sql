@@ -1,6 +1,6 @@
 -- Inverso (FREIO sem trava de tabela) de supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql:
 --   1) devolve public.salvar_config_loja(uuid,jsonb,jsonb,boolean) ao texto da 999700 (md5 e7133f6e7e2ae345b50598ba56ace974);
---   2) neutraliza _producao_cq_pcp_unico() (RETURN NEW; md5 31b6629e64d3feb9446ffe50829a1724) e os 2 pares wrapper/_core de salvar_cq_pcp e reabrir_cq_pcp (P0001 'cq_pcp_desativado').
+--   2) neutraliza _producao_cq_pcp_unico() (RETURN NEW; md5 31b6629e64d3feb9446ffe50829a1724; o gatilho 1:1, BEFORE INSERT OR UPDATE OF modelo_id, fica de pe e passa direto) e os 2 pares wrapper/_core de salvar_cq_pcp e reabrir_cq_pcp (P0001 'cq_pcp_desativado').
 -- FICAM inertes (sem DROP TABLE, sem DROP TRIGGER, sem ALTER POLICY): a tabela public.producao_cq_pcp (com todas as medidas salvas) e as 4 colunas tenant_config.cq_pcp_*.
 -- Limpeza completa (opcional, horario calmo): supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down_drop.sql (apos 999910_down).
 -- LIFO: SITE -> 999910_down -> este _down -> ...
@@ -21,7 +21,7 @@ BEGIN
     RAISE EXCEPTION 'cqpcp999900_down: public.salvar_config_loja(uuid,jsonb,jsonb,boolean) com texto inesperado (md5 %) - outra frente mexeu por cima; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
+      ('public._producao_cq_pcp_unico()', '0a47dc9977d09aace2796fbf7cfccbca', '31b6629e64d3feb9446ffe50829a1724'),
       ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '9a3668fb0ad341b6dc49f7edaf3aabcd', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11', '1ff27f139ae507006f49d421659b4c54'),

@@ -485,6 +485,49 @@ describe.skipIf(!RODA)("cq-pcp-acesso: quem acessa, portao da Expedicao, versao,
   );
 
   it(
+    "um_por_modelo_update: UPDATE de modelo_id (como dono da tabela) para um modelo que JA tem linha -> 'cq_pcp_duplicado' e as 2 linhas ficam; para o MESMO valor ou para um modelo livre da mesma loja passa; o gatilho cobre INSERT e UPDATE OF modelo_id",
+    () =>
+      cena(async ({ c, p, salvar, gravada }) => {
+        await salvar(p.editor, [LINHA_OK]);
+        const outro = await palcoCqPcp(c);
+        await salvar(p.editor, [LINHA_OK], { modeloId: outro.modeloId });
+        const antesA = await gravada();
+        const antesB = await gravada(outro.modeloId);
+        expect(antesA).not.toBeNull();
+        expect(antesB).not.toBeNull();
+        const conta = async (modeloId: string) => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.producao_cq_pcp WHERE modelo_id = $1", [modeloId])).n);
+
+        // mover a linha do 2o modelo para o 1o (que ja tem a sua): recusa, e as 2 linhas ficam exatamente como estavam
+        const dup = await tenta(c, "UPDATE public.producao_cq_pcp SET modelo_id = $1 WHERE modelo_id = $2", [p.modeloId, outro.modeloId]);
+        expect(dup.erro).toEqual({ code: "P0001", message: "cq_pcp_duplicado" });
+        expect(await gravada()).toEqual(antesA);
+        expect(await gravada(outro.modeloId)).toEqual(antesB);
+        expect(await conta(p.modeloId), "o 1o modelo segue com 1 linha").toBe(1);
+        expect(await conta(outro.modeloId), "o 2o modelo segue com 1 linha").toBe(1);
+
+        // o MESMO valor passa (a propria linha nao conta como duplicada)
+        const igual = await tenta(c, "UPDATE public.producao_cq_pcp SET modelo_id = modelo_id WHERE modelo_id = $1", [p.modeloId]);
+        expect(igual.erro).toBeNull();
+        expect(igual.rowCount).toBe(1);
+        expect(await conta(p.modeloId)).toBe(1);
+
+        // um modelo LIVRE da mesma loja passa: a linha muda de modelo, nada fica para tras
+        const livre = await modeloDe(c, T);
+        const mover = await tenta(c, "UPDATE public.producao_cq_pcp SET modelo_id = $2 WHERE modelo_id = $1", [outro.modeloId, livre]);
+        expect(mover.erro).toBeNull();
+        expect(mover.rowCount).toBe(1);
+        expect(await conta(livre)).toBe(1);
+        expect(await conta(outro.modeloId), "o modelo de onde a linha saiu ficou sem linha").toBe(0);
+
+        // a definicao do gatilho (a regra da casa: 1:1 por GATILHO, no INSERT e no UPDATE da coluna da FK, nunca UNIQUE) e um indice PLANO em modelo_id
+        const def = (await um<{ d: string }>(c, "SELECT pg_get_triggerdef(oid) AS d FROM pg_trigger WHERE tgrelid = 'public.producao_cq_pcp'::regclass AND tgname = 'trg_producao_cq_pcp_unico' AND NOT tgisinternal")).d;
+        expect(def).toMatch(/BEFORE INSERT OR UPDATE OF modelo_id ON public\.producao_cq_pcp FOR EACH ROW/);
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'producao_cq_pcp' AND indexdef ~ '^CREATE INDEX .* \\(modelo_id\\)$'")).n)).toBe(1);
+      }),
+    T_MAX,
+  );
+
+  it(
     "interruptor_so_oculta: com cq_pcp_pp/pa/pi (e acessorios) = false o Editar ainda salva, confirma e reabre (decisao da spec: o interruptor so oculta da lista)",
     () =>
       cena(async ({ c, p, salvar, reabrir }) => {

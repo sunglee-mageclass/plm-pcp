@@ -7,7 +7,7 @@
 --        cq_pcp_acessorios NOT NULL DEFAULT false  (Grupo Acessorios: desligado de fabrica)
 --   2) public.salvar_config_loja(uuid,jsonb,jsonb,boolean) redefinida sobre o texto da 999700:
 --      as 4 chaves entram em c_permitidas, na validacao booleana (P0001 'cq_pcp_config_invalida: <coluna>') e no UPDATE estatico (CAS P0409 + Auditoria).
---   3) Tabela public.producao_cq_pcp (1:1 por modelo_id via gatilho BEFORE INSERT sem UNIQUE para preservar embed array no PostgREST),
+--   3) Tabela public.producao_cq_pcp (1:1 por modelo_id via gatilho BEFORE INSERT OR UPDATE OF modelo_id, sem UNIQUE para preservar embed array no PostgREST; o UPDATE de modelo_id para um modelo que ja tem linha recusa igual ao INSERT),
 --      com RLS por loja + user_can_view('producao_cq_pcp'), REPLICA IDENTITY FULL, publicacao em supabase_realtime,
 --      checagem de loja na FK modelo_id (trg_aab_loja_fk_ins / trg_aab_loja_fk_upd) e gatilho audit_producao_cq_pcp (fn_audit -> area pcp_servicos pelo prefixo producao_).
 --   4) RPCs DEFINER (wrapper + _core; portao modulo 'producao' + Ver e Editar em 'producao_cq_pcp'):
@@ -33,7 +33,7 @@
 --       ANTES  e7133f6e7e2ae345b50598ba56ace974   (= DEPOIS da 999700)
 --       DEPOIS 7bfbf7431d63bddab711878ce6adefb5
 --   public._producao_cq_pcp_unico()
---       DEPOIS 62a9070be945fb33db542dff326e5ab4
+--       DEPOIS 0a47dc9977d09aace2796fbf7cfccbca
 --       NEUTRO 31b6629e64d3feb9446ffe50829a1724
 --   public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)
 --       DEPOIS 9a3668fb0ad341b6dc49f7edaf3aabcd
@@ -93,7 +93,7 @@ BEGIN
   END IF;
 
   FOR r IN SELECT * FROM (VALUES
-      ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
+      ('public._producao_cq_pcp_unico()', '0a47dc9977d09aace2796fbf7cfccbca', '31b6629e64d3feb9446ffe50829a1724'),
       ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '9a3668fb0ad341b6dc49f7edaf3aabcd', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11', '1ff27f139ae507006f49d421659b4c54'),
@@ -722,7 +722,7 @@ CREATE OR REPLACE FUNCTION public._producao_cq_pcp_unico()
  SET search_path TO 'public'
 AS $function$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.producao_cq_pcp q WHERE q.modelo_id = NEW.modelo_id) THEN
+  IF EXISTS (SELECT 1 FROM public.producao_cq_pcp q WHERE q.modelo_id = NEW.modelo_id AND q.id IS DISTINCT FROM NEW.id) THEN
     RAISE EXCEPTION 'cq_pcp_duplicado' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
@@ -1194,11 +1194,11 @@ GRANT EXECUTE ON FUNCTION public.reabrir_cq_pcp(uuid, integer) TO authenticated,
 -- 5) Gatilhos em public.producao_cq_pcp (unicidade 1:1 sem UNIQUE, loja da FK modelo_id e Auditoria)
 DO $trg$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.producao_cq_pcp'::regclass AND tgname = 'trg_producao_cq_pcp_unico' AND NOT tgisinternal) THEN
-    CREATE TRIGGER trg_producao_cq_pcp_unico
-      BEFORE INSERT ON public.producao_cq_pcp
-      FOR EACH ROW EXECUTE FUNCTION public._producao_cq_pcp_unico();
-  END IF;
+  -- 1:1 por modelo_id, por GATILHO (nunca UNIQUE), no INSERT E no UPDATE de modelo_id (o mesmo molde de cad.modelo_id e controle_qualidade.cad_id, 20260619430000): so o INSERT deixaria o UPDATE do dono da tabela
+  -- criar 2 linhas para um modelo. CREATE OR REPLACE (e nao IF NOT EXISTS): reaplicar a ida por cima do estado NEUTRO do _down, que deixa o gatilho de pe, tem de trocar um gatilho antigo so de INSERT.
+  CREATE OR REPLACE TRIGGER trg_producao_cq_pcp_unico
+    BEFORE INSERT OR UPDATE OF modelo_id ON public.producao_cq_pcp
+    FOR EACH ROW EXECUTE FUNCTION public._producao_cq_pcp_unico();
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.producao_cq_pcp'::regclass AND tgname = 'trg_aab_loja_fk_ins' AND NOT tgisinternal) THEN
     CREATE TRIGGER trg_aab_loja_fk_ins
       BEFORE INSERT ON public.producao_cq_pcp
@@ -1234,7 +1234,7 @@ BEGIN
   END IF;
 
   FOR r IN SELECT * FROM (VALUES
-      ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4'),
+      ('public._producao_cq_pcp_unico()', '0a47dc9977d09aace2796fbf7cfccbca'),
       ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '9a3668fb0ad341b6dc49f7edaf3aabcd'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '3a4994f8cb0bb8d8c30521336a7ecf11'),
@@ -1297,6 +1297,11 @@ BEGIN
   IF (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = 'public.producao_cq_pcp'::regclass AND NOT t.tgisinternal AND t.tgenabled::text = 'O'
          AND t.tgname IN ('trg_producao_cq_pcp_unico', 'trg_aab_loja_fk_ins', 'trg_aab_loja_fk_upd', 'audit_producao_cq_pcp')) <> 4 THEN
     RAISE EXCEPTION 'cqpcp999900_pos: gatilhos obrigatorios ausentes ou desabilitados em producao_cq_pcp' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.producao_cq_pcp'::regclass AND t.tgname = 'trg_producao_cq_pcp_unico' AND NOT t.tgisinternal
+                    AND pg_get_triggerdef(t.oid) LIKE '% BEFORE INSERT OR UPDATE OF modelo_id ON public.producao_cq_pcp FOR EACH ROW %') THEN
+    RAISE EXCEPTION 'cqpcp999900_pos: o gatilho 1:1 de producao_cq_pcp nao cobre INSERT e UPDATE OF modelo_id (so o INSERT deixaria o UPDATE criar 2 linhas para um modelo)' USING ERRCODE = 'P0001';
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
