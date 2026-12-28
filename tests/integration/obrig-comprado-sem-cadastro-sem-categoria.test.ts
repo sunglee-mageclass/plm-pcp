@@ -8,8 +8,11 @@
  *   (3) :939-952   (revenda) / :1000-1013 (importado) auto-criação do cadastro (`criar_produto_no_card`) SÓ `if (grupoId && d.categoria_principal_id)`; sem Categoria o passo nem roda;
  *   (4) :1029,:1779-1788 `gravarPrecoSeparado`: importado sem cadastro lança "Crie o cadastro no Produto Importado antes de definir o preço." (`produtos_importados` vazio); revenda sem cadastro não tem `revendaCongelada`,
  *                  então `montarPrecoComprado` devolve SEM_PRECO e não há o que chamar.
- * Só a revenda tem um segundo caminho: o botão "Criar produto acabado" (`useRevendaPlanejamento.ts:122-163`, `RevendaSetores.tsx:296-306`) cria o cadastro com a Categoria do RASCUNHO (ainda não salva) e liga ao card
- * na mesma transação (`criar_produto_no_card`); com o cadastro de pé, o Salvar seguinte é o (1) e passa. O Importado NÃO tem esse botão.
+ * Duas saídas (as DUAS exercitadas aqui; o Salvar sozinho NÃO sai, e nenhuma das duas é avisada pela tela):
+ *   • Produto Acabado (só ele): o botão "Criar produto acabado" (`useRevendaPlanejamento.ts:122-163`, `RevendaSetores.tsx:296-306`) cria o cadastro com a Categoria do RASCUNHO (ainda não salva) e liga ao card na mesma
+ *     transação (`criar_produto_no_card`); com o cadastro de pé, o Salvar seguinte é o (1) e passa. O Importado NÃO tem esse botão (o único `criarProdutoNoCard` fora do Salvar é o da revenda).
+ *   • Os dois: MOVER O CARD para uma coluna ANTES da que exige o Preço (arrastar no quadro do Desenvolvimento: `UPDATE modelos.status_desenvolvimento` com a chave do kanban desligada, ou `kanban_mover` com ela ligada; no Sheet,
+ *     "Mover para…"). Lá o Preço não é exigido: o Salvar do caminho de volta passa, o cadastro nasce, o preço grava, e o card volta à coluna de origem (agora com o Preço cumprido).
  *
  * Cada caso: txn nova (`withTx`, BEGIN…ROLLBACK), SÓ na cópia local. O que cada teste afirma é o que o BANCO responde a cada chamada da ordem acima; a decisão de cada passo da tela vem do código lido (acima).
  */
@@ -18,7 +21,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  OBRIG_FILA, T, U_COMUM, criarCard, criarCategoriaComGrupo, ligaModulosComprados, obrigViva, prepararLoja, rpc, salvarNucleo, tabelaProduto, vencerMarcador,
+  OBRIG_FILA, T, U_COMUM, criarCard, criarCategoriaComGrupo, entraComo, fechaPosicao, ligaModulosComprados, obrigViva, prepararLoja, rpc, salvarNucleo, tabelaProduto, vencerMarcador,
   type OrigemComprada,
 } from "./obrig-helpers";
 
@@ -49,10 +52,10 @@ async function darPreco(c: Client): Promise<void> {
 }
 
 /** Loja com o PREÇO exigido a partir de `em_modelagem` (nível 2 do comprado) e um card comprado SEM cadastro do produto, SEM Categoria e já "antigo" (a isenção de criação só vale nas portas `_inicial`). */
-async function palco(c: Client, origem: OrigemComprada): Promise<{ card: string; cat: { grupo: string; cat: string } }> {
+async function palco(c: Client, origem: OrigemComprada, kanbanAuto = false): Promise<{ card: string; cat: { grupo: string; cat: string } }> {
   await garante(c);
   await ligaModulosComprados(c);
-  await prepararLoja(c, { permitidos: ["preco_venda_preenchido"], colunas: {}, colunasComprado: { preco_venda_preenchido: "em_modelagem" } });
+  await prepararLoja(c, { permitidos: ["preco_venda_preenchido"], colunas: {}, colunasComprado: { preco_venda_preenchido: "em_modelagem" }, kanbanAuto });
   await darPreco(c);
   const cat = await criarCategoriaComGrupo(c, `sem-cadastro ${origem}`);
   const card = await criarCard(c, { origem }); // sem a linha em produtos_acabados / produtos_importados e sem categoria_principal_id
@@ -68,6 +71,24 @@ async function salvarComPreco(c: Client, card: string, header: Record<string, un
 /** (3) `criar_produto_no_card` com os `_dados` que a tela monta (nome, grupo e categoria; `ref` só se o card já tem — aqui o card nasce sem REF). */
 const criarCadastro = (c: Client, origem: OrigemComprada, card: string, dados: Record<string, unknown>): Promise<any> =>
   rpc(c, "public.criar_produto_no_card($1, $2::uuid, $3::jsonb)", [FAMILIA[origem], card, JSON.stringify(dados)]);
+
+/** O quadro do Desenvolvimento com a chave do kanban DESLIGADA: grava `modelos.status_desenvolvimento` direto, como `authenticated` (RLS + a trava das gravações diretas), num SAVEPOINT. */
+async function mudarStatusComoUsuario(c: Client, card: string, status: string): Promise<void> {
+  await entraComo(c, U_COMUM);
+  await c.query("SAVEPOINT obrig_status");
+  try {
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await c.query("UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1", [card, status]);
+    expect(r.rowCount, "o UPDATE do quadro achou o card").toBe(1);
+    await fechaPosicao(c);
+    await c.query("RESET ROLE");
+    await c.query("RELEASE SAVEPOINT obrig_status");
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT obrig_status");
+    await c.query("RELEASE SAVEPOINT obrig_status");
+    throw e;
+  }
+}
 
 interface Foto { categoria: string | null; obs: string | null; preco: string | null; cadastros: number }
 async function foto(c: Client, origem: OrigemComprada, card: string): Promise<Foto> {
@@ -134,18 +155,39 @@ describe.skipIf(!RODA)("obrig-comprado-sem-cadastro-sem-categoria — Preço obr
     });
   });
 
-  // BECO: o Produto Importado não tem o botão. A ordem real do Salvar acima (1)→(2) pára no núcleo do caminho de volta (`obrigatorios_faltando: preço`) ANTES da auto-criação (3), e o preço depende do cadastro (4).
-  // Quem o desbloquearia: o núcleo do caminho de volta aceitar a Categoria sem o Preço (ou a tela criar o cadastro antes do núcleo, ou um botão "Criar produto importado"). NÃO se conserta o banco aqui.
-  // O corpo abaixo é a SAÍDA que a tela deveria dar (Categoria + preço num Salvar só); hoje o 1º `expect` já falha, por isso fica `it.skip`. Quando o beco for fechado, troque por `it`.
-  it.skip("saida_pi (Produto Importado) — beco pré-existente: Categoria + preço digitados no Sheet saem em um Salvar (núcleo sem _preco aceita a Categoria, a tela cria o cadastro e grava o preço)", async () => {
-    await withTx(async (c) => {
-      const { card, cat } = await palco(c, "importado");
-      await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
-      // (2) hoje volta `obrigatorios_faltando: preco_venda_preenchido` e a sequência pára aqui
-      await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat } })).resolves.toMatchObject({ modelo_id: card });
-      await criarCadastro(c, "importado", card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat });
-      await expect(salvarComPreco(c, card, null, FIXO_VAREJO)).resolves.toMatchObject({ modelo_id: card });
-      expect(Number((await foto(c, "importado", card)).preco)).toBe(150);
+  // O Produto Importado não tem o botão: a ordem real do Salvar acima, (1)→(2), pára no núcleo do caminho de volta (`obrigatorios_faltando: preço`) ANTES da auto-criação (3), e o preço depende do cadastro (4). A saída é
+  // sair da coluna que exige o Preço: mover o card para uma coluna anterior, salvar ali (a tela refaz (1)→(4) sem recusa), e voltar. Sem o aviso de que esse é o caminho, o Salvar sozinho é um BECO para quem não souber.
+  // Os dois modos do quadro: chave do kanban DESLIGADA (o quadro grava `status_desenvolvimento` direto, `criacao.desenvolvimento.tsx:671-675`) e LIGADA (`kanban_mover`).
+  for (const auto of [false, true]) {
+    it(`saida_pi_voltar_coluna (Produto Importado, kanban ${auto ? "automático" : "manual"}): mover o card para antes da coluna que exige o Preço destrava — Categoria salva, cadastro criado, preço gravado; e o card volta para a coluna de origem`, async () => {
+      await withTx(async (c) => {
+        const { card, cat } = await palco(c, "importado", auto);
+        const status = async () => (await um<{ s: string }>(c, "SELECT status_desenvolvimento AS s FROM public.modelos WHERE id = $1", [card])).s;
+        expect(await status()).toBe("em_modelagem");
+        // na coluna que exige o Preço o Salvar não sai (as recusas da prova 1, aqui só a que a tela mostra: a Categoria sozinha)
+        await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat } })).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/^obrigatorios_faltando: .*preco_venda_preenchido/) });
+
+        // mover para trás: o limite do card vale para a coluna de DESTINO, e `em_negociacao` não exige o Preço
+        if (auto) await rpc(c, "public.kanban_mover($1::uuid, $2::text)", [card, "em_negociacao"]);
+        else await mudarStatusComoUsuario(c, card, "em_negociacao");
+        expect(await status()).toBe("em_negociacao");
+
+        // o Salvar do Sheet, agora SEM recusa, na ordem da tela: (1) card_sem_produto_comprado; (2) núcleo sem `_preco` com a Categoria; (3) criar_produto_no_card; (4) preço pelo passo separado
+        await expect(salvarComPreco(c, card, { categoria_principal_id: cat.cat }, FIXO_VAREJO)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("card_sem_produto_comprado") });
+        await expect(salvarNucleo(c, card, { header: { categoria_principal_id: cat.cat } })).resolves.toMatchObject({ modelo_id: card });
+        const produto = await criarCadastro(c, "importado", card, { nome: "ITEST sem cadastro", grupo_id: cat.grupo, categoria_id: cat.cat });
+        await rpc(c, "public.salvar_precos_fixo_produto_importado($1::uuid, false, NULL, true, $2::numeric)", [produto, 150]); // `gravarPrecoSeparado` (importado)
+        const meio = await foto(c, "importado", card);
+        expect(meio.categoria).toBe(cat.cat);
+        expect(Number(meio.preco)).toBe(150);
+        expect(meio.cadastros).toBe(1);
+
+        // de volta à coluna de origem: o Preço já está gravado, então o limite deixa passar
+        if (auto) await rpc(c, "public.kanban_mover($1::uuid, $2::text)", [card, "em_modelagem"]);
+        else await mudarStatusComoUsuario(c, card, "em_modelagem");
+        expect(await status()).toBe("em_modelagem");
+        await expect(salvarNucleo(c, card, { header: { observacoes_gerais: "de volta com o preço" } })).resolves.toMatchObject({ modelo_id: card });
+      });
     });
-  });
+  }
 });
