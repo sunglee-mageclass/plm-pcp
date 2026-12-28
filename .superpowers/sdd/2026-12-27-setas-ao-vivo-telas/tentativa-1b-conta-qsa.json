@@ -1,0 +1,64 @@
+{
+ "gerado_em": "2026-12-28T02:10:12.302Z",
+ "loja": "Loja Debugger 20261227-2101",
+ "colecao": "eafc2c60-0cbf-4dbe-bc26-e64d95c276d2",
+ "sub": "30efa0e3-dd4f-477d-99a2-e6d9a2b0c3b0",
+ "janelas": [
+  {
+   "rep": 1,
+   "dur_s": 10.01,
+   "movs": 596,
+   "campos_visiveis": 8,
+   "contagens": {
+    "querySelectorAll": 41,
+    "qsa_data_colab_path": 40,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 44320,
+    "elementFromPoint": 0,
+    "getBoundingClientRect": 2132
+   },
+   "qsa_por_s": 4.1,
+   "qsa_data_colab_path_por_s": 4,
+   "nos_por_s": 4428,
+   "elementFromPoint_por_s": 0,
+   "getBoundingClientRect_por_s": 213
+  },
+  {
+   "rep": 2,
+   "dur_s": 10.01,
+   "movs": 600,
+   "campos_visiveis": 8,
+   "contagens": {
+    "querySelectorAll": 41,
+    "qsa_data_colab_path": 40,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 44320,
+    "elementFromPoint": 0,
+    "getBoundingClientRect": 2138
+   },
+   "qsa_por_s": 4.09,
+   "qsa_data_colab_path_por_s": 3.99,
+   "nos_por_s": 4426,
+   "elementFromPoint_por_s": 0,
+   "getBoundingClientRect_por_s": 213.5
+  },
+  {
+   "rep": 3,
+   "dur_s": 10.01,
+   "movs": 600,
+   "campos_visiveis": 8,
+   "contagens": {
+    "querySelectorAll": 41,
+    "qsa_data_colab_path": 40,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 44320,
+    "elementFromPoint": 0,
+    "getBoundingClientRect": 2138
+   },
+   "qsa_por_s": 4.09,
+   "qsa_data_colab_path_por_s": 3.99,
+   "nos_por_s": 4426,
+   "elementFromPoint_por_s": 0,
+   "getBoundingClientRect_por_s": 213.5
+  }
+ ],
+ "gate_setas_em_A": 1,
+ "terminou": true
+}
