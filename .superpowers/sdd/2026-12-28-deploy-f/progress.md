@@ -26,3 +26,6 @@
 - Ruling: prova dinâmica do I-B com 3 sessões entra na Task 5 (teste de corrida), salvo a revisão bloquear.
 - Revisão Opus da Task 1 despachada → task-1-review.md.
 - DONO respondeu A (chat, 28/dez ~16h): Confirmar SEM nenhuma medida é RECUSADO (CONFIRMAR_SEM_MEDIDA = recusado; aviso "Preencha pelo menos uma medida antes de confirmar"; erro cq_pcp_sem_medida). T6 destravada; T8/T16 sem pendência do dono.
+Task 1: complete (commits ef06d0e0..b6e056cd, review clean — Spec ✅, qualidade aprovada; task-1-review.md a829603b/0ae28703)
+- Ruling: minors da T1 que mexem no _core (btrim com tab/NBSP; rótulo manual igual a padrão ou repetido = RECUSAR, normalizado e sem diferença de maiúsculas) vão junto da Task 3, que reabre o md5 do _core para a Auditoria — custo se errado: mais um ciclo de md5.
+- Ruling: teste do portão com serviço pós-costura (status_pos) → Task 4; concorrencia_portao nas 2 ordens → Task 5; tradução do erro "limite" → Task 12.
