@@ -424,7 +424,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
     });
   });
 
-  it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 e a religada seguem", async () => {
+  it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 RECUSA com a 999700 viva (LIFO) e, desfeita a 999700, a religada segue", async () => {
     await withTx(async (c) => {
       await garante(c);
       await aplicarArquivo(c, DOWN994);
