@@ -345,7 +345,7 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
     });
   });
 
-  it("freio_recusa_o_neutro_com_999900: com salvar_config_loja em 7bfbf743 a guarda NÃO abre para as outras 3 (sem sucessor): NEUTRO do freio e texto estranho em _obrig_cfg/_obrig_ativo/_obrig_colunas_efetivas continuam recusados (obrig9995_fn) e nada muda", async () => {
+  it("freio_recusa_o_neutro_com_999900 (cobre freio_recusa_o_neutro e texto_estranho_segue_recusado): com salvar_config_loja em 7bfbf743 a guarda NÃO abre para as outras 3 (sem sucessor): NEUTRO do freio e texto estranho em _obrig_cfg/_obrig_ativo/_obrig_colunas_efetivas continuam recusados (obrig9995_fn) e nada muda", async () => {
     await withTx(async (c) => {
       await montaAntesCom999900(c);
       await aplica(c, MIG);

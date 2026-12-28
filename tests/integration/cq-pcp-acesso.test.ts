@@ -582,12 +582,15 @@ describe.skipIf(!RODA)("cq-pcp-acesso: quem acessa, portao da Expedicao, versao,
         expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.user_roles WHERE user_id = $1", [VER])).n), "sem papel de admin").toBe(0);
         await comoLogin(c, VER);
         let salvou: any[];
+        let mascarado: unknown;
         try {
           const r = await c.query("SELECT public.auditoria_listar($1::jsonb, NULL, 200) AS j", [JSON.stringify({ modelo_id: p.modeloId })]);
+          mascarado = r.rows[0].j.mascarado;
           salvou = (r.rows[0].j.grupos as any[]).flatMap((g) => g.linhas).filter((l: any) => l.descricao === "Salvou CQ do PCP");
         } finally {
           await semUsuario(c);
         }
+        expect(mascarado, "quem nao ve custo recebe a Auditoria MASCARADA (e ainda assim le os cm)").toBe(true);
         expect(salvou, "as 2 acoes chegam a quem so ve a Auditoria").toHaveLength(2);
         const primeiro = salvou.find((l) => l.dados.linhas.de === null);
         const segundo = salvou.find((l) => l.dados.linhas.de !== null);

@@ -308,12 +308,15 @@ describe.skipIf(!RODA)("cq-pcp-auditoria (I3): uma linha por acao, com autor e m
         await semUsuario(c);
         await comoLogin(c, VER);
         let linhas: any[];
+        let mascarado: unknown;
         try {
           const r = await c.query(`SELECT public.auditoria_listar($1::jsonb, NULL, 200) AS j`, [JSON.stringify({ modelo_id: p.modeloId })]);
+          mascarado = r.rows[0].j.mascarado;
           linhas = (r.rows[0].j.grupos as any[]).flatMap((g) => g.linhas);
         } finally {
           await semUsuario(c);
         }
+        expect(mascarado, "quem nao ve custo recebe a Auditoria MASCARADA (e ainda assim le os cm)").toBe(true);
         const cru = await log();
         expect(cru).toHaveLength(2);
         const conf = linhas.find((l) => l.descricao === "Confirmou CQ do PCP");

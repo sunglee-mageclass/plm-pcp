@@ -222,7 +222,8 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     // 999900 (Deploy F / CQ do PCP, Tarefa 2): redefine `salvar_config_loja` POR CIMA da 999700 (4 chaves `cq_pcp_*` a mais; `7bfbf743...`) e cria a tabela e as RPCs do CQ do PCP. Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO):
     // a 999700_down recusa o texto dela em `salvar_config_loja` e a 999500_down tambem. Viva = `salvar_config_loja` no texto dela.
     // SEM `drop` e SEM `dropGuc`: o `_down_drop` recusa com a 999910/999920 vivas e o `_down` ja devolve a funcao a `e7133f6e`, que e o que as voltas de baixo precisam (tabela, colunas e RPCs ficam inertes).
-    // A 999910 (so o texto de `_auditoria_numjson_ok`) e a 999920 NAO saem aqui: quem precisa da frente inteira fora usa `voltaCqPcpSePreciso` (cq-pcp-helpers).
+    // Saem desta lista: a 999900 (aqui) e a 999910 (entrada logo abaixo, desfeita ANTES dela). A 999920 (`fn_rebaixa_cq_pcp` + 5 gatilhos) NAO tem entrada: as voltas desta fila nao precisam dela fora
+    // (o `_down` da 999900 nao varre o texto de outras funcoes; `obrig-config` e `obrig-inicio-kanban` passam com ela viva). Quem precisa da frente inteira fora usa `voltaCqPcpSePreciso` (cq-pcp-helpers).
     id: "999900",
     vivaSql:
       "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) = '7bfbf7431d63bddab711878ce6adefb5', false) AS v",
