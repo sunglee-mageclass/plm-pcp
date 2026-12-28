@@ -15,7 +15,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { OBRIG_FILA, T, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, obrigViva, prepararLoja, salvarNucleo } from "./obrig-helpers";
+import { OBRIG_FILA, T, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, obrigViva, prepararLoja, salvarNucleo, sem999600 } from "./obrig-helpers";
+import { aplicaCqPcp, voltaCqPcpSePreciso } from "./cq-pcp-helpers";
+import { desfazSegB802SePreciso } from "./seg-b-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
@@ -23,6 +25,9 @@ const DOWN = "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql";
 const MIG994 = "supabase/migrations/20261231994000_obrig_regua_veredito.sql";
 const DOWN994 = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql";
 const MIG998600 = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
+const MIG999600 = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
+const MIG999700 = "supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql";
+const DOWN999700 = "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql";
 const RODA = hasDb && ehBancoLocal();
 const SO_ASCII = /^[\x20-\x7E]+$/;
 const ler = (rel: string): string => readFileSync(ROOT + rel, "utf8");
@@ -114,6 +119,55 @@ async function gravaObrig(c: Client, obj: unknown): Promise<void> {
     await c.query("SELECT set_config('app.kanban_chave', '', true), set_config('app.kanban_sistema', '', true)");
   }
 }
+/** Os dois textos que ficam em `salvar_config_loja` POR CIMA da 999500: o da 999700 (parte c do Deploy E) e o da 999900 (CQ do PCP, Deploy F; acrescenta as 4 chaves `cq_pcp_*`). */
+const E999700 = "e7133f6e7e2ae345b50598ba56ace974";
+const E999900 = "7bfbf7431d63bddab711878ce6adefb5";
+const CHAVES_CQ = ["cq_pcp_pp", "cq_pcp_pa", "cq_pcp_pi", "cq_pcp_acessorios"] as const;
+const defScl = async (c: Client): Promise<string> => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d;
+/** A mensagem de erro (ou null) de aplicar o arquivo NESTA txn; a txn do teste segue usável (o `aplicarArquivo` roda sob SAVEPOINT). */
+async function recusa(c: Client, rel: string): Promise<string | null> {
+  try {
+    await aplica(c, rel);
+    return null;
+  } catch (e: any) {
+    return String(e?.message ?? e);
+  }
+}
+/** Deixa a 999900 viva NESTA txn (no-op se já está) e devolve o texto INTEIRO de `salvar_config_loja` nela. */
+async function sclDa999900(c: Client): Promise<string> {
+  await aplicaCqPcp(c);
+  expect(await md5Vivo(c, SIG.scl), "a 999900 está viva: salvar_config_loja no texto dela").toBe(E999900);
+  return defScl(c);
+}
+/**
+ * O estado de quem soltou o freio geral com a 999900 no ar: as 3 da régua no ANTES da 999500 e `salvar_config_loja` no texto da 999900 (as colunas `cq_pcp_*` ficam no banco: o `_down` da 999900 as deixa inertes).
+ * Desfaz tudo o que está por cima em LIFO (inclusive a 999900, pelo `_down` dela) e põe o texto dela de volta.
+ */
+async function montaAntesCom999900(c: Client): Promise<string> {
+  const def = await sclDa999900(c);
+  await montaAntes(c);
+  expect(await md5s(c), "estado ANTES montado, sem a 999900").toEqual(ANTES);
+  await c.query(def);
+  expect(await md5s(c), "as 3 no ANTES e salvar_config_loja no texto da 999900").toEqual({ ...ANTES, scl: E999900 });
+  return def;
+}
+/** Grava as 4 chaves `cq_pcp_*` (invertidas) pelo `salvar_config_loja` como admin da loja e confere que saíram na resposta e ficaram no banco. */
+const U_ADM_CQ = "0b179900-0000-4000-8000-0000000000a1";
+async function salvaChavesCq(c: Client): Promise<void> {
+  await entraComo(c, null);
+  await c.query("INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING", [U_ADM_CQ, `${U_ADM_CQ}@teste`]);
+  await c.query("INSERT INTO public.users (id, tenant_id, email, nome) VALUES ($1, $2, $3, 'Teste CQ') ON CONFLICT (id) DO UPDATE SET tenant_id = excluded.tenant_id", [U_ADM_CQ, T, `${U_ADM_CQ}@teste`]);
+  await c.query("INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'tenant_admin') ON CONFLICT DO NOTHING", [U_ADM_CQ]);
+  const atual = await um<Record<string, boolean>>(c, "SELECT cq_pcp_pp, cq_pcp_pa, cq_pcp_pi, cq_pcp_acessorios FROM public.tenant_config WHERE tenant_id = $1", [T]);
+  const mud = Object.fromEntries(CHAVES_CQ.map((k) => [k, !atual[k]]));
+  await entraComo(c, U_ADM_CQ);
+  const r = await tenta(c, "SELECT public.salvar_config_loja($1::uuid, $2::jsonb, $3::jsonb, NULL::boolean) AS r", [T, JSON.stringify(mud), JSON.stringify(atual)]);
+  expect(r.erro, "as 4 chaves cq_pcp_* seguem salvando").toBeNull();
+  expect(r.rows[0].r.valores, "e voltam na resposta").toEqual(mud);
+  await entraComo(c, null);
+  expect(await um<Record<string, boolean>>(c, "SELECT cq_pcp_pp, cq_pcp_pa, cq_pcp_pi, cq_pcp_acessorios FROM public.tenant_config WHERE tenant_id = $1", [T]), "e ficaram gravadas").toEqual(mud);
+}
+
 const efetivas = async (c: Client, comprado: boolean | null, fluxo: string[] | null = null): Promise<Record<string, string>> =>
   (await um<{ r: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1::uuid, $2::boolean, $3::text[]) AS r", [T, comprado, fluxo])).r;
 const ativo = async (c: Client): Promise<boolean> => (await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1::uuid) AS r", [T])).r;
@@ -180,7 +234,8 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
 
   it("sucessor_999700: com salvar_config_loja no texto da 999700 (e7133f6e, parte c) a ida ACEITA e NÃO a redefine (o texto fica byte a byte o da 999700, 2× também) e redefine as outras 3; o `_down` da 999500 RECUSA esse texto (obrig9995_down) e nada muda; texto estranho em salvar_config_loja segue recusado", async () => {
     await withTx(async (c) => {
-      const E7133 = "e7133f6e7e2ae345b50598ba56ace974";
+      const E7133 = E999700;
+      await voltaCqPcpSePreciso(c); // a 999900 (CQ do PCP, Deploy F) fica POR CIMA da 999700 e vive na cópia local: sai antes, em LIFO, para este teste partir do texto que a 999700 deixa
       const def999700 = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d;
       expect(await md5Vivo(c, SIG.scl), "a cópia local tem a 999700 (parte c) no ar: este é o texto que ela deixa").toBe(E7133);
       await montaAntes(c); // tudo no texto de antes da 999500 (a 999700 sai junto, em LIFO)
@@ -212,6 +267,117 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
       }
       expect(String(erro?.message), "texto estranho recusa a ida").toContain("obrig9995_fn");
       expect(await md5Vivo(c, SIG.scl)).toBe(estranho);
+    });
+  });
+
+  it("sucessor_999900: com salvar_config_loja no texto da 999900 (7bfbf743, CQ do PCP) a ida da 999500 ACEITA e NÃO a redefine (texto inteiro igual, md5 segue 7bfbf743, 2× também; as chaves cq_pcp_* e nasce_dev_* seguem na lista branca da função) e redefine as outras 3", async () => {
+    await withTx(async (c) => {
+      const def999900 = await montaAntesCom999900(c); // as 3 da régua no ANTES da 999500; salvar_config_loja no texto da 999900
+      await aplica(c, MIG);
+      const esperado = { cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E999900 };
+      expect(await md5s(c), "as 3 da régua foram ao DEPOIS e salvar_config_loja NÃO foi tocada (voltar a 3ec8cdbd tiraria as chaves nasce_dev_* e cq_pcp_* em silêncio)").toEqual(esperado);
+      const depois = await defScl(c);
+      expect(depois, "o texto inteiro, não só o md5").toBe(def999900);
+      for (const k of [...CHAVES_CQ, "nasce_dev_pp", "nasce_dev_pa", "nasce_dev_pi", "obrig_colunas"]) expect(depois, `a chave ${k} segue na lista branca`).toContain(`'${k}'`);
+      await aplica(c, MIG); // 2× = no-op
+      expect(await md5s(c)).toEqual(esperado);
+      expect(await defScl(c)).toBe(def999900);
+      // (o "segue gravando as 4 chaves" fica nos 2 testes abaixo, com a frente viva: aqui o `_down_drop` da 999700, que a volta do harness aplica, já tirou as colunas nasce_dev_* da txn)
+    });
+  });
+
+  it("freio_solta_ate_o_fim_com_999900: da fila VIVA (999500, 999600, 999700 e 999900), 994000_down → 994000 → 998600 → 999500 → 999600 passa inteiro, SEM desfazer nada; salvar_config_loja segue 7bfbf743 (texto inteiro) e as 4 chaves cq_pcp_* continuam salvando", async () => {
+    await withTx(async (c) => {
+      const def999900 = await sclDa999900(c);
+      const sigs = [...CHAVES.map((k) => SIG[k]), "public._obrig_catalogo()", "public._obrig_unidades()", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._avaliar_condicoes_kanban_core(uuid,uuid[])", "public._obrig_cond_ref_sku(uuid)"];
+      const viva = Object.fromEntries(await Promise.all(sigs.map(async (sg) => [sg, await md5Vivo(c, sg)])));
+      expect(viva[SIG.scl]).toBe(E999900);
+      await aplica(c, DOWN994); // o freio geral (com a 999900 e a 999600 vivas)
+      expect((await md5s(c)).ativo, "o freio neutralizou a régua").toBe(NEUTRO.ativo);
+      expect(await md5Vivo(c, SIG.scl), "o freio não toca salvar_config_loja").toBe(E999900);
+      for (const arq of [MIG994, MIG998600, MIG, MIG999600]) await aplica(c, arq); // religar, na ordem, sem desfazer a 999600, a 999700 nem a 999900
+      for (const sg of sigs) expect(await md5Vivo(c, sg), `${sg} voltou ao md5 de antes do freio`).toBe(viva[sg]);
+      expect(await defScl(c), "salvar_config_loja não foi redefinida: texto inteiro igual ao da 999900").toBe(def999900);
+      await salvaChavesCq(c);
+    });
+  });
+
+  it("lifo_com_999900_viva: o `_down` da 999500 RECUSA (obrig9995_down, por salvar_config_loja em 7bfbf743) e o da 999700 também (nascedev9997_down); nada muda; depois da 999900 desfeita (LIFO) os dois passam", async () => {
+    await withTx(async (c) => {
+      await sclDa999900(c);
+      await sem999600(c); // a 999500_down também recusa por `_obrig_colunas_efetivas` enquanto a 999600 vive: sem ela a recusa abaixo é SÓ por salvar_config_loja
+      expect((await md5s(c)).ce, "a 999600 saiu: a régua no texto da 999500").toBe(CAB.ce.depois);
+      const foto = async () => ({ ...(await md5s(c)), nasce: await md5Vivo(c, "public.fn_modelo_nasce_desenvolvimento()"), num: await md5Vivo(c, "public._auditoria_numjson_ok(text,text)") });
+      const antes = await foto();
+      expect(antes.scl).toBe(E999900);
+      const e1 = await recusa(c, DOWN);
+      expect(e1, "o `_down` da 999500 recusa").toContain("obrig9995_down");
+      expect(e1, "e diz qual função e qual texto").toContain("public.salvar_config_loja");
+      expect(e1).toContain(E999900);
+      expect(await foto(), "a recusa não mudou nada").toEqual(antes);
+      const e2 = await recusa(c, DOWN999700);
+      expect(e2, "o `_down` da 999700 recusa").toContain("nascedev9997_down");
+      expect(e2).toContain("public.salvar_config_loja");
+      expect(e2).toContain(E999900);
+      expect(await foto(), "a recusa não mudou nada").toEqual(antes);
+      await voltaCqPcpSePreciso(c); // LIFO: a 999900 sai (999910_down, 999900_down) e salvar_config_loja volta ao texto da 999700
+      expect(await md5Vivo(c, SIG.scl)).toBe(E999700);
+      expect(await recusa(c, DOWN999700), "e a 999700 passa a poder sair").toBeNull();
+      expect(await md5Vivo(c, SIG.scl)).toBe(CAB.scl.depois);
+      expect(await recusa(c, DOWN), "e depois a 999500").toBeNull();
+      expect(await md5Vivo(c, SIG.scl)).toBe(ANTES.scl);
+    });
+  });
+
+  it("reaplicar_999700_com_999900_viva: a ida da 999700 RECUSA (nascedev9997_fn, por salvar_config_loja em 7bfbf743), NÃO a devolve a e7133f6e e as 4 chaves cq_pcp_* seguem na função e salvando", async () => {
+    await withTx(async (c) => {
+      const def999900 = await sclDa999900(c);
+      await desfazSegB802SePreciso(c); // outra guarda desta ida (fn_modelo_ref_auto, seg-b 999802) não pode recusar antes: a recusa abaixo tem de ser SÓ a de salvar_config_loja
+      const msg = await recusa(c, MIG999700);
+      expect(msg, "a ida da 999700 recusa").toContain("nascedev9997_fn");
+      expect(msg, "pela salvar_config_loja").toContain("public.salvar_config_loja");
+      expect(msg, "no texto da 999900").toContain(E999900);
+      expect(msg).toMatch(SO_ASCII); // mensagem ASCII
+      expect(await md5Vivo(c, SIG.scl), "não devolveu a função a e7133f6e").toBe(E999900);
+      expect(await defScl(c), "texto inteiro igual").toBe(def999900);
+      for (const k of CHAVES_CQ) expect(def999900, `a chave ${k} segue na lista branca`).toContain(`'${k}'`);
+      await salvaChavesCq(c);
+    });
+  });
+
+  it("freio_recusa_o_neutro_com_999900: com salvar_config_loja em 7bfbf743 a guarda NÃO abre para as outras 3 (sem sucessor): NEUTRO do freio e texto estranho em _obrig_cfg/_obrig_ativo/_obrig_colunas_efetivas continuam recusados (obrig9995_fn) e nada muda", async () => {
+    await withTx(async (c) => {
+      await montaAntesCom999900(c);
+      await aplica(c, MIG);
+      const depois = { cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E999900 };
+      expect(await md5s(c)).toEqual(depois);
+      // (1) o freio geral ligado: o NEUTRO de _obrig_ativo e de _obrig_colunas_efetivas
+      await aplica(c, DOWN994);
+      const neutro = await md5s(c);
+      expect(neutro.ativo).toBe(NEUTRO.ativo);
+      expect(neutro.ce).toBe(NEUTRO.ce);
+      const msg = await recusa(c, MIG);
+      expect(msg, "a ida da 999500 não pisa no freio em silêncio").toContain("obrig9995_fn");
+      expect(msg).toContain("public._obrig_ativo");
+      expect(await md5s(c), "nada mudou").toEqual(neutro);
+      // (2) texto estranho (md5 fora de antes/depois/sucessores) em cada uma das 4: recusa, nomeando a função
+      await aplica(c, MIG994);
+      await aplica(c, MIG998600);
+      await aplica(c, MIG);
+      expect(await md5s(c)).toEqual(depois);
+      for (const k of CHAVES) {
+        const original = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG[k]])).d;
+        expect(original).toContain("AS $function$");
+        await c.query(original.replace("AS $function$", "AS $function$ /* texto estranho */"));
+        const estranho = await md5Vivo(c, SIG[k]);
+        expect(estranho, `${k}: o texto estranho é outro md5`).not.toBe(depois[k]);
+        const m = await recusa(c, MIG);
+        expect(m, `${k}: texto estranho recusa a ida`).toContain("obrig9995_fn");
+        expect(m).toContain(SIG[k].replace(/\(.*$/, ""));
+        expect(await md5Vivo(c, SIG[k]), `${k}: nada mudou`).toBe(estranho);
+        await c.query(original);
+        expect(await md5Vivo(c, SIG[k]), `${k}: texto de volta`).toBe(depois[k]);
+      }
     });
   });
 

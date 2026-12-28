@@ -218,6 +218,24 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     vivaSql: "SELECT to_regprocedure('public._e2_grade_acerto_rodar(text)') IS NOT NULL AS v",
     down: "supabase/rollback/20261231999760_e2_grade_acerto_down.sql",
   },
+  {
+    // 999900 (Deploy F / CQ do PCP, Tarefa 2): redefine `salvar_config_loja` POR CIMA da 999700 (4 chaves `cq_pcp_*` a mais; `7bfbf743...`) e cria a tabela e as RPCs do CQ do PCP. Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO):
+    // a 999700_down recusa o texto dela em `salvar_config_loja` e a 999500_down tambem. Viva = `salvar_config_loja` no texto dela.
+    // SEM `drop` e SEM `dropGuc`: o `_down_drop` recusa com a 999910/999920 vivas e o `_down` ja devolve a funcao a `e7133f6e`, que e o que as voltas de baixo precisam (tabela, colunas e RPCs ficam inertes).
+    // A 999910 (so o texto de `_auditoria_numjson_ok`) e a 999920 NAO saem aqui: quem precisa da frente inteira fora usa `voltaCqPcpSePreciso` (cq-pcp-helpers).
+    id: "999900",
+    vivaSql:
+      "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) = '7bfbf7431d63bddab711878ce6adefb5', false) AS v",
+    down: "supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql",
+  },
+  {
+    // 999910 (Deploy F / CQ do PCP): so o texto de `_auditoria_numjson_ok` (as medidas em cm na Auditoria). Por cima da 999900: sai ANTES dela (LIFO). Viva = a funcao no texto DEPOIS dela (`0562e18f...`).
+    // Entra aqui porque o `_down` da 998800 (`obrig_auditoria_valores_down`) recusa esse texto: as voltas que descem ate a 998800 (ex.: `obrig-config`) precisam dela fora. Sem `drop`: so catalogo.
+    id: "999910",
+    vivaSql:
+      "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)'))) = '0562e18ff1e07b580e26f0fa6b83721f', false) AS v",
+    down: "supabase/rollback/20261231999910_cq_pcp_auditoria_valores_down.sql",
+  },
 ];
 
 /**

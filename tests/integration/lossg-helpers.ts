@@ -405,6 +405,20 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
+  // 999900 (Deploy F / CQ do PCP, Tarefa 2): REDEFINE `salvar_config_loja` POR CIMA da 999700 (as 4 chaves `cq_pcp_*`) e cria a tabela `producao_cq_pcp` e as 2 RPCs. O ANTES = o DEPOIS da 999700; o DEPOIS = o md5 do cabecalho ACCEPTED-MD5 do arquivo.
+  // `foraDoGancho`: vive pela copia local. Sem `drop` aqui: o `_down_drop` dela e do ciclo da propria frente (cq-pcp-helpers) e recusa com a 999910/999920 vivas; o `_down` devolve `salvar_config_loja` a `e7133f6e` (tabela, colunas e RPCs ficam inertes).
+  {
+    id: "999900",
+    arq: {
+      mig: "supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql",
+      down: "supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql",
+    },
+    sentinela: SIG_SALVAR_CONFIG_LOJA,
+    MD5: {
+      [SIG_SALVAR_CONFIG_LOJA]: { antes: "e7133f6e7e2ae345b50598ba56ace974", depois: "7bfbf7431d63bddab711878ce6adefb5" },
+    },
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */

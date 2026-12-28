@@ -11,8 +11,9 @@
 -- NADA AO CRIAR OU APAGAR: a coluna escolhida que nao esta no fluxo (desligada ou renomeada) deixa o ponto de partida sem efeito, sem travar ninguem. Cada kanban tem NO MAXIMO um ponto de partida (e um texto, nao uma lista).
 -- JANELA DO DEPLOY: qualquer horario (so CREATE OR REPLACE; sem trava de tabela). Vai DEPOIS da 999000 na ordem da frente (993000 -> ... -> 999000 -> 999500 -> SITE); banco ANTES do site (o site novo grava o `inicio`).
 -- DEPENDE DE: 993000 (salvar_config_loja, as colunas), 994000 (as 3 funcoes) e 998600 (_obrig_colunas_efetivas). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa). EXCECAO, so em salvar_config_loja:
---   aceita tambem o texto da 999700 (SUCESSOR e7133f6e..., que ja contem esta migration inteira mais as chaves nasce_dev_*) e, nesse caso, NAO a redefine (redefini-la devolveria o texto da 999500 e tiraria as chaves nasce_dev_*); as outras 3 funcoes seguem
---   normais. E o que deixa a religada do freio geral (994000 -> 998600 -> 999500 -> 999600) andar ate o fim com a 999700 no ar. O _down desta migration NAO ganha essa excecao: segue RECUSANDO o texto da 999700 (LIFO: o _down da 999700 sai antes). O texto NEUTRO do
+--   aceita tambem o texto da 999700 (SUCESSOR e7133f6e..., que ja contem esta migration inteira mais as chaves nasce_dev_*) e o da 999900 (SUCESSOR 7bfbf743..., o CQ do PCP do Deploy F, que e a 999700 mais as chaves cq_pcp_*) e, nesse caso, NAO a redefine (redefini-la
+--   devolveria o texto da 999500 e tiraria as chaves nasce_dev_* e cq_pcp_* em silencio); as outras 3 funcoes seguem normais. E o que deixa a religada do freio geral (994000 -> 998600 -> 999500 -> 999600) andar ate o fim com a 999700 e a 999900 no ar.
+--   O _down desta migration NAO ganha essa excecao: segue RECUSANDO o texto da 999700 e o da 999900 (LIFO: o _down da 999900 e o da 999700 saem antes). O texto NEUTRO do
 --   _down da 994000 (freio geral ligado) e RECUSADO em _obrig_ativo e _obrig_colunas_efetivas: aplicar esta migration por cima dele DESLIGARIA o freio em silencio. Para soltar o freio: 994000, 998600 e depois esta.
 -- VOLTA: supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql (devolve as 4 ao texto de ANTES; nenhum dado muda: o `inicio` ja gravado fica em obrig_colunas, inerte). Nao ha _down_drop: nada novo e criado.
 --   LIFO: com esta viva, o _down da 998600 e o da 993000 RECUSAM (fixam o md5 de funcao que esta troca): desfaca esta antes. O _down da 994000 (o freio geral) aceita o texto DEPOIS desta.
@@ -33,6 +34,7 @@
 --       ANTES  c7bedf2d79ae66c10e31e1add7189397   (= DEPOIS da 993000)
 --       DEPOIS 3ec8cdbdc0cd3e57e639d77d9ee472d4
 --       SUCESSOR e7133f6e7e2ae345b50598ba56ace974   (so da 999700, com ela viva: a guarda aceita e NAO redefine a funcao)
+--       SUCESSOR 7bfbf7431d63bddab711878ce6adefb5   (so da 999900, o CQ do PCP do Deploy F, com ela viva: idem)
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -51,12 +53,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.tenant_config'::regclass AND attname = 'obrig_colunas' AND NOT attisdropped) THEN
     RAISE EXCEPTION 'obrig9995_dep: a coluna tenant_config.obrig_colunas nao existe (993000 nao aplicada)' USING ERRCODE = 'P0001';
   END IF;
-  FOR r IN SELECT x.sig, x.antes, x.depois, x.sucessor FROM (VALUES
-      ('public._obrig_cfg(uuid)', 'df5ae05718ffca52be1d7ab08ddea6fc', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text),
-      ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text),
-      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '243ee44cbcdb73f1c9856c6763d76061', '58cb369a1e737cc06bd27a8431dbd018', NULL::text),
-      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', 'c7bedf2d79ae66c10e31e1add7189397', '3ec8cdbdc0cd3e57e639d77d9ee472d4', 'e7133f6e7e2ae345b50598ba56ace974')
-    ) AS x(sig, antes, depois, sucessor) LOOP
+  FOR r IN SELECT x.sig, x.antes, x.depois, x.sucessores FROM (VALUES
+      ('public._obrig_cfg(uuid)', 'df5ae05718ffca52be1d7ab08ddea6fc', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text[]),
+      ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text[]),
+      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '243ee44cbcdb73f1c9856c6763d76061', '58cb369a1e737cc06bd27a8431dbd018', NULL::text[]),
+      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', 'c7bedf2d79ae66c10e31e1add7189397', '3ec8cdbdc0cd3e57e639d77d9ee472d4', ARRAY['e7133f6e7e2ae345b50598ba56ace974', '7bfbf7431d63bddab711878ce6adefb5'])
+    ) AS x(sig, antes, depois, sucessores) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9995_dep: % nao existe - aplique antes a migration que a cria', r.sig USING ERRCODE = 'P0001';
     END IF;
@@ -64,7 +66,7 @@ BEGIN
       RAISE EXCEPTION 'obrig9995_fn: ha sobrecarga estranha de % - confira antes de aplicar', r.sig USING ERRCODE = 'P0001';
     END IF;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.sucessor THEN
+    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND coalesce(v, '') <> ALL (coalesce(r.sucessores, '{}'::text[])) THEN
       RAISE EXCEPTION 'obrig9995_fn: % com texto inesperado (md5 %) - o freio geral da 994000 esta ligado ou ha outra mudanca por cima; nada foi alterado', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
@@ -156,10 +158,10 @@ AS $function$
      AND public._kanban_norm(e.v) = ANY (fl.f);
 $function$;
 
--- public.salvar_config_loja(uuid,jsonb,jsonb,boolean): so e redefinida se NAO estiver no texto da 999700 (que ja a contem por inteiro, mais as chaves nasce_dev_*)
+-- public.salvar_config_loja(uuid,jsonb,jsonb,boolean): so e redefinida se NAO estiver no texto da 999700 nem no da 999900 (cada uma ja a contem por inteiro, mais as chaves nasce_dev_* e cq_pcp_*)
 DO $scl$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) IS DISTINCT FROM 'e7133f6e7e2ae345b50598ba56ace974' THEN
+  IF coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))), '') <> ALL (ARRAY['e7133f6e7e2ae345b50598ba56ace974', '7bfbf7431d63bddab711878ce6adefb5']) THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean DEFAULT NULL::boolean)
  RETURNS jsonb
@@ -671,14 +673,14 @@ DECLARE
   r record;
   v text;
 BEGIN
-  FOR r IN SELECT x.sig, x.depois, x.sucessor FROM (VALUES
-      ('public._obrig_cfg(uuid)', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text),
-      ('public._obrig_ativo(uuid)', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text),
-      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', NULL::text),
-      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', '3ec8cdbdc0cd3e57e639d77d9ee472d4', 'e7133f6e7e2ae345b50598ba56ace974')
-    ) AS x(sig, depois, sucessor) LOOP
+  FOR r IN SELECT x.sig, x.depois, x.sucessores FROM (VALUES
+      ('public._obrig_cfg(uuid)', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text[]),
+      ('public._obrig_ativo(uuid)', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text[]),
+      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', NULL::text[]),
+      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', '3ec8cdbdc0cd3e57e639d77d9ee472d4', ARRAY['e7133f6e7e2ae345b50598ba56ace974', '7bfbf7431d63bddab711878ce6adefb5'])
+    ) AS x(sig, depois, sucessores) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.sucessor THEN
+    IF v IS DISTINCT FROM r.depois AND coalesce(v, '') <> ALL (coalesce(r.sucessores, '{}'::text[])) THEN
       RAISE EXCEPTION 'obrig9995_pos: % nao ficou no texto esperado (md5 %)', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;

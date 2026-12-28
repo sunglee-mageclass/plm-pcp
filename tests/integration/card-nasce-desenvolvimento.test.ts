@@ -17,6 +17,7 @@ import { hasDb, withTx, um, comoUsuario, ehBancoLocal, TENANT_TESTE as T, USER_T
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { entraComo, fechaPosicao, prepararLoja } from "./obrig-helpers";
 import { SEGB802_MD5, desfazSegB802SePreciso } from "./seg-b-helpers";
+import { voltaCqPcpSePreciso } from "./cq-pcp-helpers";
 
 const MIG = "supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql";
 const DOWN = "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql";
@@ -66,6 +67,8 @@ async function tenta(c: Client, fn: () => Promise<unknown>): Promise<{ code?: st
 
 async function garantirIda(c: Client): Promise<void> {
   await entraComo(c, null);
+  // CQ do PCP (999900, Deploy F): ela fica POR CIMA desta (redefine salvar_config_loja, `7bfbf743...`) e a guarda desta ida (nascedev9997_fn) recusa esse texto: com a frente viva ela sai antes, em LIFO, dentro da txn (sem efeito se nao esta viva)
+  await voltaCqPcpSePreciso(c);
   // seg-b 999802: a guarda desta ida exige o texto de ANTES de fn_modelo_ref_auto; com a 999802 viva ela volta antes, dentro da txn (sem efeito se nao esta viva)
   await desfazSegB802SePreciso(c);
   await aplica(c, MIG);
