@@ -4,7 +4,7 @@ Worktree `deploy-e`, branch `deploy-e/integra`, BASE `111aa94f`. Só `tests/` + 
 
 ## Resumo em 10 linhas
 
-- **Fechados (verde):** `fechamento-guarda-preco` 23/23, `loss-geral` 26/26, `explosao-gravadores` 59/59, e as 3 que a mesma causa derrubava (`loss-tecido` 58/58, `explosao-conferencia` 30/30, `corvo-transicoes` 4 → 21 de 30).
+- **Fechados (verde):** `fechamento-guarda-preco` 23/23, `loss-geral` 26/26, `explosao-gravadores` 59/59, e as 2 que a mesma causa derrubava (`loss-tecido` 58/58, `explosao-conferencia` 30/30).
 - **Melhorados, com vermelho que NÃO é do Deploy E:** `bxe-detector` 30/31, `loss-geral-440000` 24/26, `corvo-transicoes` 21/30.
 - **NÃO fechei (cadeia de camadas antigas empilhadas na cópia, não pino de md5 do Deploy E):** `urg-a3-extrato` (7 vermelhos) e `seg-s3c` (13). Status geral desta rodada: **PARCIAL** (itens 3 e 5 abertos). Evidência abaixo.
 - **Item 8:** o Salvar sozinho NÃO sai, mas HÁ saída provada (teste passa, nada de `it.skip`): PA pelo botão "Criar produto acabado"; PI (e, pela mesma regra do banco, PA) **mudando o card para antes da coluna que exige o Preço** (quadro manual e automático; exercitado só no PI). Nenhuma das duas é avisada pela tela. Atenção ao "pré-existente": ver a ressalva no item 8.
@@ -105,7 +105,8 @@ Regressão: 56 suítes que importam `equipe-kanban-helpers`/`urgd-helpers`/S-hel
 | `efa93c50` | extra — loss-geral-440000 24/26 |
 | `48f0454c` | item 5 — PARCIAL, SEM ganho de contagem: 930000, fila obrigatórios e 450000 desfeitos em LIFO |
 | `297780fe` | item 8 — troca o `it.skip` pela saída "voltar o card uma coluna" (PI, kanban manual e automático) |
-| (este relatório) | `git add -f` |
+| `547c1781` | item 8 — comentário do teste ("voltar coluna" exercitado só no Importado) |
+| `e6d208b5`, `9cc7012f` | este relatório (`git add -f`; 2ª versão corrigida) |
 
 ## Preocupações para o coordenador
 1. **`urg-a3-extrato` (7) e `seg-s3c` (13) seguem vermelhos, e mais ~10 suítes (`seg-s1/s2/s3a/s3b/s3d/s4`, `mod-3-kanban-colecao`, `urgc-r9-base`, `urgd-r11-base`) falham no mesmo grupo de camadas antigas** (R12 ← Direcionamento ← LOSS ← Auditoria ← Deploy C/D). O baseline `82dfa744` também as tem: não é regressão do Deploy E, mas eu não as fechei. Peço que o kit não as use como portão e que o coordenador decida se uma rodada própria reconstrói a cópia "pré-camadas".
