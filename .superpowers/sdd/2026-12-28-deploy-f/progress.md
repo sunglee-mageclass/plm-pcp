@@ -20,3 +20,8 @@
 - Planejador retomado para aplicar as correções no plano.
 - Plano corrigido b69c7da4 (I-A..I-C + menores); títulos "Task N" ef06d0e0. Workspace do SDD: .superpowers/sdd/2026-12-28-cq-pcp/ (briefs/reports); ESTE arquivo segue como ledger.
 - Task 1: implementer Sonnet despachado, BASE ef06d0e0, brief task-1-brief.md → task-1-report.md.
+- Task 1 DONE_WITH_CONCERNS: 2ae01650 + b6e056cd (I1 IS DISTINCT FROM; _cq_liberado depois da trava; cm ≤2 casas no texto, trim_scale, teto 128 KB). Testes cq-pcp-validacao 19/19, cq-pcp-ciclo 12/12. md5 _salvar_cq_pcp_core f55a4070.
+- Ruling: rótulo validado também em linha padrão (fail-closed) — aceito salvo objeção da revisão — custo se errado: md5 muda de novo.
+- Ruling: teto 128 KB (medido: real ~11 KB, máx plausível ~100 KB).
+- Ruling: prova dinâmica do I-B com 3 sessões entra na Task 5 (teste de corrida), salvo a revisão bloquear.
+- Revisão Opus da Task 1 despachada → task-1-review.md.
