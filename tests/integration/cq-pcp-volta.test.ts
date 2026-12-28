@@ -15,6 +15,9 @@ import { hasDb, withTx, ehBancoLocal } from "./db";
 import { CQ_PCP_ARQUIVOS, NEUTRO_REBAIXA, MD5_CQ_PCP, aplicaArquivoCq, aplicaCqPcp, auditoriaViva, cqPcpViva, md5Fn, voltaCqPcpSePreciso } from "./cq-pcp-helpers";
 import { obrigAuditoriaViva, voltaCqPcpAuditoriaSePreciso, voltaObrigAuditoriaSePreciso } from "./mural-helpers";
 import { sem999500 } from "./obrig-helpers";
+import { md5AudgSucessor } from "./audg-helpers";
+import { MD5_650 } from "./audg-leitura-md5";
+import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_999910_SUCESSORES } from "./audg-sucessores-md5";
 
 const RODA = hasDb && ehBancoLocal();
 const T_MAX = 180_000;
@@ -117,6 +120,28 @@ describe.skipIf(!RODA)("cq-pcp-volta: o CQ do PCP sai primeiro da cadeia da Audi
         expect(await cita()).toEqual(["_reabrir_cq_pcp_core", "_salvar_cq_pcp_core", "fn_rebaixa_cq_pcp"]);
         await voltaCqPcpSePreciso(c);
         expect(await cita(), "o texto NEUTRO do `_down` nao cita nada").toEqual([]);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "sucessor_999910: a cadeia de pinos da `_auditoria_numjson_ok` tem 4 saltos (650000 -> 991000 -> 998800 -> 999910) e o texto vivo, com a frente viva ou voltada, esta na lista",
+    () =>
+      withTx(async (c) => {
+        const pino650 = MD5_650[NUMJSON];
+        expect(pino650, "o pino da 650000 para a funcao existe").toBeTruthy();
+        const cadeia = md5AudgSucessor(NUMJSON, pino650);
+        expect(cadeia, "650000 -> 991000 -> 998800 -> 999910, nessa ordem").toEqual([
+          pino650,
+          MD5_650_SUCESSORES[NUMJSON].depois,
+          MD5_998800_SUCESSORES[NUMJSON].depois,
+          MD5_999910_SUCESSORES[NUMJSON].depois,
+        ]);
+        expect(cadeia[3], "o ultimo salto e o texto da 999910").toBe(MD5_CQ_PCP.numjsonDepois);
+        await aplicaCqPcp(c);
+        expect(cadeia, "com a 999910 viva o texto vivo e o ultimo salto").toContain(await md5Fn(c, NUMJSON));
+        await voltaCqPcpSePreciso(c);
+        expect(cadeia, "sem a 999910 o texto vivo e o salto anterior (998800)").toContain(await md5Fn(c, NUMJSON));
       }),
     T_MAX,
   );

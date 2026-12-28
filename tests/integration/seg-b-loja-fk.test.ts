@@ -508,7 +508,8 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
       const g = (await c.query(
         `SELECT c.relname, t.tgname, t.tgenabled, t.tgtype, t.tgfoid::regproc::text AS fn
            FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-          WHERE t.tgname IN ('trg_aab_loja_fk_ins', 'trg_aab_loja_fk_upd') AND NOT t.tgisinternal ORDER BY 1, 2`)).rows;
+          WHERE t.tgname IN ('trg_aab_loja_fk_ins', 'trg_aab_loja_fk_upd') AND NOT t.tgisinternal
+            AND c.relname = ANY($1) ORDER BY 1, 2`, [COBERTAS])).rows; // so as 6 tabelas desta especificacao: a 7a (producao_cq_pcp, Deploy F) e conferida no drift e no cq-pcp-acesso
       expect(g.length).toBe(12);
       for (const r of g) {
         expect(r.tgenabled).toBe("O");
@@ -548,7 +549,14 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
       await aplicarArquivo(c, DOWN); // FREIO: a função vira passa-direto, os gatilhos ficam
       expect(txt(await furo()), "com o _down a trava solta (o furo volta: e o que a volta quer)").toBe("PASSOU");
       await c.query(`UPDATE public.modelos SET linha_id = $2 WHERE id = $1`, [p.cardA, p.ca.linhas]); // desfaz o furo: a ida reaplicada confere 0 linhas cruzadas
-      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("12");
+      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger t JOIN pg_class k ON k.oid = t.tgrelid WHERE t.tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT t.tgisinternal AND k.relname = ANY($1)`, [COBERTAS])).n).toBe("12");
+      // a 7a tabela (Deploy F, producao_cq_pcp) tambem usa fn_seg_loja_fk: na volta real o `_down_drop` da 999900 apaga a tabela (e os 2 gatilhos dela) ANTES
+      // deste (LIFO). Aqui, nesta txn revertida, so soltamos os 2 gatilhos dela para o `_down_drop` da 999801 poder apagar a funcao.
+      await c.query(`DO $f$ BEGIN
+        IF to_regclass('public.producao_cq_pcp') IS NOT NULL THEN
+          DROP TRIGGER IF EXISTS trg_aab_loja_fk_ins ON public.producao_cq_pcp;
+          DROP TRIGGER IF EXISTS trg_aab_loja_fk_upd ON public.producao_cq_pcp;
+        END IF; END $f$`);
       // o _down_drop recusa sem a confirmação
       await c.query("SAVEPOINT segb801_drop");
       await expect(aplicarArquivo(c, DROP)).rejects.toThrow(/confirm/i);
@@ -560,7 +568,7 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 — tenant_id, EXECUTE e o ciclo ida �
       expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE proname = 'fn_seg_loja_fk'`)).n).toBe("0");
       await aplicarArquivo(c, MIG); // ida de novo, do zero
       recusou(await furo(), "linha_id");
-      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT tgisinternal`)).n).toBe("12");
+      expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger t JOIN pg_class k ON k.oid = t.tgrelid WHERE t.tgname LIKE 'trg\\_aab\\_loja\\_fk\\_%' AND NOT t.tgisinternal AND k.relname = ANY($1)`, [COBERTAS])).n).toBe("12");
     });
   });
 });
