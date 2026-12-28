@@ -906,6 +906,9 @@ roda_consulta() {
 }
 # Veredito do e2_grade_passo0.sql: a linha ">>> VEREDITO" (texto na coluna estado). Vazio = sem veredito.
 e2_veredito() { printf '%s\n' "$CONS_SAIDA" | grep '>>> VEREDITO' | head -1 | sed -E 's/^.*>>> VEREDITO[[:space:]]*\|[[:space:]]*\|?[[:space:]]*//; s/[[:space:]|]*$//' | cut -c1-400; }
+# Linha 1 da parte 5a do e2_grade_passo0.sql (revisão Opus do kit, IMPORTANTE 1): as 4 funções da conta de preço têm o MESMO texto da cópia
+# local? Imprime 'ok' só com n_igual=4 e nota 'ok'; senão imprime o que leu (ou X se a linha não existe) — fail-closed.
+e2_5a_linha1() { printf '%s\n' "$CONS_SAIDA" | awk -F'|' '{ for (i = 1; i <= NF; i++) gsub(/^ +| +$/, "", $i) } $1 ~ /^5a/ && $2 == "1" { if ($4 == "4" && $6 == "ok") print "ok"; else print "n_igual=" $4 " nota=" substr($6, 1, 200); f = 1 } END { if (!f) print "X" }' | head -1; }
 # Última linha do seg_b_passo0.sql (sempre o VEREDITO).
 segb_ultima() { printf '%s\n' "$CONS_SAIDA" | tail -n 1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'; }
 

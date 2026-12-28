@@ -58,13 +58,22 @@ desc_parte() {
     b) echo "PARTE (b) — segurança (999800 + 999801…999808): tabelas _bkp_ fechadas, loja nas FKs e leituras, card com OC, criar/ligar produto, presença ao vivo privada (Realtime), grade real do produto, item de OC recebido não se desliga. Nenhum dado muda." ;;
   esac
 }
-trava_mig() {
+trava_mig() { # texto conferido contra travas.txt (medido no ensaio); com disputa, cada tentativa espera até o lock_timeout (1,5 s; 3 s na 999801/803–808) e os pedidos novos às tabelas travadas esperam junto
+  local r="55P03 = nada mudou, o kit repete (3×)"
   case "$1" in
-    993000|999803|999804|999807|999808) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo (auth, storage, realtime) até o COMMIT, mais tabelas do sistema (travas.txt); ~0,05 s sem disputa; 55P03 = nada mudou, o kit repete (3×)" ;;
+    993000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo (auth, storage, realtime) e em tenant_config até o COMMIT; ~0,06 s sem disputa; $r" ;;
+    999803) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo e em modelos até o COMMIT; ~0,05 s sem disputa; $r" ;;
+    999804) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo, produtos_acabados/importados e itens de OC (PA e importado) até o COMMIT; ~0,05 s sem disputa; $r" ;;
+    999807) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo e produtos_acabados/importados até o COMMIT; ~0,05 s sem disputa; $r" ;;
+    999808) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo e itens de OC (PA e importado) até o COMMIT; ~0,05 s sem disputa; $r" ;;
     999805) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em 24 tabelas de login/arquivos/ao vivo, inclusive realtime.messages, até o COMMIT; ~0,05 s sem disputa; 55P03/40P01 = nada mudou, o kit repete (3×)" ;;
-    995700) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em modelos (trava até leitura dos cards) por milissegundos; 55P03 = nada mudou, o kit repete" ;;
-    999700) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em tenant_config (config da loja) por milissegundos" ;;
-    999730|999755|999801|999802) echo "HORÁRIO CALMO — gatilho/regra em modelos ou produtos (SHARE ROW EXCLUSIVE ou maior) por milissegundos; 55P03 = nada mudou, o kit repete" ;;
+    995700) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em modelos (trava até leitura dos cards) por milissegundos; $r" ;;
+    999700) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em tenant_config (config da loja) e SHARE ROW EXCLUSIVE em modelos e modelo_grades por milissegundos; $r" ;;
+    996000) echo "HORÁRIO CALMO — SHARE ROW EXCLUSIVE (bloqueia gravação, não leitura) em modelos, modelo_etiquetas e produtos_acabados/importados por milissegundos; $r" ;;
+    999801) echo "HORÁRIO CALMO — SHARE ROW EXCLUSIVE em modelos, categorias_produto, produtos_acabados/importados e variantes deles por milissegundos; $r" ;;
+    999730) echo "HORÁRIO CALMO — SHARE ROW EXCLUSIVE em modelos por milissegundos; $r" ;;
+    999755) echo "HORÁRIO CALMO — SHARE ROW EXCLUSIVE em produtos_acabados/importados por milissegundos; $r" ;;
+    999760) echo "ACCESS EXCLUSIVE só na tabela nova de backup do acerto (_bkp_e2_grade_acerto); resto catálogo" ;;
     *) echo "só catálogo/funções (travas curtas; ver travas.txt)" ;;
   esac
 }
@@ -125,7 +134,10 @@ acerto_e2() {
   printf '%s\n' "$CONS_SAIDA" > "$arq"; chmod 600 "$arq"
   echo "Lista completa (partes 1 a 5) gravada em $arq. Partes 3, 4 e 5a (o que vai ao dono ANTES do rodar):"
   printf '%s\n' "$CONS_SAIDA" | grep -E '^ *(3 |4 |5a )' | cut -c1-240 | head -80 || true
-  local l22
+  local l22 l5a1
+  l5a1="$(e2_5a_linha1)"
+  [ "$l5a1" = "ok" ] || die "parte 5a linha 1 do e2_grade_passo0: as 4 funções da conta de preço NÃO têm o texto da cópia local ($l5a1). A linha 22 (preço FECHADO) não vale: o acerto NÃO roda e nada foi perguntado. Leve ao coordenador (a, c e d ficam; o site 69º funciona com elas). Veja $arq."
+  echo "Linha 1 da 5a: as 4 funções da conta de preço = texto da cópia local (ok)."
   l22="$(printf '%s\n' "$CONS_SAIDA" | awk -F'|' '{ for (i = 1; i <= NF; i++) gsub(/^ +| +$/, "", $i) } $1 ~ /^5a/ && $2 == "22" { print ($4 + 0) + ($5 + 0); f = 1 } END { if (!f) print "X" }' | head -1)"
   case "$l22" in ""|X|*[!0-9]*) die "não achei a linha 22 da parte 5a (preço FECHADO que o acerto reescreveria) na saída: fail-closed, nada foi rodado. Veja $arq." ;; esac
   echo "Linha 22 (canal com preço FECHADO que o recálculo reescreveria): $l22"

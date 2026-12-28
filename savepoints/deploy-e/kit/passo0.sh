@@ -113,6 +113,9 @@ if [ -z "$MODO" ] && [ "$SIT" = "PRE-IDA" ]; then
     "OK so ANTES das partes"*|"OK: todas no ANTES"*) echo "OK    e2: ponto de partida certo." ;;
     *) pare "e2_grade_passo0: veredito '$E2V' (esperado 'OK so ANTES das partes…' antes da ida). Leve ao coordenador." ;;
   esac
+  L5A1="$(e2_5a_linha1)"
+  [ "$L5A1" = "ok" ] || pare "e2_grade_passo0, parte 5a linha 1: as 4 funções da conta de preço (_pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed, _integracao_campo_travado) NÃO têm o texto da cópia local ($L5A1): a conta do preço FECHADO (linha 22) não vale aqui. Nada foi gravado; leve ao coordenador."
+  echo "OK    e2 5a linha 1: as 4 funções da conta de preço = texto da cópia local (a linha 22 vale)."
   echo
 fi
 

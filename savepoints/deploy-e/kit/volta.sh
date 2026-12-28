@@ -36,6 +36,15 @@ EST="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$EST"; die "nã
 SIT="$(resultado "$EST" situacao)"; POS="$(resultado "$EST" posicao)"
 echo "Estado atual: situacao=$SIT posicao=$POS | alvo=$(db_alvo_seguro "$DB")"
 
+# A decisão de desfazer o acerto é tomada no INÍCIO da volta e fica gravada no arquivo de andamento: o 999760_down apaga
+# _e2_grade_acerto_desfazer(), então uma retomada com a opção trocada perderia (ou faria) o desfazer em silêncio. Retomada = mesma opção.
+case "$SIT" in VOLTANDO|INESPERADO)
+  if [ -f "$PROG" ] && marcador_confere "$PROG" "$(modo_atual)" "$(alvo_para_marca)"; then
+    DA_GRAVADO="$(sed -n 's/^desfazer_acerto //p' "$PROG" | head -1)"
+    [ -z "$DA_GRAVADO" ] || [ "$DA_GRAVADO" = "$DESFAZER" ] || die "esta volta começou $( [ "$DA_GRAVADO" = 1 ] && echo COM || echo SEM ) --desfazer-acerto ($PROG): rode ./volta.sh $( [ "$DA_GRAVADO" = 1 ] && echo '--desfazer-acerto ' )de novo, com a MESMA opção. Nada foi feito."
+  fi ;;
+esac
+
 # ── PLANO (lista de chaves a desfazer, na ordem) ──
 PLANO=""
 case "$SIT" in
@@ -57,7 +66,7 @@ esac
 PLANO="${PLANO# }"
 [ -n "$PLANO" ] || { echo "Nada a voltar."; rm -f "$PROG"; exit 0; }
 if [ "$SIT" != "INESPERADO" ]; then
-  printf 'modo %s\nalvo %s\nplano %s\niniciada %s (situacao %s posicao %s)\n' "$(modo_atual)" "$(alvo_para_marca)" "$PLANO" "$(date '+%Y-%m-%d %H:%M:%S')" "$SIT" "$POS" > "$PROG"
+  printf 'modo %s\nalvo %s\nplano %s\ndesfazer_acerto %s\niniciada %s (situacao %s posicao %s)\n' "$(modo_atual)" "$(alvo_para_marca)" "$PLANO" "$DESFAZER" "$(date '+%Y-%m-%d %H:%M:%S')" "$SIT" "$POS" > "$PROG"
 fi
 TEM_CHAVE=""; case " $PLANO " in *" 999890 "*) TEM_CHAVE=" 999890_down →" ;; esac
 echo "A volta fará (nesta ordem):$TEM_CHAVE SITE no 69º ($VERSAO_69) →$(for k in $PLANO; do [ "$k" = 999890 ] || printf ' %s' "$(basename "$(arq_volta "$k")" .sql | sed 's/^20261231//')"; [ "$k" != 999760 ] || [ "$DESFAZER" = 0 ] || printf ' [antes dele: desfazer do acerto]'; done)"

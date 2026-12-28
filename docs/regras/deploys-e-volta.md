@@ -183,7 +183,7 @@ Conferido e NÃO afeta: o `20261231450000_explosao_semente_vazia_liga_down` guar
 
 ## Deploy E (em construção) — parte (e) setas ao vivo: roteiro da prévia e ficha da medida
 
-> Regras do código, as 7 respostas de "Como alguém fura isto?" e o limite aceito (fila item 27): `colaboracao-e-carga.md` › "Setas por registro". **Sem migration e sem `_down`:** a parte (e) só mexe no site (nenhum arquivo em `supabase/`); a volta é o SITE anterior. As linhas do "Kit da parte (b)" que falam em "migrations da parte (e)" e em "`_down` da parte (e)" não se aplicam a ela: não existem, e a presença segue a regra da `999805` acima (sem as policies, o site novo perde só a presença: anéis e setas, nunca dado). Manual: seção "A seta de quem está com você" (`colaboracao.ts`).
+> Regras do código, as 7 respostas de "Como alguém fura isto?" e o limite aceito (fila item 27): `colaboracao-e-carga.md` › "Setas por registro". **Sem migration e sem `_down`:** a parte (e) só mexe no site (nenhum arquivo em `supabase/`); a volta é o SITE anterior. O kit único (`savepoints/deploy-e/kit/`) não tem migration nem `_down` da parte (e): não existem, e a presença segue a regra da `999805` acima (sem as policies, o site novo perde só a presença: anéis e setas, nunca dado). Manual: seção "A seta de quem está com você" (`colaboracao.ts`).
 
 ### Roteiro da prévia (2 navegadores, 2 pessoas da MESMA loja DESCARTÁVEL da cópia local; NUNCA na loja Ave Rara nem em produção)
 

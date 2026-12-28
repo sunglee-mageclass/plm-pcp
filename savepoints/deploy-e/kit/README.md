@@ -12,8 +12,9 @@ fixado em `~/.sistrama/supabase-ca.crt`, URL só de `~/.sistrama/producao-db-url
 - **(e) Setas ao vivo** — só site, sem migration.
 
 ## Para o dono — o que vai acontecer (em palavras simples)
-1. **Escolher um horário calmo** (pouca gente usando). Algumas mudanças seguram, por menos de 1 décimo de segundo cada, uma trava que congela login,
-   envio de arquivo e atualização ao vivo; com gente usando muito, a mudança desiste sozinha sem estragar nada e o kit tenta de novo.
+1. **Escolher um horário calmo** (pouca gente usando). Algumas mudanças seguram uma trava que congela login, envio de arquivo e atualização ao vivo:
+   sem ninguém usando, menos de 1 décimo de segundo cada. **Com gente usando**, cada tentativa pode ficar esperando de 1,5 a 3 segundos e, nesse tempo,
+   login e atualização ao vivo esperam junto; se não der, a mudança desiste sozinha sem estragar nada e o kit tenta de novo (até 3 vezes, 6 s entre elas).
 2. **O banco muda primeiro** (uns 40 segundos no ensaio). O site de hoje (69º) continua funcionando normalmente com o banco novo.
    No meio, o kit mostra a **lista do acerto das grades** (produtos acabados/importados cuja grade difere do card) e os **preços** que o acerto mudaria:
    se algum produto com **preço FECHADO** aparecer, o kit para e pergunta (palavra própria `REESCREVE-PRECO`) — só você decide.
@@ -35,6 +36,8 @@ mudança alheia sem nenhum sinal na tela). **Política de senha/sessão** (taman
 ### Como voltar atrás (`./volta.sh`)
 Volta na ordem inversa e **nenhum dado se perde**: (1) desfaz a chave, (2) o site volta ao 69º, (3) o banco volta ao texto do 69º.
 As grades corrigidas pelo acerto **ficam** corrigidas, a não ser que você mande desfazer (`./volta.sh --desfazer-acerto`; os preços não voltam).
+**Essa decisão é na hora de começar a volta:** a volta sem `--desfazer-acerto` apaga a função que desfaz o acerto (`999760_down`); depois disso o kit não
+desfaz mais (só refazendo a ida). A opção fica gravada em `volta-em-andamento.txt` e a retomada exige a MESMA opção.
 As tabelas `_bkp_` continuam fechadas (é mais seguro e não muda nada para ninguém).
 
 ## === PARTE TÉCNICA ===
@@ -42,13 +45,13 @@ As tabelas `_bkp_` continuam fechadas (é mais seguro e não muda nada para ning
 ### Ordem única (ida) e trava de cada passo
 | Passo | Migrations | Trava medida (travas.txt; ensaio sem disputa) |
 |---|---|---|
-| (a) | 993000 994000 995000 995500 995700 996000 997000 997500 998000 998500 998600 998700 998800 998900 999000 999500 999600 | **993000**: ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo + `tenant_config`; **995700**: ACCESS EXCLUSIVE em `modelos`; resto: catálogo |
-| (c) | 999700 | ACCESS EXCLUSIVE em `tenant_config` |
+| (a) | 993000 994000 995000 995500 995700 996000 997000 997500 998000 998500 998600 998700 998800 998900 999000 999500 999600 | **993000**: ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo + `tenant_config`; **995700**: ACCESS EXCLUSIVE em `modelos`; **996000**: SHARE ROW EXCLUSIVE em `modelos`, `modelo_etiquetas`, `produtos_acabados/importados`; resto: catálogo |
+| (c) | 999700 | ACCESS EXCLUSIVE em `tenant_config`; SHARE ROW EXCLUSIVE em `modelos` e `modelo_grades` |
 | portão | `e2_grade_passo0.sql -v momento=pre710` | exige `OK: todas no ANTES` (só leitura) |
-| (d) | 999710 999720 999730 999740 999750 999755 999760 | 999730/999755: gatilhos em `modelos`/produtos (ms) |
+| (d) | 999710 999720 999730 999740 999750 999755 999760 | 999730: SHARE ROW EXCLUSIVE em `modelos`; 999755: em `produtos_acabados/importados`; 999760: ACCESS EXCLUSIVE só na `_bkp_e2_grade_acerto` nova (ms) |
 | acerto | `_e2_grade_acerto_rodar('sim')` | sua transação, `lock_timeout` 3 s; 55P03/40P01/P0409 repete, 42501 PARA |
 | portão | `seg_b_passo0.sql -v momento=janela` | rc 0 **e** última linha `- \| VEREDITO \| OK: PONTO DE PARTIDA CERTO … \| OK` |
-| (b) | 999800, 999801 999802 999803 999804 999805 999807 999808 | **999803/999804/999807/999808**: ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo (+ `modelos` na 803; produtos/itens de OC na 804/807/808); **999805**: em 24 (inclui `realtime.messages`) |
+| (b) | 999800, 999801 999802 999803 999804 999805 999807 999808 | **999801**: SHARE ROW EXCLUSIVE em `modelos`, `categorias_produto`, `produtos_*` e variantes; **999803/999804/999807/999808**: ACCESS EXCLUSIVE em 23 tabelas de login/arquivos/ao vivo (+ `modelos` na 803; produtos e itens de OC na 804; produtos na 807; itens de OC na 808); **999805**: em 24 (inclui `realtime.messages`); 999802: catálogo |
 | SITE | portão → `wrangler deploy` → `portao-site.sh --no-ar` | — |
 | chave | 999890 (`./chave.sh`) | só GRANT/REVOKE |
 
@@ -64,7 +67,10 @@ e avisa se não estiver calmo. Com disputa, a migration desiste (`lock_timeout`)
 `998900_down_drop` (estas 2 só têm `_down_drop`) → `998800_down … 993000_down`. Retomável: relê a posição; volta que começou no MEIO da ida guarda o
 plano em `<backup>/volta-em-andamento.txt` e continua por ele (ensaiada: `ENSAIO-SAIDA.txt` seção 12 — ida parada por 55P03 na 999755, posição 23; volta
 parada por 55P03 no `999730_down`; `./volta.sh` de novo diz "Retomando a volta registrada…" e termina). Volta do MEIO termina em `INESPERADO` (o
-`volta.sh` avisa e conclui; `./ida.sh` recusa ir por cima): o passo seguinte é decisão do coordenador (no ensaio: `_down_drop` → PRE-IDA → ida, seção 12–13). O kit **nunca** roda os outros `_down_drop` (faxina; ordem provada no ensaio: `gerar-estados.sh --drops`).
+`volta.sh` avisa e conclui; `./ida.sh` recusa ir por cima): o passo seguinte é decisão do coordenador (no ensaio: `_down_drop` → PRE-IDA → ida, seção 12–13). **Plano B — posição que não bate depois de gravar:** a ida (e a volta) PARAM quando a posição relida depois de uma migration não é a esperada, e ambas recusam
+`INESPERADO` sem um `volta-em-andamento.txt` deste kit. Não rode SQL à mão: guarde a saída do `./passo0.sh --volta` (linhas `DIFERENCA` e `cadeia_mais_perto`)
+e chame o coordenador, que decide entre rodar os `_down` LIFO das migrations que entraram (pelo log `<backup>/ida-*.log`) e a volta do site. O site 69º segue
+funcionando com o banco no meio da ida. O kit **nunca** roda os outros `_down_drop` (faxina; ordem provada no ensaio: `gerar-estados.sh --drops`).
 - **Volta de emergência do Lacrado com a 999740 viva (obrigação 7):** o FREIO da `510000` sozinho não solta mais a pedida de produto com card lacrado
   (o Salvar da OC leva a pedida ao card e a `480000` recusa `lacrado_grade_travada`): rode `510000_down` **e logo depois** `480000_down`, ou faça antes a
   volta da (d) (`./volta.sh` faz). Texto completo: `docs/regras/deploys-e-volta.md` (E2) e `docs/regras/lacrado.md`.
