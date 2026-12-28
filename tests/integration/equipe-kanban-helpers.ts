@@ -11,6 +11,13 @@ export const EQUIPE_KANBAN_CORE = "public._avaliar_condicoes_kanban_core(uuid,uu
 export const DLR_850_DOWN = "supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql";
 export const DLR_840_DOWN = "supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql";
 export const REQ_910_DOWN = "supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql";
+/**
+ * A 930000 (Exportar: movimentacoes do produto) redefine `_exportar_produtos_core` POR CIMA da 850000: com ela viva o `_down` da 850000 recusa (texto desconhecido) e o da 840000 em seguida (`dlr840_down`: o
+ * `_exportar_produtos_core` ainda cita `data_lancamento_real`). Sai ANTES (LIFO). O md5 é o do DEPOIS dela (o mesmo pino de `corvo-quem-pode.test.ts` e de `exportar-produto-movimentacoes.test.ts`).
+ */
+export const EXPORTAR_930_DOWN = "supabase/rollback/20261231930000_exportar_produto_movimentacoes_down.sql";
+export const EXPORTAR_PRODUTOS_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
+export const EXPORTAR_930_MD5 = "c5b32435187427cea1953014b563891e";
 /** md5 do `_avaliar_condicoes_kanban_core` ANTES (= o "depois" da R9c) e DEPOIS desta migration (+ sucessores Deploy C 840000 e Deploy D 910000). */
 export const EQUIPE_KANBAN_MD5 = {
   antes: "a95b92f0020667c4e1d38cc771d49212",
@@ -35,6 +42,9 @@ export async function voltaEquipeKanbanSePreciso(c: Client): Promise<void> {
     await aplicarArquivo(c, REQ_910_DOWN);
   }
   if ((await md5Core(c)) === EQUIPE_KANBAN_MD5.pos840) {
+    // LIFO: a 930000 (Exportar, por cima da 850000 em `_exportar_produtos_core`) sai antes; no-op se nao esta viva
+    const exp = await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [EXPORTAR_PRODUTOS_CORE]);
+    if (exp.rows[0]?.m === EXPORTAR_930_MD5) await aplicarArquivo(c, EXPORTAR_930_DOWN);
     await c.query("SAVEPOINT sp_dlr_850");
     try {
       await aplicarArquivo(c, DLR_850_DOWN);
@@ -43,6 +53,10 @@ export async function voltaEquipeKanbanSePreciso(c: Client): Promise<void> {
       await c.query("ROLLBACK TO SAVEPOINT sp_dlr_850");
       await c.query("RELEASE SAVEPOINT sp_dlr_850");
     }
+    // LIFO: a 995000 (Deploy E, campos obrigatorios) redefine `salvar_card_planejamento` POR CIMA da 840000 (md5 c62fcd83); o `_down` da 840000 so aceita o texto da propria epoca. Sai a fila obrigatorios inteira
+    // (do 995000 para cima; cada entrada so se esta viva). Import dinamico: obrig-helpers puxa o vitest.
+    const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers");
+    await dropObrigSePreciso(c, OBRIG_FILA.slice(OBRIG_FILA.findIndex((e) => e.id === "995000")));
     await aplicarArquivo(c, DLR_840_DOWN);
   }
   if ((await md5Core(c)) === EQUIPE_KANBAN_MD5.depois) {

@@ -26,7 +26,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva, md5LossgSucessor } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva, md5LossgSucessor, voltaLossgDepoisDe } from "./lossg-helpers";
 import { reformaPtViva } from "./peca-teste-tipo-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -181,6 +181,8 @@ async function voltaLossSePreciso(c: Client): Promise<void> {
     const b = LOSSG_REG[id];
     const arq = LOSSG_ARQUIVOS[id];
     if (!b || !existsSync(ROOT + arq.mig) || !existsSync(ROOT + arq.down) || !(await blocoViva(c, b))) continue;
+    // LIFO: a 450000 (chave `_explosao_semente_vazia()` LIGADA, no ar na cópia) e as sucessoras da LOSS ficam POR CIMA da 440000, cujo `_down` recusa com elas vivas (lossg440_down). No-op sem elas.
+    if (id === "440000") await voltaLossgDepoisDe(c, "440000");
     const guc = id === "440000" ? "app.confirmo_baixa_voltar_440000" : null;
     const ant = guc ? ((await c.query("SELECT current_setting($1, true) AS v", [guc])).rows[0]?.v ?? "") : "";
     if (guc) await c.query("SELECT set_config($1, 'sim', true)", [guc]);
