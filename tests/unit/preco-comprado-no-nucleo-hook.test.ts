@@ -55,6 +55,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi
 
 import { toast } from "sonner";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { usePlanejamentoSave, montarPrecoComprado, gravarPrecoSeparado, ehRecusaCardSemProdutoComprado, precoNoSalvarDe } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
 import { FaltamObrigatoriosError, entradaDoSalvar, faltamAoVivoNoCard, preverSalvar, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
@@ -239,6 +240,15 @@ describe("Salvar do card comprado — o preço vai na MESMA transação do núcl
     expect(montarPrecoComprado({ ...e, d: { ...d, origem: "interno" as const } }).preco).toBeNull();
     expect(montarPrecoComprado({ ...e, piOn: false }).preco).toBeNull();
   });
+
+  // Correção 2 do Deploy E (rodada 2): o PA sem cadastro NUNCA leva preço digitado no Salvar (`revendaCongelada` é nulo: os campos de preço só existem com o cadastro), então a parada "Nada foi salvo. Escolha a Categoria…" (só com
+  // `montagemPreco.preco`) é do Importado; no PA a recusa do Preço vem da prévia, com a mesma dica.
+  it("revenda SEM cadastro (revendaCongelada nulo): não há preço a gravar, mesmo com preco_venda no rascunho", () => {
+    const d = { ...emptyDraft(), origem: "revenda" as const, preco_venda: 150 };
+    const e = { savedId: "m1", d, piOn: true, podeEditarPreco: true, podeEditarAtacadoImportado: true, travaFechamento: new Set<string>(), precoBase: { venda: null, atacado: null }, revendaCongelada: null };
+    expect(montarPrecoComprado(e).preco).toBeNull();
+    expect(montarPrecoComprado(e).canais).toEqual({ venda: false, atacado: false });
+  });
 });
 
 describe("Salvar do card comprado — retry do P0409: reentra e manda tudo de novo, numa transação só, sem gravação dupla", () => {
@@ -295,9 +305,36 @@ describe("Salvar do card comprado — erros da chamada única (tudo ou nada)", (
 describe("Salvar do card comprado — a prévia dos obrigatórios com o preço no _preco", () => {
   it("preco_exigido_junto_passa: Preço exigido vazio + digitar o preço + mudar outra coisa = PASSA e vai pela função nova (o caso que motivou a 9B)", async () => {
     await montar({ obrig: ctxPreco("importado") }, { preco_venda: 150, observacoes_gerais: "com preco" });
+    h.produtoImportado = true; // o card JÁ tem o cadastro do produto (sem ele o banco recusa a função nova com `card_sem_produto_comprado`: caso da rodada 2, abaixo)
     expect(await salvar()).toBeNull();
     expect(chamadas(NOVA)).toHaveLength(1);
     expect(recusa).toBeNull();
+  });
+
+  // Correção 2 do Deploy E (rodada 2, achado do navegador): Importado SEM cadastro e COM preço digitado, mas sem como criar o cadastro. Sem esta parada o servidor recusava `card_sem_produto_comprado` e o caminho de volta
+  // mostrava "O card foi salvo, mas o preço NÃO" (enganoso: nada foi gravado, e escolher a Categoria já cria o cadastro). Agora a tela PARA antes de chamar o servidor, com a dica.
+  it("rodada2_pi_sem_categoria_com_preco: PARA antes do servidor com 'Nada foi salvo' + 'escolha a Categoria'; nenhuma chamada de gravação, nenhum cadastro criado", async () => {
+    await montar({ obrig: ctxPreco("importado") }, { preco_venda: 150, observacoes_gerais: "com preco" });
+    const erro: any = await salvar();
+    expect(erro).toBeInstanceOf(RecusaEsperadaError);
+    expect(erro.message).toBe("Nada foi salvo. Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.");
+    expect(erro.message).not.toMatch(/foi salvo, mas/);
+    for (const n of [NOVA, "salvar_card_planejamento", "criar_produto_no_card"]) expect(chamadas(n)).toHaveLength(0);
+  });
+  it("rodada2_categoria_sem_grupo: Categoria escolhida SEM Grupo — o texto manda ligar a Categoria a um Grupo, não escolher outra", async () => {
+    await montar({ obrig: ctxPreco("importado"), categorias: [{ id: "c1", nome: "Categoria M1", grupo_id: null }] }, { preco_venda: 150, observacoes_gerais: "com preco", categoria_principal_id: "c1" });
+    const erro: any = await salvar();
+    expect(erro).toBeInstanceOf(RecusaEsperadaError);
+    expect(erro.message).toBe("Nada foi salvo. A Categoria escolhida não tem Grupo: ligue-a a um Grupo no cadastro de Categorias para o cadastro do produto ser criado.");
+    for (const n of [NOVA, "salvar_card_planejamento", "criar_produto_no_card"]) expect(chamadas(n)).toHaveLength(0);
+  });
+  it("rodada2_pa_sem_cadastro: o PA não tem preço digitado (os campos só existem com o cadastro): a recusa é a da prévia, com a MESMA dica, e nada vai ao servidor", async () => {
+    await montar({ origem: "revenda", obrig: ctxPreco("revenda") }, { observacoes_gerais: "so outra coisa" });
+    h.produtoAcabado = false; // revenda SEM cadastro
+    const erro: any = await salvar();
+    expect(erro).toBeInstanceOf(FaltamObrigatoriosError);
+    expect(chamadas("salvar_card_planejamento")).toHaveLength(0);
+    expect(chamadas(NOVA)).toHaveLength(0);
   });
 
   it("preco_exigido_sem_o_preco_recusa: sem digitar o preço, mudar outra coisa continua recusado pela prévia (nenhuma chamada)", async () => {

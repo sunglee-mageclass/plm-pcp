@@ -6,13 +6,14 @@ import { resolve } from "node:path";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 import {
-  conferirCardDepoisDeCriarCadastro, dadosDoCadastro, decidirCadastroAntesDoSalvar, faltaPreco, marcarEtapa, textoCadastroCriadoAgora, textoEscolhaCategoria, TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
+  conferirCardDepoisDeCriarCadastro, dadosDoCadastro, decidirCadastroAntesDoSalvar, faltaPreco, marcarEtapa, textoCadastroCriadoAgora, textoEscolhaCategoria, textoNadaSalvoPedirCategoria, textoPedirCategoria, TEXTO_CATEGORIA_SEM_GRUPO,
+  TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO,
   TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO, TEXTO_FALHA_CONFERIR_CADASTRO,
 } from "@/components/planejamento/planejamento-detail/cadastro-antes-do-preco";
 
 const base = {
   origem: "importado", origemSalva: "importado", exigidos: ["preco_venda_preenchido", "ncm_preenchido"], condSalva: { preco_venda_preenchido: false } as Record<string, boolean>,
-  gravaGrade: false, grupoId: "g1", categoriaId: "c1", nome: "Camisa", paOn: true, piOn: true, podeEditarPlanejamento: true,
+  gravaGrade: false, grupoId: "g1", categoriaId: "c1", categoriaConhecida: true, nome: "Camisa", paOn: true, piOn: true, podeEditarPlanejamento: true,
 };
 
 describe("decidirCadastroAntesDoSalvar", () => {
@@ -22,10 +23,18 @@ describe("decidirCadastroAntesDoSalvar", () => {
   it("Produto Acabado (revenda): cria com a família 'acabado' e só precisa do módulo do Produto Acabado", () => {
     expect(decidirCadastroAntesDoSalvar({ ...base, origem: "revenda", origemSalva: "revenda", piOn: false })).toEqual({ acao: "criar", familia: "acabado", grupoId: "g1", categoriaId: "c1" });
   });
-  it("sem grupo ou sem Categoria no rascunho: só pede a Categoria", () => {
-    expect(decidirCadastroAntesDoSalvar({ ...base, categoriaId: null })).toEqual({ acao: "pedir_categoria", familia: "importado" });
-    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: null })).toEqual({ acao: "pedir_categoria", familia: "importado" });
-    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: undefined, categoriaId: undefined })).toEqual({ acao: "pedir_categoria", familia: "importado" });
+  it("sem Categoria no rascunho: só pede a Categoria (motivo sem_categoria)", () => {
+    expect(decidirCadastroAntesDoSalvar({ ...base, categoriaId: null, grupoId: null })).toEqual({ acao: "pedir_categoria", familia: "importado", motivo: "sem_categoria" });
+    expect(decidirCadastroAntesDoSalvar({ ...base, categoriaId: undefined, grupoId: undefined, categoriaConhecida: false })).toEqual({ acao: "pedir_categoria", familia: "importado", motivo: "sem_categoria" });
+    expect(decidirCadastroAntesDoSalvar({ ...base, origem: "revenda", origemSalva: "revenda", categoriaId: null, grupoId: null, piOn: false })).toEqual({ acao: "pedir_categoria", familia: "acabado", motivo: "sem_categoria" });
+  });
+  it("rodada 2 (item 2): Categoria ESCOLHIDA que não tem Grupo: o motivo é sem_grupo (a dica não manda 'escolher a Categoria')", () => {
+    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: null })).toEqual({ acao: "pedir_categoria", familia: "importado", motivo: "sem_grupo" });
+    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: undefined })).toEqual({ acao: "pedir_categoria", familia: "importado", motivo: "sem_grupo" });
+    expect(decidirCadastroAntesDoSalvar({ ...base, origem: "revenda", origemSalva: "revenda", piOn: false, grupoId: "" })).toEqual({ acao: "pedir_categoria", familia: "acabado", motivo: "sem_grupo" });
+  });
+  it("Categoria escolhida mas ainda não achada na lista (carregando): não decide — não dá para saber se tem Grupo", () => {
+    expect(decidirCadastroAntesDoSalvar({ ...base, grupoId: undefined, categoriaConhecida: false }).acao).toBe("nao");
   });
   it("atacado exigido e vazio também conta", () => {
     expect(decidirCadastroAntesDoSalvar({ ...base, exigidos: ["preco_atacado_preenchido"], condSalva: {} }).acao).toBe("criar");
@@ -115,6 +124,22 @@ describe("textos e dados", () => {
     expect(textoEscolhaCategoria(false)).toBe(TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO);
     expect(TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO).not.toMatch(/gravar o preço/i);
   });
+  it("rodada 2 (item 2): Categoria sem Grupo — o texto manda ligar a Categoria a um Grupo, e sem a permissão de Preço acrescenta que o Preço é de quem pode editá-lo", () => {
+    expect(TEXTO_CATEGORIA_SEM_GRUPO).toBe("A Categoria escolhida não tem Grupo: ligue-a a um Grupo no cadastro de Categorias para o cadastro do produto ser criado.");
+    expect(textoPedirCategoria("sem_grupo", true)).toBe(TEXTO_CATEGORIA_SEM_GRUPO);
+    expect(textoPedirCategoria("sem_grupo", false)).toBe(`${TEXTO_CATEGORIA_SEM_GRUPO} O Preço precisa de quem pode editá-lo.`);
+    expect(textoPedirCategoria("sem_grupo", true)).not.toMatch(/escolha a Categoria/i);
+    // sem Categoria nenhuma: o texto de sempre
+    expect(textoPedirCategoria("sem_categoria", true)).toBe(TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO);
+    expect(textoPedirCategoria("sem_categoria", false)).toBe(textoEscolhaCategoria(false));
+  });
+  it("rodada 2 (item 1): PI com Preço digitado e sem como criar o cadastro — 'Nada foi salvo.' + a dica; nunca diz que o card foi salvo", () => {
+    const t = textoNadaSalvoPedirCategoria("sem_categoria", true);
+    expect(t).toBe("Nada foi salvo. Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar.");
+    expect(t).not.toMatch(/foi salvo, mas/i);
+    expect(textoNadaSalvoPedirCategoria("sem_grupo", true)).toBe(`Nada foi salvo. ${TEXTO_CATEGORIA_SEM_GRUPO}`);
+    expect(textoNadaSalvoPedirCategoria("sem_categoria", false)).toBe("Nada foi salvo. Escolha a Categoria: o cadastro do produto é criado no Salvar. O Preço precisa de quem pode editá-lo.");
+  });
   it("M-1: o texto da falha de CONFERÊNCIA não diz 'criar'; marcarEtapa marca o erro e devolve o mesmo", () => {
     expect(TEXTO_FALHA_CONFERIR_CADASTRO).toBe("Não foi possível conferir o cadastro do produto — nada foi salvo. Tente de novo.");
     expect(TEXTO_FALHA_CONFERIR_CADASTRO).not.toMatch(/criar/i);
@@ -157,6 +182,12 @@ describe("âncoras de fonte — usePlanejamentoSave", () => {
     expect(codigo).toContain("TEXTO_FALHA_CONFERIR_CADASTRO");
     // M-2: a dica depende da permissão de preço
     expect(codigo).toContain("const podeDigitarPreco = podeEditarPreco || !!podeEditarPrecoAtacado;");
+    // rodada 2: Preço digitado sem como criar o cadastro PARA ANTES do servidor (RecusaEsperadaError com 'Nada foi salvo'), antes de a prévia e o núcleo rodarem
+    const para = codigo.indexOf("if (pararSemCategoria) throw new RecusaEsperadaError(pararSemCategoria);");
+    expect(para).toBeGreaterThan(codigo.indexOf("decidirCadastroAntesDoSalvar({"));
+    expect(para).toBeLessThan(codigo.indexOf("const entradaCom = "));
+    expect(codigo).toContain("if (montagemPreco.preco) pararSemCategoria = textoNadaSalvoPedirCategoria(decisao.motivo, podeDigitarPreco);");
+    expect(codigo).toContain("categoriaConhecida: !!cat");
     expect(codigo).toContain("if (!refDigitada) delete payload.ref;");
     expect(codigo).toContain("conferirCardDepoisDeCriarCadastro({ revCongelado, revRelido: relido.rev, cardTinhaRef: criouCadastroAntes.cardTinhaRef, refCard: relido.refCard, refProduto: relido.refProduto })");
     expect(codigo).toContain("lerCardEProdutoDepoisDeCriar(decisao.familia, modeloId)");

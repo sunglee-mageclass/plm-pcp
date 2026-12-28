@@ -15,6 +15,16 @@ export const TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO = "Para gravar o preço, escolha
 /** Quem não pode editar o Preço também cria o cadastro (a Categoria basta), mas a dica não manda digitar o que ela não pode. */
 export const TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO = "Escolha a Categoria: o cadastro do produto é criado no Salvar. O Preço precisa de quem pode editá-lo.";
 export const textoEscolhaCategoria = (podeDigitarPreco: boolean): string => (podeDigitarPreco ? TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO : TEXTO_ESCOLHA_CATEGORIA_SEM_PERMISSAO_PRECO);
+/** Categoria ESCOLHIDA que não tem Grupo (cadastro de Categorias): o cadastro do produto exige Grupo e Categoria, então "escolha a Categoria" não ajudaria. Hoje só lojas de teste têm Categoria sem Grupo. */
+export const TEXTO_CATEGORIA_SEM_GRUPO = "A Categoria escolhida não tem Grupo: ligue-a a um Grupo no cadastro de Categorias para o cadastro do produto ser criado.";
+export type MotivoPedirCategoria = "sem_categoria" | "sem_grupo";
+/** A dica de "falta o que criar o cadastro": sem Categoria no rascunho → escolher a Categoria; Categoria sem Grupo → ligar a Categoria a um Grupo. Sem a permissão de Preço, a frase do Preço muda (não manda digitar o que ela não pode). */
+export function textoPedirCategoria(motivo: MotivoPedirCategoria, podeDigitarPreco: boolean): string {
+  if (motivo === "sem_grupo") return podeDigitarPreco ? TEXTO_CATEGORIA_SEM_GRUPO : `${TEXTO_CATEGORIA_SEM_GRUPO} O Preço precisa de quem pode editá-lo.`;
+  return textoEscolhaCategoria(podeDigitarPreco);
+}
+/** O Salvar leva um preço digitado, mas o cadastro não pode ser criado (sem Categoria ou sem Grupo): a tela PARA antes de chamar o servidor — nada é gravado (o `rev` não muda) e a dica diz o que fazer, sem dizer que o card foi salvo. */
+export const textoNadaSalvoPedirCategoria = (motivo: MotivoPedirCategoria, podeDigitarPreco: boolean): string => `Nada foi salvo. ${textoPedirCategoria(motivo, podeDigitarPreco)}`;
 
 /** A leitura de CONFERÊNCIA (o card já tem cadastro? a REF? a outra família?) falhou: o Salvar para, mas NÃO é falha de criar o cadastro (o card pode até já ter um). */
 export const TEXTO_FALHA_CONFERIR_CADASTRO = "Não foi possível conferir o cadastro do produto — nada foi salvo. Tente de novo.";
@@ -34,8 +44,8 @@ export type DecisaoCadastroAntes =
   | { acao: "nao" }
   /** Grupo e Categoria no rascunho: confira que o card NÃO tem cadastro (leitura fresca) e crie. */
   | { acao: "criar"; familia: FamiliaProduto; grupoId: string; categoriaId: string }
-  /** O Preço trava mas o rascunho não tem grupo/Categoria: confira que o card NÃO tem cadastro e mostre `TEXTO_ESCOLHA_CATEGORIA_PARA_PRECO`. */
-  | { acao: "pedir_categoria"; familia: FamiliaProduto };
+  /** O Preço trava mas o rascunho não tem Categoria (`sem_categoria`) ou a Categoria escolhida não tem Grupo (`sem_grupo`): confira que o card NÃO tem cadastro e mostre `textoPedirCategoria`. */
+  | { acao: "pedir_categoria"; familia: FamiliaProduto; motivo: MotivoPedirCategoria };
 
 /**
  * Este Salvar deve criar o cadastro ANTES (ou pedir a Categoria)? PURA. Só quando TODAS valem; qualquer dúvida = "nao" e o Salvar segue como sempre (o banco decide):
@@ -44,13 +54,16 @@ export type DecisaoCadastroAntes =
  *  • quem salva edita o Planejamento e o módulo da família está ligado (o Importado também precisa do Produto Acabado ligado, para conferir a outra família — mesma guarda da auto-criação de depois);
  *  • este Salvar NÃO grava a grade do comprado: com o cadastro criado antes, a grade do mesmo Salvar passaria a ser espelhada no produto (que nasce sem variantes) e o banco poderia recusar `grade_cor_sem_variante`.
  *    Nesse caso o Salvar segue na ordem antiga (cadastro DEPOIS do núcleo), como sempre foi;
- *  • (importado) o nome está preenchido, como na auto-criação de depois.
+ *  • (importado) o nome está preenchido, como na auto-criação de depois;
+ *  • Categoria escolhida mas ainda não achada na lista (carregando): não decide (não dá para saber se tem Grupo).
  */
 export function decidirCadastroAntesDoSalvar(i: {
   origem: string; origemSalva: string | null | undefined;
   exigidos: readonly string[] | null; condSalva: Record<string, boolean> | null | undefined;
   gravaGrade: boolean;
   grupoId: string | null | undefined; categoriaId: string | null | undefined; nome: string | null | undefined;
+  /** A Categoria do rascunho foi ACHADA na lista de Categorias da tela (com ela vem o Grupo). Lista ainda carregando = false: a tela não sabe se a Categoria tem Grupo e não decide. */
+  categoriaConhecida: boolean;
   paOn: boolean; piOn: boolean; podeEditarPlanejamento: boolean;
 }): DecisaoCadastroAntes {
   const NAO: DecisaoCadastroAntes = { acao: "nao" };
@@ -63,7 +76,10 @@ export function decidirCadastroAntesDoSalvar(i: {
   const cond = i.condSalva ?? {};
   const precoTrava = i.exigidos.some((k) => CHAVES_PRECO_COMPRADO.includes(k) && cond[k] !== true);
   if (!precoTrava) return NAO;
-  return i.grupoId && i.categoriaId ? { acao: "criar", familia, grupoId: i.grupoId, categoriaId: i.categoriaId } : { acao: "pedir_categoria", familia };
+  if (!i.categoriaId) return { acao: "pedir_categoria", familia, motivo: "sem_categoria" };
+  if (!i.categoriaConhecida) return NAO;
+  if (!i.grupoId) return { acao: "pedir_categoria", familia, motivo: "sem_grupo" };
+  return { acao: "criar", familia, grupoId: i.grupoId, categoriaId: i.categoriaId };
 }
 
 /**
