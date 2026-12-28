@@ -16,6 +16,7 @@
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { LOSSG_SUCESSORAS, aplicaLossg, lossgSucessoras, md5LossgSucessor } from "./lossg-helpers";
+import { sem999600 } from "./obrig-helpers";
 
 export const SIG_SALVAR_CONFIG_LOJA = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
 export const CORVO2_COLUNAS = ["kanban_transicoes", "revenda_kanban_transicoes"] as const;
@@ -52,10 +53,13 @@ export async function corvo2VivaExato(c: Client): Promise<boolean> {
 }
 
 /**
- * Desfaz NESTA txn, em LIFO, as sucessoras registradas DEPOIS da 460000 que redefinem `salvar_config_loja` e estão vivas (hoje só a 993000, pelo `_down` dela). A `700000` (Explosão) e as de outras funções NÃO saem aqui:
- * só mexem em outras funções. Ao sair, `salvar_config_loja` volta ao texto EXATO da 460000. No-op sem sucessora viva.
+ * Desfaz NESTA txn, em LIFO, as sucessoras registradas DEPOIS da 460000 que redefinem `salvar_config_loja` e estão vivas (a 993000, a 999500 e a 999700, pelo `_down` de cada uma). A `700000` (Explosão) e as de outras
+ * funções NÃO saem aqui: só mexem em outras funções. Ao sair, `salvar_config_loja` volta ao texto EXATO da 460000. No-op sem sucessora viva.
+ * ⚠️ A 999600 (as 4 condições da Integração) NÃO redefine `salvar_config_loja` e por isso não está na lista acima, mas fica POR CIMA da 999500: o `_down` da 999500 recusa (`obrig9995_down`, texto de
+ * `_obrig_colunas_efetivas` de depois da 999600) enquanto ela estiver viva. Ela sai ANTES de tudo (LIFO), pelo mesmo `sem999600` que as outras suítes `obrig-*` usam; no-op se não está viva.
  */
 export async function voltaSucessorasDoCorvo2SePreciso(c: Client): Promise<void> {
+  await sem999600(c);
   const lista = lossgSucessoras();
   const i = lista.findIndex((s) => s.id === "460000");
   const depois = i < 0 ? [] : lista.slice(i + 1).filter((s) => s.MD5[SIG_SALVAR_CONFIG_LOJA]);
