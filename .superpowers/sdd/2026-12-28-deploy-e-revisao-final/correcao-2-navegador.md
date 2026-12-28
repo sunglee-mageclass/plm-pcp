@@ -1,6 +1,9 @@
 # Correção 2 — prova no navegador (item 7 do brief): card comprado sem cadastro + Preço obrigatório
 
-Worktree `deploy-e`, branch `deploy-e/integra`, código em `b6489b01` (nenhum código mudado nesta rodada). Debugger na porta 5199 (subiu e desceu; 5173/5190/5191 intocadas). Banco só `127.0.0.1:54422`.
+Worktree `deploy-e`, branch `deploy-e/integra`. Debugger na porta 5199 (subiu e desceu duas vezes; 5173/5190/5191 intocadas). Banco só `127.0.0.1:54422`. Eu não mudei código.
+
+## ⚠️ Qual código foi provado (leia antes do veredito)
+O vite do Debugger serve a worktree AO VIVO, e outro agente commitou código de `src/` enquanto eu testava (`62a2ae90` às 07:00:20 e `3a786755` às 07:06:54, ambos "correção 2, rodada 1/M-3": `cadastro-antes-do-preco.ts` e `usePlanejamentoSave.ts`). Pelas horas dos prints, a primeira leva (`pi-01…04`, `pi-sem-categoria-01…03`, 06:50–06:52) rodou no código de `b6489b01`/início da rodada 1; `paB-*` (07:02) no de `62a2ae90`. **Por isso repeti PI e PI-sem-Categoria no código final** e os demais (`pa2-*`, `pa-sem-categoria-*`, `pi-sem-categoria-com-preco-*`) já tinham rodado depois de `3a786755`. **Todos os vereditos abaixo valem para o código final:** HEAD `293844da` = `src/` de `3a786755`; `git status -- src` limpo antes e depois das repetições; md5 de `usePlanejamentoSave.ts` `e58736b5…` e de `cadastro-antes-do-preco.ts` `7c4f8d3f…`, iguais antes e depois. As provas da primeira leva ficam como evidência extra (mesmo resultado).
 
 ## Veredito por caso
 | caso | resultado |
@@ -17,11 +20,12 @@ O que EU mexi na loja (fica para a prévia):
 - `tenant_config_obrig_permitidos`: inseri `{preco_venda_preenchido}` (antes: nenhuma linha).
 - `tenant_config.obrig_colunas`: antes `{"proprio":{},"comprado":{}}`; agora `comprado.preco_venda_preenchido = "em_modelagem"` (`jsonb_set`; não toquei em `status_kanban`, `user_permissions` nem no resto da config).
 - Grupo **`Dbg C2 Grupo`** `0cb6a57a-e8b5-4909-901a-c23292192520` com as categorias **`Dbg C2 Categoria PI`** `5b2c3bd7-3b3d-4083-8f19-a96184560aff` e **`Dbg C2 Categoria PA`** `88e0bb07-8a76-4ba7-98f2-b5c3adbad43f` (a loja não tinha grupo nenhum, e sem grupo a decisão só chega em "pedir Categoria").
-- 6 cards (Coleção "Coleção Medida Setas (estacionamento)", Sub M1, `em_modelagem`, `ordem_criacao_enviada=true`, sem `obrig_criacao_ate`, criados por SQL sem login = nunca ganham a isenção de criação):
+- 7 cards (Coleção "Coleção Medida Setas (estacionamento)", Sub M1, `em_modelagem`, `ordem_criacao_enviada=true`, sem `obrig_criacao_ate`, criados por SQL sem login = nunca ganham a isenção de criação):
 
 | card | origem | id | estado final |
 |---|---|---|---|
 | `C2 PI com categoria` | importado | `12bf278e-3302-496e-9491-b37947949cc9` | cadastro `produtos_importados` `ec82dd2c-2723-406d-89d3-7c53e1b7ac1a`; Categoria sim; `preco_venda` 199,90; REF `DBD10000000`; rev 1→4 |
+| `C2 PI final` | importado | `37673f6e-f155-4579-aa2b-319628c935de` | repetição no código final: cadastro criado, Categoria sim, `preco_venda` 199,90, REF `DBD10000006`, rev 1→4 |
 | `C2 PA dois salvares` | revenda | `ca01f4e8-a70e-4bee-932e-1535326a1f9a` | cadastro `produtos_acabados` `ab362797-7c7a-48a9-8533-de0b5dedf23a`; Categoria sim; `preco_venda` 249,90; REF `DBD10000004`; rev 1→2→4 |
 | `C2 PA fluxo completo` | revenda | `064b2d1b-75b5-48ba-b848-b60f27e8efc5` | só o 1º Salvar: cadastro `9bdff96d-8297-4be3-8ff6-ae992fb2707f`, REF `DBD10000003`, sem Categoria no card, sem preço (rev 2) |
 | `C2 PA com categoria` | revenda | `d15d1f54-b455-4e88-931a-ed32e7b15e80` | cadastro `1be502c5-c43b-4acf-b2d9-1a5c6d6fb182`, REF `DBD10000002`, sem preço (rev 2); sobra da tentativa com deadlock (abaixo) |
@@ -33,13 +37,13 @@ O que EU mexi na loja (fica para a prévia):
 
 ### 1) Sem Categoria — PASSOU (PI e PA)
 Sheet do card, campo inofensivo sujo (Descrição), Salvar. Recusa na tela (sem ida ao servidor, 0 erros 4xx): *"Para salvar, preencha: Preço para venda. Para gravar o preço, escolha a Categoria: o cadastro do produto é criado no Salvar."* Sheet aberto, rascunho mantido, **banco intacto** (rev 1, 0 linhas em `produtos_*`, Descrição não gravada).
-Prints: `pi-sem-categoria-03-pi-sem-categoria-recusa.png` (+`-01`, `-02`); `pa-sem-categoria-01-recusa.png`.
+Prints: `pi-sem-categoria-final-03-recusa.png` (+`-01`, `-02`; PI no código final), `pa-sem-categoria-01-recusa.png` (PA, código final); 1ª leva do PI: `pi-sem-categoria-03-pi-sem-categoria-recusa.png`.
 
 ### 2) PI — PASSOU, 1 Salvar
 `C2 PI com categoria`: Grupo `Dbg C2 Grupo`, Categoria `Dbg C2 Categoria PI`, seção "6. Preço e Custos" → Preço de venda `199,90`, Salvar.
 - Toast **"Produto criado no Produto Importado."**; Sheet continua aberto; REF `DBD10000000` apareceu no cabeçalho.
 - Banco: 1 linha em `produtos_importados` (REF igual à do card), `categoria_principal_id` gravada, `preco_venda = 199.90`, rev 1→4. Console limpo, 0 respostas 4xx.
-Prints: `pi-01-categoria-escolhida.png`, `pi-02-preco-digitado.png`, `pi-03-logo-apos-salvar.png` (toast), `pi-04-depois-de-salvar.png`.
+Prints: `pi-01-categoria-escolhida.png`, `pi-02-preco-digitado.png`, `pi-03-logo-apos-salvar.png` (toast), `pi-04-depois-de-salvar.png` (1ª leva) e, **no código final**, `pi-final-01…04` (card `C2 PI final`: mesmo toast "Produto criado no Produto Importado.", REF `DBD10000006`, banco com 1 cadastro + Categoria + `preco_venda 199.90`, rev 1→4, 0 respostas 4xx, console limpo).
 
 ### 3) PA — PASSOU, em 2 Salvares (não "no mesmo Salvar", como o relatório já avisava)
 `C2 PA dois salvares` (mesma sessão do Sheet, sem reabrir):
