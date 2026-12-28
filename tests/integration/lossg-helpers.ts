@@ -481,6 +481,7 @@ export async function aplicaLossg(
   exigeBancoLocal();
   const aplicaBloco = async (b: LossgBlocoNoDisco) => {
     if (await blocoViva(c, b.reg, sucessoras)) return;
+    if (b.id === "440000") await isolaLinhasQueMudariamABaixa(c); // a ida da 440000 tem guarda de DADOS (`lossg_baixa_mudaria`) e a cópia tem 2 linhas que a disparam
     try {
       await aplica(c, b.arq.mig);
     } finally {
@@ -530,6 +531,22 @@ async function aplicaDownDoBloco(c: Client, b: LossgBlocoNoDisco): Promise<void>
     await zeraTravas(c);
   }
   if (guc) await c.query("SELECT set_config($1, $2, true)", [guc, antes ?? ""]);
+}
+
+/**
+ * A ida da 440000 tem uma guarda de DADOS que não pede confirmação (`lossg_baixa_mudaria`, P0001): recusa enquanto houver linha de aviamento de CAD já cortado com 0 digitado (ou vazio) e planejada > 0 — a baixa mudaria.
+ * A cópia tem 2 dessas linhas (as mesmas da "Loja Debugger 64-A": REF ROVMI10000003 e ROVMI10000005; `supabase/consultas/lossg_passo0_linhas.sql`), então todo teste que DESFAZ a 440000 e a REAPLICA pelo harness
+ * (`aplicaLossg`) morria nelas. Aqui as linhas são ISOLADAS só nesta txn (a do teste, desfeita no fim): `quantidade_separar` recebe o `quantidade_enviar`, que é o que a conta da guarda considera "sem mudança".
+ * Nada é apagado nem mudado na cópia. Só o `aplicaLossg` chama; os testes que provam a RECUSA da guarda aplicam o arquivo direto (`aplicarArquivo(c, A.mig)`) e continuam vendo as linhas.
+ */
+async function isolaLinhasQueMudariamABaixa(c: Client): Promise<void> {
+  exigeBancoLocal();
+  await c.query(
+    `UPDATE public.cad_aviamentos ca SET quantidade_separar = ca.quantidade_enviar
+       FROM public.cad k
+      WHERE k.id = ca.cad_id AND k.enviado_corte AND ca.aviamento_id IS NOT NULL
+        AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)`,
+  );
 }
 
 /** Desfaz NESTA txn, em ordem inversa (LIFO), os blocos que têm alguma função no DEPOIS. No-op se nenhum. Colunas/chaves que o `_down` deixa inertes FICAM. */
