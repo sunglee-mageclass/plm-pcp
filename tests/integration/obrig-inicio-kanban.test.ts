@@ -178,6 +178,43 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
     });
   });
 
+  it("sucessor_999700: com salvar_config_loja no texto da 999700 (e7133f6e, parte c) a ida ACEITA e NÃO a redefine (o texto fica byte a byte o da 999700, 2× também) e redefine as outras 3; o `_down` da 999500 RECUSA esse texto (obrig9995_down) e nada muda; texto estranho em salvar_config_loja segue recusado", async () => {
+    await withTx(async (c) => {
+      const E7133 = "e7133f6e7e2ae345b50598ba56ace974";
+      const def999700 = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d;
+      expect(await md5Vivo(c, SIG.scl), "a cópia local tem a 999700 (parte c) no ar: este é o texto que ela deixa").toBe(E7133);
+      await montaAntes(c); // tudo no texto de antes da 999500 (a 999700 sai junto, em LIFO)
+      expect((await md5s(c)).scl).toBe(ANTES.scl);
+      await c.query(def999700); // salvar_config_loja volta ao texto da 999700; as outras 3 seguem no ANTES (o estado de quem soltou o freio geral)
+      expect(await md5s(c)).toEqual({ ...ANTES, scl: E7133 });
+      await aplica(c, MIG);
+      expect(await md5s(c), "as 3 da régua foram ao DEPOIS e salvar_config_loja NÃO foi tocada").toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
+      expect((await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d, "o texto inteiro, não só o md5").toBe(def999700);
+      await aplica(c, MIG); // 2× = no-op
+      expect(await md5s(c)).toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
+      // o `_down` NÃO ganha o desvio: com a 999700 viva ele recusa (a 999700 sai antes) e nada muda
+      let erro: any = null;
+      try {
+        await aplica(c, DOWN);
+      } catch (e) {
+        erro = e;
+      }
+      expect(String(erro?.message), "o `_down` da 999500 recusa o texto da 999700").toContain("obrig9995_down");
+      expect(await md5s(c), "a recusa não mudou nada").toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
+      // só o texto da 999700 é aceito além de ANTES e DEPOIS: outro texto em salvar_config_loja recusa a ida
+      await c.query(`CREATE OR REPLACE FUNCTION public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean DEFAULT NULL::boolean) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT '{}'::jsonb $f$`);
+      const estranho = await md5Vivo(c, SIG.scl);
+      erro = null;
+      try {
+        await aplica(c, MIG);
+      } catch (e) {
+        erro = e;
+      }
+      expect(String(erro?.message), "texto estranho recusa a ida").toContain("obrig9995_fn");
+      expect(await md5Vivo(c, SIG.scl)).toBe(estranho);
+    });
+  });
+
   it("OBRIG_FILA: a 999500 é a PENÚLTIMA (a 999600 fica por cima), só tem `down`, está viva no DEPOIS; qualquer lista de ids própria também a desfaz primeiro (sem ela a 998600_down recusaria)", async () => {
     const ids = OBRIG_FILA.map((e) => e.id);
     expect(ids[ids.length - 1]).toBe("999600");

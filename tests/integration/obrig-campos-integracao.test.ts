@@ -19,6 +19,8 @@ const DOWN994 = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql"
 const MIG998600 = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
 const MIG999500 = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
 const DOWN999500 = "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql";
+const SCL = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
+const SCL_999700 = "e7133f6e7e2ae345b50598ba56ace974"; // o texto que a 999700 (parte c, card nasce no Desenvolvimento) deixa; ela contem a 999500 inteira
 const NEUTRO_CE = "ad46371ef69e69903aad4763288274fa";
 const NEUTRO_VER = "5f5df9b1948b347bdc75b36f5031e89e";
 const RODA = hasDb && ehBancoLocal();
@@ -401,18 +403,21 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
     });
   });
 
-  it("freio_sequencia_real: da fila VIVA (com a 999600), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer a 999600 antes, voltam tudo ao md5 DEPOIS e a trava funciona", async () => {
+  it("freio_sequencia_real: da fila VIVA (com a 999600 e com a 999700 da parte c), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer nada antes, voltam tudo ao md5 DEPOIS (salvar_config_loja segue no texto da 999700, com as chaves nasce_dev_*) e a trava funciona", async () => {
     await withTx(async (c) => {
       await garante(c);
-      const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", ...NOVAS];
+      const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", SCL, ...NOVAS];
       const viva = Object.fromEntries(await Promise.all(sigs.map(async (s) => [s, await md5(c, s)])));
+      expect(viva[SCL], "a cópia local tem o Deploy E inteiro: a 999700 (parte c) está no ar e deixou este texto em salvar_config_loja").toBe(SCL_999700);
       await aplicarArquivo(c, DOWN994); // o freio geral: a régua fica neutra para TODAS as lojas (a 999600 segue viva)
       expect(await md5(c, SIGS.ce), "o freio neutralizou a régua").toBe(NEUTRO_CE);
       expect(await md5(c, SIGS.ver), "e o veredito (a 999600 o refez: a guarda do `_down` da 994000 aceita o texto dela)").toBe(NEUTRO_VER);
       await prepararLoja(c, { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: FLUXO[0] } });
       expect(await efetivas(c), "com o freio ligado nada é exigido").toEqual({});
-      for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600
+      for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600 nem a 999700 (a 999500 aceita o texto da 999700 e NÃO redefine salvar_config_loja)
       for (const s of sigs) expect(await md5(c, s), `${s} voltou ao md5 de antes do freio`).toBe(viva[s]);
+      expect(await md5(c, SCL), "a religada não devolveu salvar_config_loja ao texto da 999500 (as chaves nasce_dev_* seguem)").toBe(SCL_999700);
+      expect((await um<{ n: boolean }>(c, "SELECT position('nasce_dev_pp' in pg_get_functiondef(to_regprocedure($1))) > 0 AS n", [SCL])).n, "e a função ainda grava as chaves da parte c").toBe(true);
       await prepararLoja(c, { permitidos: ["ncm_preenchido", "cor_base_definida"], colunas: { ncm_preenchido: FLUXO[0], cor_base_definida: FLUXO[0] } });
       expect(await efetivas(c), "a trava voltou a exigir (as 4 da Integração incluídas)").toEqual({ ncm_preenchido: "desenho_tecnico", cor_base_definida: "desenho_tecnico" });
       expect((await um<{ a: boolean }>(c, "SELECT public._obrig_ativo($1) AS a", [T])).a, "régua ativa").toBe(true);
@@ -432,7 +437,20 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       for (const s of NOVAS) expect(await md5(c, s), `${s} apagada`).toBeNull();
       await aplicarArquivo(c, DOWN); // idempotente com o freio ligado
       expect(await md5(c, SIGS.ver)).toBe(NEUTRO_VER);
-      await aplicarArquivo(c, DOWN999500); // o degrau de baixo também aceita a régua neutra
+      // LIFO: com a 999700 (parte c) viva o `_down` da 999500 RECUSA o texto dela em salvar_config_loja e nada muda; a 999700 sai antes
+      const antesRecusa = { ...(await md5s(c)), scl: await md5(c, SCL) };
+      expect(antesRecusa.scl, "a 999700 está viva").toBe(SCL_999700);
+      let recusa: string | null = null;
+      try {
+        await aplicarArquivo(c, DOWN999500);
+      } catch (e: any) {
+        recusa = String(e.message);
+      }
+      expect(recusa, "o `_down` da 999500 recusa com a 999700 viva (ordem LIFO certa)").toContain("obrig9995_down");
+      expect({ ...(await md5s(c)), scl: await md5(c, SCL) }, "a recusa não mudou nada").toEqual(antesRecusa);
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "999500")); // desfaz a 999700 (e o que vem depois dela) e então a 999500, em LIFO; o degrau de baixo também aceita a régua neutra
+      expect(await md5(c, SCL), "salvar_config_loja voltou ao texto de antes da 999500").not.toBe(SCL_999700);
+      expect(await md5(c, SIGS.ce), "o freio segue ligado").toBe(NEUTRO_CE);
       await aplicarArquivo(c, MIG994);
       await aplicarArquivo(c, MIG998600);
       await aplicarArquivo(c, MIG999500);
