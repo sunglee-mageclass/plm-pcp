@@ -3,7 +3,7 @@
 - Intervalo: `82dfa744..f1901c0a` (branch `deploy-e/integra`, worktree `deploy-e`). Banco: só a cópia local `127.0.0.1:54422`, só leitura (consultas e suítes de teste transacionais, um arquivo por vez). Nenhum `_down` rodado por mim, nenhum código mudado.
 - `.claude/equipe/projeto.md` lido. `.claude/equipe/revisor-forte.md` **não existe**. A lente React não se aplica (recorte só banco).
 
-## Veredito: RESSALVAS — CRÍTICO 0 / IMPORTANTE 1 / MENOR 4
+## Veredito: RESSALVAS — CRÍTICO 0 / IMPORTANTE 1 / MENOR 5
 
 A junção das 5 partes está certa no texto: toda função cruzada carrega as mudanças das partes anteriores, cada `_down` devolve o texto da migration ANTERIOR, nenhuma RPC ficou com EXECUTE para PUBLIC/anon, e nada de (a), (c) ou (d) grava `modelo_id` direto depois da `999890`. O que a junção quebrou é o **freio geral dos campos obrigatórios**: com a (c) no ar, a sequência documentada para SOLTAR o freio para no meio (I-1). E duas suítes da (a), que ninguém rodou depois da (d) e da (b), estão vermelhas (M-1).
 
@@ -17,7 +17,8 @@ A junção das 5 partes está certa no texto: toda função cruzada carrega as m
 - Cenário: com o Deploy E inteiro no ar, alguém liga o freio geral (`994000_down`). Depois, para soltar, o kit aplica cada arquivo numa transação própria (`psql -f`):
   - a `994000` e a `998600` passam e gravam;
   - a `999500` recusa (P0001, nada dela grava) e a `999600` nem chega a rodar.
-  - Resultado: a régua volta a decidir, mas com o texto anterior à 999500 e à 999600. Concretamente, `_obrig_ativo`, `_obrig_cfg` e `_obrig_colunas_efetivas` ficam sem o `inicio` (o botão "ponto de partida" por kanban que o dono escolheu em 25/dez). Campo exigido só pelo `inicio` deixa de ser exigido em silêncio. Já `_obrig_veredito` volta ao da 994000, que põe REF/SKU e Preço de custo de novo no Salvar. Isso dá regra de negócio errada nos dois sentidos, até alguém achar o caminho.
+  - Resultado: a régua volta a decidir, mas com o texto anterior à 999500 e à 999600. Concretamente, `_obrig_ativo`, `_obrig_cfg` e `_obrig_colunas_efetivas` ficam sem o `inicio` (o botão "ponto de partida" por kanban que o dono escolheu em 25/dez), e campo exigido só pelo `inicio` deixa de ser exigido. Já `_obrig_veredito` volta ao da 994000, que põe REF/SKU e Preço de custo de novo no Salvar. A regra de negócio fica errada nos dois sentidos enquanto ninguém completar a sequência. `deploys-e-volta.md:118` já avisa que o meio da sequência não pode durar; aqui o meio vira o estado final.
+  - Por que IMPORTANTE e não CRÍTICO: só acontece no caminho de emergência (freio geral ligado e depois solto), a 999500 para com um P0001 visível para quem roda o kit, e nenhum dado é apagado nem corrompido.
 - Prova: `tests/integration/obrig-campos-integracao.test.ts:404` (`freio_sequencia_real`) falha na cópia com a fila inteira:
   `error: obrig9995_fn: public.salvar_config_loja(uuid,jsonb,jsonb,boolean) com texto inesperado (md5 e7133f6e…) - o freio geral da 994000 esta ligado ou ha outra mudanca por cima`
   O mesmo arquivo, `:423` (`freio_com_999600_viva_volta`), falha no `999500_down`, que recusa `e7133f6e`. Esse é o LIFO correto (a 999700 tem de sair antes); ali o defeito é só do teste.
@@ -25,12 +26,12 @@ A junção das 5 partes está certa no texto: toda função cruzada carrega as m
   - A guarda é falha segura só por arquivo. Como cada arquivo é uma transação, os dois primeiros já gravaram quando o terceiro recusa.
   - Nenhum doc fala da `999700` no freio: `campos-obrigatorios.md:30` e `deploys-e-volta.md:118` param na 999600.
   - A revisão da (c) conferiu que o `999500_down` recusa fora de ordem, mas não a RE-ida da 999500.
-  - As suítes da (a) não foram rodadas depois da (c).
-- A `999700` contém a `999500` por inteiro. Diff dos corpos 999500 → 999700: só linhas acrescentadas (`nasce_dev_*`), nenhuma removida.
+  - A última corrida registrada de `obrig-campos-integracao` é a da Tarefa 16 da (a) (19/19, `campos-obrigatorios/progress.md:432`), antes da (c). A suíte não aparece nas listas de regressão da (c), da (d) nem da (b).
+- A `999700` contém a `999500` por inteiro. No diff dos corpos 999500 → 999700, as 2 linhas "removidas" só ganham vírgula e as chaves `nasce_dev_*`; nenhuma regra da 999500 sai.
 - Correção curta, uma das duas:
   - (a) Na guarda da 999500, aceitar `e7133f6e` para `salvar_config_loja` e, nesse caso, NÃO redefini-la (o texto vivo já tem a 999500 por baixo). É o mesmo padrão do `994000_down`, que aceita os textos sucessores. A 999500 ainda não foi a produção, então mudar o arquivo é livre. Depois, atualizar o teste `:404` e o `:423`.
-  - (b) Sem mudar migration: escrever no doc do freio e no kit a sequência com a (c): `999700_down → 994000 → 998600 → 999500 → 999600 → 999700`, tudo seguido. Também ajustar o teste.
-  - Recomendo (a): o operador não precisa saber da (c) para soltar o freio.
+  - (b) Sem mudar migration: escrever no doc do freio e no kit uma sequência que desfaça a (c) antes e a refaça depois. **Ela não pode ser só `999700_down → 994000 → … → 999600 → 999700`**: a ida da 999700 exige `fn_modelo_ref_auto` com o md5 de antes da (b) (`999700…sql:66-69` e a pós-condição `:864`, `6d68b20b`). Com a `999802` viva (`665defd8`), a re-ida da 999700 também recusa (`nascedev9997_dep`). Seria preciso desfazer e refazer também a 999802, com a 999890 e a ordem da (b) por cima.
+  - Recomendo (a): é uma mudança só, e o operador não precisa saber da (c) nem da (b) para soltar o freio.
 
 ### MENORES
 
@@ -44,6 +45,8 @@ A junção das 5 partes está certa no texto: toda função cruzada carrega as m
 **M-2. `obrig-campos-integracao.test.ts:423`: o teste do freio espera que o `999500_down` rode com a 999700 viva.** Ele recusa (LIFO certo). Entra junto com a correção do I-1.
 
 **M-3. `_obrig_conferir_direto` (996000): o comentário do ramo `produtos_*` diz "hoje authenticated so tem UPDATE em mix_id e modelo_id"; depois da `999890` é só `mix_id`.** Só texto dentro do corpo (mudar muda o md5). Faxina.
+
+**M-5. `card-nasce-desenvolvimento.test.ts:455`: o teste do I-1 da (c) (REF do card = REF do produto) liga o produto por `UPDATE` direto de `modelo_id`, o caminho que a `999890` fechou.** Ele só passa porque a conexão do teste fica no papel do dono do banco: `comoUsuario` só põe as claims e não troca para `authenticated`. Não prova mais o caminho real (`criar_produto_no_card`). Sugestão: trocar pelo `criar_produto_no_card` na faxina de testes. A tela já usa a RPC: `usePlanejamentoSave.ts:942,:1003`.
 
 **M-4. md5 `3b74e215` aceito nas guardas da `999804` (`migrations/…999804…sql:59`, `_down:25`, `_down_drop:31`).** É um texto intermediário que produção nunca teve (`seguranca-b/progress.md:163`). Aceitar a mais é inofensivo, porque produção não tem esse texto. Decisão: deixar como está; limpar na faxina E→F junto com os pinos de teste.
 
@@ -98,11 +101,11 @@ Método: extraí do arquivo cada definição das 21 funções de `entrada-funcoe
   - `salvar_explosao`: `_audit_evento_secao` e o `_explosao_baixa_registrar` crítico, mais os 2 registros de grade da E2;
   - `salvar_config_loja`: `audit_tenant_config` (`fn_audit`) cobre as colunas `nasce_dev_*` e `obrig_*`.
 - O caminho novo de vínculo (`criar_produto_no_card`, DEFINER) passa por `audit_produtos_*_upd`. `fn_audit` lê o autor da sessão (claims do JWT), que segue o mesmo dentro de DEFINER.
-- As 11 tabelas tocadas pelas costuras têm gatilho `fn_audit`, inclusive `tenant_config_obrig_permitidos`.
+- Têm gatilho `fn_audit` 8 das tabelas tocadas pelas costuras: `modelos`, `cad`, `tenant_config`, `tenant_config_obrig_permitidos`, `produtos_acabados`, `produtos_importados`, `ocs_p_acabado_itens` e `ocs_importado_itens`. `modelo_grades` e as 2 tabelas de variantes de produto não têm: a grade é auditada por evento explícito da E2 (chaves `Grade v<n> <tam>`, ruling T2-c6), que segue nos textos finais.
 
 ## 5. Suítes rodadas na fila inteira (cópia local, um arquivo por vez, `DATABASE_URL` local)
 
-- `obrig-*` (24 arquivos): **22 verdes**; `obrig-portas` 34/41 (M-1); `obrig-campos-integracao` 17/19 (I-1, M-2).
+- `obrig-*` (22 arquivos): **20 verdes**; `obrig-portas` 34/41 (M-1); `obrig-campos-integracao` 17/19 (I-1, M-2).
 - `seg-b-*` (12, sem o e2e de realtime): **todos verdes** (187 testes).
 - `card-nasce-desenvolvimento` 8/8, `grade-programada` 9/9, `kanban-reprovado-gate` 21/21.
 - `e2-grade-*` (11): **todos verdes** (279 testes + 1 pulado em `e2-grade-card-produto`; não investiguei o motivo do pulo). Primeira corrida registrada da (d) com a (b) no ar.
@@ -125,7 +128,9 @@ Método: extraí do arquivo cada definição das 21 funções de `entrada-funcoe
 | (a) T10/T11/T26 | pinos de worktrees antigas; `preco-*`/`seg-s3a`; 6 suítes pré-existentes | sim | não | faxina E→F |
 | (a) T12/T15/T17 | recusa (b) de um lado só; corrida aceita qualquer erro; `tocar_*` sem valor | sim | não | faxina (mudam md5) |
 | (a) T20/T21/T23/T24 | frases de ordem nos cabeçalhos; soltar degrau 2 só no cabeçalho; retomar do arquivo que falhou; 993000 em horário calmo | sim; o T21 agora é o **I-1** (a sequência existe no doc, mas quebra com a (c)) | o T21 sim, via I-1 | entra na correção do I-1 |
-| (a) ledger :57 | "obrig-* testam sem a 720" | **sim, e mordeu**: obrig-portas vermelha (M-1) | junto do I-1 | M-1 |
+| (d) ledger `grade-pa-pi-mao-dupla/progress.md:57` | "obrig-* testam sem a 720" | **sim, e mordeu**: obrig-portas vermelha (M-1) | junto do I-1 | M-1 |
+| (a) Task 14b M1 | recálculo das condições numa loja enorme (661 cards = 3,0 s; limite ~1.800) | sim | não | frente VELOCIDADE (ruling) |
+| (a) Task 13 re-review menores 1/3/4; Task 16 | só comentário, title e NBSP; corvo-quem-pode vermelho por cadeia de volta antiga (840000_down) | sim | não | faxina E→F |
 | (c) M-2 | Programada recongela (troca total de cores / Aplicar) | sim | não | decisão do coordenador: fica |
 | (c) M-3 | marcador `ordem_criacao_enviada_at = created_at` não depende da chave | sim | não | contar no Passo 0 do kit (ruling) |
 | (c) M-4 | PA/PI sem Categoria recebe REF com sigla de interno | sim | não | pergunta ao dono (abaixo) |
@@ -133,6 +138,9 @@ Método: extraí do arquivo cada definição das 21 funções de `entrada-funcoe
 | (d) final M-1..M-4 | asserção vácua; premissas sem prova; `limpa()` engole erro; sem teste de CQ depois do acerto | sim | não | faxina de testes |
 | (d) final M-5/M-6 | tabela dos `_down` antigos com critério misturado; comentários "Acessorio" (999710) e deadlock (999755) | sim | não | próxima regeração |
 | (d) T1-M2, T2-M1..M3, T4 m-1/m-3/m-5 | travar sem JWT; nome de cor limpa; pedida malformada (0 casos); P0409 passageiro; `ciclo740.sh` | sim | não | Passo 0 conta os casos; faxina |
+| (b) T1/T2 (`seguranca-b/progress.md:121`) | `seg-b-rls-todas`: caso vivo vira "pulado" se o filtro das `_bkp_` quebrar; helper `SET CONSTRAINTS ALL DEFERRED` | sim | não | faxina de testes |
+| (b) T8 review M1–M3 | pino da S3d lido depois do `prepara`; títulos e comentários de teste falsos com a chave; anti-drift "nenhuma INVOKER grava produto" só casa SQL literal (conferido à parte no catálogo: nenhuma INVOKER grava `produtos_*`) | sim | não | faxina de testes |
+| (b) T17 review M1–M3 | anti-drift não casa `UPDATE ONLY`/`MERGE INTO`; linha do relatório; tsc não cobre `tests/` | sim | não | aceitos (ruling) |
 | (b) T7 M-2/M-3, T12, T15 | helper sem devolver timeouts; anti-drift do bk-3; sem gatilho de DELETE; status-only | sim | não | aceitos pelo coordenador |
 | (b) T11 M-4, T13 M-3/M-5 | CHANNEL_ERROR sem conferir mensagem; doc | sim | não | faxina |
 | (b) md5 `3b74e215` | aceito nas guardas da 804 | sim | não | M-4: fica, limpar na faxina |
@@ -142,7 +150,7 @@ Método: extraí do arquivo cada definição das 21 funções de `entrada-funcoe
 - 122 funções novas/redefinidas: md5 de arquivo × cópia (124 assinaturas), cadeia ANTES/DEPOIS das 33 passagens, diff dos corpos entre partes (linhas removidas), triplas de guarda migration × `_down` (17 pares), guarda do `994000_down` × md5 vivos.
 - ACL: `proacl` e `has_function_privilege` (anon/public); `has_column_privilege` de `modelo_id`; 27 escritores de `produtos_*` (todos DEFINER); grep em `src/`; RLS das tabelas novas e das `_bkp_*`; gatilhos BEFORE de `modelos` e os de `fn_audit`.
 - Leitura de `usePlanejamentoSave.ts:860-1015` (ordem grade inicial × criar produto; `ref` mandado).
-- Suítes: 24 `obrig-*`, 12 `seg-b-*`, 11 `e2-grade-*`, `card-nasce-desenvolvimento`, `grade-programada`, `kanban-reprovado-gate`, um por vez.
+- Suítes: 22 `obrig-*`, 12 `seg-b-*`, 11 `e2-grade-*`, `card-nasce-desenvolvimento`, `grade-programada`, `kanban-reprovado-gate`, um por vez.
 
 ## Perguntas (para quem decide)
 1. I-1: corrigir pela guarda da 999500 (recomendado) ou só pelo doc/kit com `999700_down` no meio da religada?
