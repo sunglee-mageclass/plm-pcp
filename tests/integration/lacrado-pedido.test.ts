@@ -860,7 +860,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
     });
   });
 
-  it("20) os 3 arquivos da 510000 existem (migration, _down FREIO, _down_drop) e o _down e o _down_drop fecham a ida e volta: FREIO libera a pedida, _down_drop apaga tudo", async () => {
+  it("20) os 3 arquivos da 510000 existem (migration, _down FREIO, _down_drop) e o _down e o _down_drop fecham a ida e volta: FREIO libera a trava da pedida (o card lacrado segue com a da grade, 480000: mao dupla da 999740), _down_drop apaga tudo", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const { aplicarArquivo } = await import("./mig-txn");
@@ -875,8 +875,10 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
       await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
       await c.query("SET LOCAL lock_timeout = '3s'");
       expect(await lacradoViva(c, "510000")).toBe(false);
-      // Deploy E (d, 999740; docs/regras/produto-acabado-importado.md "Grade do PA/PI <-> card em mao dupla"): a pedida do item vai ao PRODUTO e ao CARD; o FREIO da 510000 solta so a trava da PEDIDA
-      // (e a do produto), e o card lacrado segue com a trava da GRADE (480000): a mesma mudanca agora recusa com `lacrado_grade_travada` (42501, DETAIL = quem lacrou), nao passa.
+      // Deploy E (d, 999740; docs/regras/produto-acabado-importado.md "Grade do PA/PI <-> card em mao dupla"; docs/regras/lacrado.md, paragrafo "Produto->card e card->produto passam por `_e1_grade_gravar`": `fn_lacrado_grade`
+      // dispara em cima do espelho e, com o card lacrado e a grade MUDANDO, o Salvar inteiro e recusado com `lacrado_grade_travada`): a pedida do item vai ao PRODUTO e ao CARD; o FREIO da 510000 solta so a trava da PEDIDA
+      // (e a do produto), e o card lacrado segue com a trava da GRADE (480000): a mesma mudanca agora recusa com `lacrado_grade_travada` (42501, DETAIL = quem lacrou), nao passa. Na volta do 64o o FREIO da 480000 vem logo
+      // depois (deploys-e-volta.md: 510000_down -> 500000_down -> 480000_down): quem faz a volta inteira solta as duas, so a 510000 nao basta.
       gradeTravada(await muda());
       // soltando tambem a 480000 (so dentro deste savepoint; a 480000 segue de pe no fim do teste) a pedida grava
       await c.query("SAVEPOINT lp_480_freio");
