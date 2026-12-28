@@ -26,7 +26,6 @@ Anote: o **PA sai em 2 Salvar** (se preferir 1 Salvar só no Acabado, diga). Dep
 5. No mesmo card, arraste-o para **Prova de Roupa I** ou use "Mover para…". → Não passa ("Para sair desta etapa, preencha: NCM"); no "Mover para…" a coluna fica cinza ("Preencha antes: NCM."). Agora preencha o NCM (8 números) e Salve. → Salva.
 6. "PREVIA (a2) Interno em Aprovado sem NCM": veja o corvo e o botão "Enviar à Explosão". → Corvo: "Preencher: NCM", nunca "Pronto!"; "Para enviar, falta: …" traz o NCM (a lista tem outras coisas: é um card de teste incompleto); o Salvar da Explosão segue livre.
 
-Perguntas ao senhor (sem teste): (1) ao ligar o botão da coluna, quer um aviso de quantos cards ficam parados? (2) Com o kanban automático ligado, num card na última coluna, sente falta de "próx.: falta X"?
 Se algo diferente acontecer, anote o passo.
 
 ## 3. Parte (c) — Card nasce no Desenvolvimento
@@ -67,7 +66,7 @@ Fora desta prévia: o teste com usuário só-leitura e no celular. Claude confer
 Se algo diferente acontecer, anote o passo.
 
 ## O que NÃO precisa testar (Claude já conferiu)
-- Ida e volta do banco no banco de ensaio; testes antigos que já falhavam (listados à parte).
+- Testes antigos que já falhavam (listados à parte, nenhum do Deploy E). A ida e a volta do banco são ensaiadas por Claude no kit, depois da sua aprovação.
 - Segurança por trás da tela (lojas isoladas, backups trancados, gravação direta barrada; 203 testes), inclusive a presença de outra loja.
 - Duas pessoas salvando ao mesmo tempo no card comprado sem cadastro; OC que chega enquanto alguém edita a grade.
 - Obrigatórios na Lista tipo Excel, Editar em massa, Importar e Integração.
