@@ -62,7 +62,9 @@ e avisa se não estiver calmo. Com disputa, a migration desiste (`lock_timeout`)
 [`--desfazer-acerto`: `_e2_grade_acerto_desfazer()` com `SET LOCAL app.confirmo_acerto_e2='sim'` na mesma transação; o kit mostra só o resultado
 (`restaurados`, `nao_desfeitos` com motivo)] → `999760_down … 999710_down` → `999700_down` → `999600_down` → `999500_down` → `999000_down_drop` →
 `998900_down_drop` (estas 2 só têm `_down_drop`) → `998800_down … 993000_down`. Retomável: relê a posição; volta que começou no MEIO da ida guarda o
-plano em `<backup>/volta-em-andamento.txt` e continua por ele. O kit **nunca** roda os outros `_down_drop` (faxina; ordem provada no ensaio: `gerar-estados.sh --drops`).
+plano em `<backup>/volta-em-andamento.txt` e continua por ele (ensaiada: `ENSAIO-SAIDA.txt` seção 12 — ida parada por 55P03 na 999755, posição 23; volta
+parada por 55P03 no `999730_down`; `./volta.sh` de novo diz "Retomando a volta registrada…" e termina). Volta do MEIO termina em `INESPERADO` (o
+`volta.sh` avisa e conclui; `./ida.sh` recusa ir por cima): o passo seguinte é decisão do coordenador (no ensaio: `_down_drop` → PRE-IDA → ida, seção 12–13). O kit **nunca** roda os outros `_down_drop` (faxina; ordem provada no ensaio: `gerar-estados.sh --drops`).
 - **Volta de emergência do Lacrado com a 999740 viva (obrigação 7):** o FREIO da `510000` sozinho não solta mais a pedida de produto com card lacrado
   (o Salvar da OC leva a pedida ao card e a `480000` recusa `lacrado_grade_travada`): rode `510000_down` **e logo depois** `480000_down`, ou faça antes a
   volta da (d) (`./volta.sh` faz). Texto completo: `docs/regras/deploys-e-volta.md` (E2) e `docs/regras/lacrado.md`.
@@ -117,8 +119,12 @@ depois `git worktree remove --force` na cópia de build.
 ### O que só a produção prova
 `.env` real, `wrangler deploy --dry-run`, a busca de segredos no `dist/` com os segredos reais, a versão ativa de verdade, o TLS `verify-full`, a disputa
 real das travas em horário de uso, e o Realtime Authorization do projeto (o portão da (b) confere o que dá por catálogo; P1c/P2b são de navegador).
+A **posição 0** do `estados.tsv` (o 69º) saiu da cópia local: o 1º `./passo0.sh` real é o teste — se ele disser INESPERADO, as linhas `DIFERENCA`
+mostram o que a produção tem de diferente (PARE e leve ao coordenador; nada foi gravado). A espera de **6 s** entre as tentativas do 55P03 também só roda
+em produção (no ensaio `--local-copia` ela é 0 s, `lib-kit.sh` `ativa_local_copia`).
 
 ### Limitações conhecidas
 - Worker do build do ensaio: **2759 KiB** (gzip estimado) para limite de 2950 — perto do teto; o portão real mede de novo.
-- Volta começando no MEIO da ida e a retomada por `volta-em-andamento.txt`: escritas, **não ensaiadas** (os estados intermediários não estão no `estados.tsv`).
-- A repetição por 55P03/40P01/P0409 do acerto e do desfazer, e a do `aplica_sql`: não exercitadas no ensaio (sem disputa).
+- Volta começando no MEIO da ida e a retomada por `volta-em-andamento.txt`: **ensaiadas** (seção 12); terminam em `INESPERADO`, como dito em "Volta".
+- Repetição por 55P03 do `aplica_sql`: **ensaiada** na ida (seção 12: 3 tentativas esgotadas na 999755 = PARE sem gravar; seção 13: 55P03 na 999808,
+  tentativa 2 entra) e na volta (seção 12, `999730_down`). A repetição do acerto e do desfazer (`roda_funcao_kit`, 55P03/40P01/P0409): **não** exercitada.

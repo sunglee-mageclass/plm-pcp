@@ -308,3 +308,180 @@ VEREDITO ok. situacao=MEIO-IDA posicao=31 | 999800=DEPOIS | lojas=10 modelos=118
    CONFERE: depois da retomada da 808 o catálogo é o da 1ª ida (6166 objetos do catálogo idênticos).
 
 ════════ ENSAIO DO BANCO: TUDO CONFERE (o banco ensaiodeploye ficou em POS-IDA, pronto para o portão do site em modo ensaio) ════════
+
+════════ 9. Portão do site em MODO ENSAIO (refeito no turno 3, HEAD b777b501, 2026-12-28 12:01, banco em POS-IDA; .env FALSO, sem wrangler) ════════
+$ KIT_ENSAIO=1 KIT_ENSAIO_ENV_ORIGEM=<.env falso: só VITE_SUPABASE_URL de produção + chave publicável falsa> KIT_ENSAIO_PULA_DRYRUN=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<69º a 100%> ./portao-site.sh --local-copia ensaiodeploye --sim
+== 1/7 banco e git conferidos (Passo 0 inteiro) ==
+OK git/banco: SITE_REF=548c8557 | situação POS-IDA (posição 32; a chave 999890 vem DEPOIS do site, ./chave.sh).
+== 2/7 ambiente (.env do projeto principal) ==
+.env conferido: VITE_SUPABASE_URL = produção.
+== 3/7 cópia limpa no SITE_REF (548c8557) em <build> ==
+== 4/7 build limpo na cópia ==
+✓ built in 24.42s
+✓ built in 24.46s
+apagado: <build>/dist/server/.dev.vars
+dist/ limpo: sem .dev.vars e sem vazamento das 0 variável(is) secreta(s) (0 variantes testadas).
+fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+== 5/7 tamanho do Worker ==
+Worker (gzip estimado): 2759 KiB [limite 2950 / 3072]
+== 6/7 wrangler deploy --dry-run: PULADO (KIT_ENSAIO_PULA_DRYRUN) ==
+== 7/7 Version ID ATIVO no Cloudflare (tem de ser o 69º: 45dc2f7e-e9e5-4389-90b2-ed871399cf75) ==
+PORTÃO OK! Versão ativa = 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75). Cópia pronta em: <build>
+   tempo total do portão (cópia limpa + npm ci + build + conferências): 1:14.88 total
+
+════════ 10. Portão --no-ar SIMULADO (versão nova 11111111-… a 100%; HTML falso) ════════
+(1ª rodada às 12:03: o HTML falso saiu com 1 asset só — o zsh não dividiu a lista; o marcador dela foi o usado na seção 11. Refeito com 3 assets na seção 14.)
+banco alvo: 127.0.0.1:54422/ensaiodeploye   [ENSAIO — não é produção]
+== PORTÃO --no-ar: o SITE NOVO do Deploy E está no ar? ==
+Versão ATIVA (100%): 11111111-2222-3333-4444-555555555555 (69º era 45dc2f7e-e9e5-4389-90b2-ed871399cf75).
+== arquivos do site no ar x cópia do portão (https://sistrama.sung-lee.workers.dev) ==
+OK: todos os 1 arquivo(s) /assets/ servidos existem em <build>/dist/client/assets.
+GRAVADO em <bkp>/site-no-ar-conferido.txt. Site novo no ar. Agora: conferências do README (Para o dono, passo 4), recarregar TODAS as abas e ./chave.sh.
+
+════════ 11. Chave com o marcador VERDADEIRO do passo 10 → POS-CHAVE; depois volta SEM desfazer o acerto → VOLTOU ════════
+OK: site novo no ar = 11111111-2222-3333-4444-555555555555 (conferido pelo portão).
+<<< 20261231999890_seg_b_vinculo_so_rpc OK (levou 0.04 s; tentativa 1)
+=== OK: CHAVE APLICADA (POS-CHAVE). DEPLOY E COMPLETO NO BANCO. === (levou 0.04 s; log <bkp>/chave-20261228-120321.log)
+VEREDITO ok. situacao=POS-CHAVE posicao=33 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=65114
+Estado atual: situacao=POS-CHAVE posicao=33 | alvo=127.0.0.1:54422/ensaiodeploye
+A volta fará (nesta ordem): 999890_down → SITE no 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75) → 999808_seg_b_item_recebido_produto_down 999807_seg_b_produto_grade_real_down 999805_seg_b_presenca_privada_down 999804_seg_b_criar_e_li
+Nenhum dado se perde. O acerto da E2 (grades) NÃO é desfeito (só com --desfazer-acerto, por ordem do dono).
+OK: o site no ar é o 69º.
+=== VOLTA DO DEPLOY E CONCLUÍDA (situação VOLTOU) === log: <bkp>/volta-20261228-120335.log
+   (33 _down rodaram, todos na tentativa 1)
+VEREDITO ok (modo volta). situacao=VOLTOU posicao=66 | 999800=DEPOIS
+Depois: ./gerar-estados.sh --drops + --furo (só ensaio) → VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_ac
+
+════════ 12. (d) VOLTA que começa no MEIO da ida + retomada por volta-em-andamento.txt (2026-12-28 12:07, HEAD b777b501) ════════
+Início: VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=65114
+12.1 Ida --sim; uma 2ª sessão psql pega SHARE em produtos_acabados/produtos_importados (como uma gravação longa) assim que a 999730 entra e segura 25 s:
+     a 999755 (CREATE TRIGGER nessas tabelas, lock_timeout 1500ms) dá 55P03 nas 3 tentativas e a ida PARA sozinha (erro real, sem kill).
+   [2ª sessão] TRAVA PEGA 15:08:13 (relógio do banco, UTC)
+   [2ª sessão] TRAVA SOLTA 15:08:38 (UTC)
+<<< 20261231999740_e2_grade_oc OK (levou 0.06 s; tentativa 1)
+<<< 20261231999750_e2_aplicar_aposentado OK (levou 0.04 s; tentativa 1)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (3/3).
+PARE: 55P03/40P01 nas 3 tentativas em 20261231999755_e2_grade_vinculo_oc = NADA mudou. Tente em horário mais calmo. Log: <bkp>/ida-20261228-120757.log
+=== A IDA PAROU (código de saída 1) ===
+Estado relido: situacao=MEIO-IDA posicao=23 (de 32) | 999800=ANTES.
+Cada migration é gravada inteira (BEGIN…COMMIT): as que entraram estão inteiras; a que parou não deixou nada.
+  • Trava (55P03/40P01), conexão que caiu ou você parou: rode ./ida.sh de novo — ele continua do passo seguinte (sem repetir as que entraram).
+   código de saída da ida: 1 (esperado ≠ 0)
+   Passo 0 depois da parada: VEREDITO ok. situacao=MEIO-IDA posicao=23 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=6511
+   CONFERE: a ida parou na posição 23 (depois da 999750); a 999755 não deixou nada
+
+12.2 Volta --sim a partir do MEIO (posição 23); uma 2ª sessão segura SHARE em modelos por 25 s: o 999730_down (DROP TRIGGER em modelos,
+     lock_timeout 1500ms) dá 55P03 nas 3 tentativas e a volta PARA no meio (depois do 999750_down e do 999740_down).
+   [2ª sessão] TRAVA PEGA 15:08:40 (relógio do banco, UTC)
+   [2ª sessão] TRAVA SOLTA 15:09:05 (UTC)
+Estado atual: situacao=MEIO-IDA posicao=23 | alvo=127.0.0.1:54422/ensaiodeploye
+A volta fará (nesta ordem): SITE no 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75) → 999750_e2_aplicar_aposentado_down 999740_e2_grade_oc_down 999730_e2_grade_card_produto_down 999720_e2_grade_produto_card_down 999710_e2_grade_base_do
+<<< 20261231999750_e2_aplicar_aposentado_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231999740_e2_grade_oc_down OK (levou 0.05 s; tentativa 1)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (3/3).
+PARE: 55P03/40P01 nas 3 tentativas em 20261231999730_e2_grade_card_produto_down = NADA mudou. Tente em horário mais calmo. Log: <bkp>/volta-20261228-120843.log
+   código de saída da 1ª volta: 1 (esperado ≠ 0)
+   volta-em-andamento.txt:
+      modo ensaio
+      alvo 127.0.0.1:54422/ensaiodeploye
+      plano 999750 999740 999730 999720 999710 999700 999600 999500 999000 998900 998800 998700 998600 998500 998000 997500 997000 996000 995700 995500 995000 994000 993000
+      iniciada 2026-12-28 12:08:44 (situacao MEIO-IDA posicao 23)
+      feito 999750
+      feito 999740
+   Passo 0 (modo volta) depois da parada: VEREDITO ok (modo volta). situacao=INESPERADO posicao=nenhuma | 999800=ANTES
+      RESULTADO cadeia_mais_perto 21:2
+      RESULTADO situacao INESPERADO
+
+12.3 ./volta.sh de novo (sem trava) → tem de RETOMAR pelo volta-em-andamento.txt e terminar
+Estado atual: situacao=INESPERADO posicao=nenhuma | alvo=127.0.0.1:54422/ensaiodeploye
+Retomando a volta registrada em <bkp>/volta-em-andamento.txt (já feitos: 999750 999740 ).
+A volta fará (nesta ordem): SITE no 69º (45dc2f7e-e9e5-4389-90b2-ed871399cf75) → 999730_e2_grade_card_produto_down 999720_e2_grade_produto_card_down 999710_e2_grade_base_down 999700_card_nasce_desenvolvimento_down 999600_obrig_cam
+<<< 20261231999730_e2_grade_card_produto_down OK (levou 0.06 s; tentativa 1)
+<<< 20261231999720_e2_grade_produto_card_down OK (levou 0.06 s; tentativa 1)
+<<< 20261231999710_e2_grade_base_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231999700_card_nasce_desenvolvimento_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231999600_obrig_campos_integracao_down OK (levou 0.11 s; tentativa 1)
+<<< 20261231999500_obrig_inicio_kanban_down OK (levou 0.05 s; tentativa 1)
+<<< 20261231999000_obrig_preco_produto_acabado_down_drop OK (levou 0.07 s; tentativa 1)
+<<< 20261231998900_obrig_preco_comprado_card_down_drop OK (levou 0.07 s; tentativa 1)
+<<< 20261231998800_obrig_auditoria_valores_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231998700_obrig_envio_reprovado_down OK (levou 0.07 s; tentativa 1)
+<<< 20261231998600_obrig_colunas_materialized_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231998500_obrig_saida_coluna_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231998000_obrig_envio_down OK (levou 0.08 s; tentativa 1)
+<<< 20261231997500_obrig_importar_integracao_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231997000_obrig_editar_em_massa_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231996000_obrig_trava_direta_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231995700_obrig_portas_criacao_down OK (levou 0.05 s; tentativa 1)
+<<< 20261231995500_obrig_trava_pa_pi_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231995000_obrig_trava_rpcs_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231994000_obrig_regua_veredito_down OK (levou 0.04 s; tentativa 1)
+<<< 20261231993000_obrig_config_down OK (levou 0.04 s; tentativa 1)
+AVISO: o estado final não é um ponto da cadeia (esperado quando a volta começou no MEIO da ida: os estados intermediários não estão no estados.tsv). Todos os _down do plano rodaram sem recusa.
+=== VOLTA DO DEPLOY E CONCLUÍDA (situação INESPERADO) === log: <bkp>/volta-20261228-120908.log
+   código de saída da 2ª volta: 0 (esperado 0)
+   Passo 0 (modo volta) no fim: VEREDITO ok (modo volta). situacao=INESPERADO posicao=nenhuma | 999800=ANTES
+   CONFERE: volta-em-andamento.txt foi arquivado (.concluida-…)
+12.4 Depois da volta do meio (INESPERADO, como o volta.sh avisa): faxina SÓ de ensaio (_down_drop em LIFO, inclusive das migrations que nunca entraram) → PRE-IDA
+OK: _down_drop em LIFO sem recusa.
+   Passo 0: VEREDITO ok. situacao=PRE-IDA posicao=0 | 999800=ANTES | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=65114
+   CONFERE: volta do meio + faxina devolveram o catálogo do 69º (mesmo retrato de antes da seção 12) (6007 objetos do catálogo idênticos).
+════════ 13. (e) Repetição por 55P03 na 999808 (obrigação 3 de verdade) = a re-ida da (d) até POS-IDA (2026-12-28 12:10) ════════
+Uma 2ª sessão psql pega SHARE em ocs_p_acabado_itens (como uma gravação em curso) assim que a 999805 entra e segura 6 s; a 999808 (CREATE TRIGGER
+nos itens de OC, lock_timeout 3s) tem de dar 55P03 na 1ª tentativa, repetir e passar quando a trava sai. (No ensaio --local-copia a espera entre
+tentativas é 0 s — KIT_ENSAIO_SEM_ESPERA, lib-kit.sh:246; em produção são 6 s.)
+   [2ª sessão] TRAVA PEGA 15:10:36.476 (relógio do banco, UTC)
+   [2ª sessão] TRAVA SOLTA 15:10:42.486 (UTC)
+VEREDITO e2: OK so ANTES das partes (a) e (c) do Deploy E: 11 funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710
+== PORTÃO da (d): e2_grade_passo0.sql -v momento=pre710 (exige 'OK: todas no ANTES') ==
+VEREDITO e2 (pre710): OK: todas no ANTES da E2 (e as novas ausentes); pode aplicar a 999710
+Linhas 'acerta' pendentes: 0 | linhas no backup do acerto: 0
+Nada a acertar (0 linhas 'acerta'): o rodar não é chamado.
+== PORTÃO da (b): seg_b_passo0.sql -v momento=janela (exige rc 0 E a última linha 'OK: PONTO DE PARTIDA CERTO … | OK') ==
+- | VEREDITO | OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=0 para levar ao dono, avisos=0) | OK
+<<< 20261231999800_seg_b_rls_bkp OK (levou 0.04 s; tentativa 1)
+   999800: as _bkp_ estão fechadas ✔
+<<< 20261231999801_seg_b_loja_fk OK (levou 0.08 s; tentativa 1)
+<<< 20261231999802_seg_b_loja_leituras OK (levou 0.04 s; tentativa 1)
+<<< 20261231999803_seg_b_card_com_oc OK (levou 0.05 s; tentativa 1)
+<<< 20261231999804_seg_b_criar_e_ligar OK (levou 0.05 s; tentativa 1)
+<<< 20261231999805_seg_b_presenca_privada OK (levou 0.05 s; tentativa 1)
+<<< 20261231999807_seg_b_produto_grade_real OK (levou 0.04 s; tentativa 1)
+>>> aplicando 20261231999808_seg_b_item_recebido_produto (tentativa 1 de 3)
+<<< 20261231999808_seg_b_item_recebido_produto OK (levou 2.65 s; tentativa 1)
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+   código de saída: 0 (esperado 0) | tempo da ida inteira: 43.7 s
+   Passo 0 depois desta 1ª tentativa de (e): VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=6511
+   CONFERE: a re-ida (depois da volta do meio) deixou o catálogo idêntico ao POS-IDA do 3º ensaio (6166 objetos do catálogo idênticos).
+   Resultado: a 808 ESPEROU a trava 2,65 s e entrou na tentativa 1 (a trava saiu antes do lock_timeout de 3 s) — a repetição não foi exercida. Refeito abaixo.
+
+13.2 Refeito de forma determinística: 999808_down + _down_drop (só ensaio) → posição 31; a 2ª sessão pega SHARE em ocs_p_acabado_itens ANTES
+     da ida e só solta (pg_cancel_backend) quando o kit anuncia a tentativa 2 da 808. Prova a obrigação 3 inteira: retomada só da 808, sem portão, com 55P03.
+   Passo 0: VEREDITO ok. situacao=MEIO-IDA posicao=31 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=651
+   [2ª sessão] TRAVA PEGA 12:14:10 (SHARE em ocs_p_acabado_itens)
+   [2ª sessão] o kit anunciou a tentativa 2 → soltando a trava 12:14:18: t
+── PASSO 32/32: 20261231999808_seg_b_item_recebido_produto
+>>> aplicando 20261231999808_seg_b_item_recebido_produto (tentativa 1 de 3)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+>>> aplicando 20261231999808_seg_b_item_recebido_produto (tentativa 2 de 3)
+<<< 20261231999808_seg_b_item_recebido_produto OK (levou 0.10 s; tentativa 2)
+=== OK: IDA DO BANCO DO DEPLOY E CONCLUÍDA (posição 32 = POS-IDA; 999800 DEPOIS) ===
+   código de saída: 0 (esperado 0)
+   CONFERE: só a 999808 rodou, sem portão; 55P03 na tentativa 1 (nada mudou), o kit repetiu e ela entrou na tentativa 2 quando a trava saiu
+   Passo 0: VEREDITO ok. situacao=POS-IDA posicao=32 | 999800=DEPOIS | lojas=10 modelos=1183 produtos_acabados=347 produtos_importados=16 audit_log=6511
+   CONFERE: depois da repetição por 55P03 o catálogo é o POS-IDA do 3º ensaio (6166 objetos do catálogo idênticos).
+   sessões abertas em ensaiodeploye além desta: 0
+   (log da tentativa 1: supabase/migrations/20261231999808_seg_b_item_recebido_produto.sql:104: ERROR:  55P03: canceling statement due to lock timeout)
+
+════════ 14. Portão --no-ar SIMULADO refeito com 3 assets (HTML falso: 2 .js + 1 .css do build da seção 9), banco em POS-IDA ════════
+banco alvo: 127.0.0.1:54422/ensaiodeploye   [ENSAIO — não é produção]
+== PORTÃO --no-ar: o SITE NOVO do Deploy E está no ar? ==
+Versão ATIVA (100%): 11111111-2222-3333-4444-555555555555 (69º era 45dc2f7e-e9e5-4389-90b2-ed871399cf75).
+== arquivos do site no ar x cópia do portão (https://sistrama.sung-lee.workers.dev) ==
+OK: todos os 3 arquivo(s) /assets/ servidos existem em <build>/dist/client/assets.
+GRAVADO em <bkp>/site-no-ar-conferido.txt. Site novo no ar. Agora: conferências do README (Para o dono, passo 4), recarregar TODAS as abas e ./chave.sh.
+Marcador gravado (data, versao_no_ar, versao_69, pins_txt_sha256, assets_conferidos 3, head b777b501, modo ensaio, alvo) e depois APAGADO; cópia de build removida (git worktree remove --force).
+
+Estado final do banco ensaiodeploye: POS-IDA (posição 32; 999800 DEPOIS), catálogo idêntico ao da 1ª ida; nenhuma sessão aberta nele. O banco postgres (prévia 5190) só teve pg_dump.
