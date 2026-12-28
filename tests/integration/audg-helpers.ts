@@ -27,9 +27,10 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
-import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_999600_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_999600_SUCESSORES, MD5_999910_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
 import { muralViva, voltaMuralSePreciso, voltaObrigAuditoriaSePreciso } from "./mural-helpers";
+import { voltaCqPcpSePreciso } from "./cq-pcp-helpers";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -198,6 +199,9 @@ export function md5AudgSucessor(sig: string, pinado: string, reg: Partial<Record
   // 3o salto (a `_auditoria_dados_mascarados`: 650000 -> 999600, a isencao das 4 chaves de dinheiro do catalogo no mapa da config): o ANTES da 999600 e o texto da 650000
   const suc3 = MD5_999600_SUCESSORES[chave];
   if (suc3 && out.includes(suc3.antes) && !out.includes(suc3.depois)) out.push(suc3.depois);
+  // 3o salto da cadeia da `_auditoria_numjson_ok` (650000 -> 991000 -> 998800 -> 999910, as medidas em cm do CQ do PCP): o ANTES da 999910 e o DEPOIS da 998800, ja em `out` quando o pino e o da 650000
+  const suc4 = MD5_999910_SUCESSORES[chave];
+  if (suc4 && out.includes(suc4.antes) && !out.includes(suc4.depois)) out.push(suc4.depois);
   return out;
 }
 
@@ -342,6 +346,7 @@ export function ordemDropAudg(blocos: readonly AudgBlocoNoDisco[]): AudgBlocoNoD
 
 /** `voltaAudgSePreciso` + os `_down_drop` (em ordem inversa) dos registrados: o estado "antes" SEM colunas/tabela. DDL na txn do teste — só na cópia local. A confirmação é GUC de SESSÃO (commit d0942270). */
 export async function dropAudgSePreciso(c: Client): Promise<void> {
+  await voltaCqPcpSePreciso(c); // o CQ do PCP (999900) esta POR CIMA da Auditoria e os 2 `_core` dele citam `_audit_acao` (610000): o `_down_drop` da 610000 recusa com eles vivos. Sai primeiro (LIFO); no-op se nao esta
   await voltaAudgSePreciso(c);
   for (const b of ordemDropAudg(audgBlocos())) {
     if (!b.reg?.dropGuc) continue;
@@ -361,6 +366,9 @@ export async function dropAudgSePreciso(c: Client): Promise<void> {
  * mais antigo (ex.: 610000): ele recusa (`audg610x_em_uso`) enquanto uma função de um bloco SEGUINTE citar as dele (a passagem do passado cita `_audit_verbo`), então o teste tira os seguintes primeiro.
  */
 export async function desfazAudgDepoisDe(c: Client, depoisDe: AudgId): Promise<void> {
+  // O CQ do PCP (999900/999910/999920, Deploy F) fica POR CIMA de toda a Auditoria: os 2 `_core` dele citam `_audit_acao` (610000), entao o `_down_drop` da 610000 (`audg610x_em_uso`) recusa com eles vivos, e a 999910 e o 3o salto da
+  // `_auditoria_numjson_ok`. Sai PRIMEIRO (LIFO), pelos `_down` dela, cada passo pela sentinela propria; no-op se a frente nao esta viva.
+  await voltaCqPcpSePreciso(c);
   if (depoisDe < "650000") await desfazMuralAreaSePreciso(c); // a 650000 vai ser desfeita: o Mural (950000) sai antes
   for (const b of audgBlocos().reverse()) {
     if (b.id <= depoisDe) break;

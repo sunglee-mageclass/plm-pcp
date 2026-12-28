@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { semJwt, um, TENANT_TESTE } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { sem999600 } from "./obrig-helpers";
+import { auditoriaViva as cqPcpAuditoriaViva, voltaCqPcpSePreciso } from "./cq-pcp-helpers";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
@@ -148,7 +149,21 @@ export async function obrigAuditoriaViva(c: Client): Promise<boolean> {
 }
 /** O texto da `_auditoria_dados_mascarados` que a 999600 (Task 16) deixa: so ela o produz (a 650000 tem outro). */
 const MD5_MASCARADOS_999600 = "52a47dcb819d00760aeb7edc207ca3ac";
+
+/**
+ * CQ do PCP (Deploy F): a 999910 redefine a `_auditoria_numjson_ok` POR CIMA da 998800 (3o salto da cadeia 650000 -> 991000 -> 998800 -> 999910, `MD5_999910_SUCESSORES`): com ela viva o `_down` da 998800 RECUSA
+ * (so aceita o texto dela). Entao a frente do CQ do PCP sai ANTES de tudo (LIFO), pelos `_down` dela em ordem (`voltaCqPcpSePreciso`: 999920 -> 999910 -> 999900; cada passo so se a SUA sentinela diz viva).
+ * Decide pela sentinela da 999910 (o texto vivo da `_auditoria_numjson_ok`), nunca pelo numero do arquivo: se o `dropObrigSePreciso` (obrig-helpers, `SUCESSORAS_POS_OBRIG`) ja a desfez, o texto nao e mais o dela e isto e no-op;
+ * se foi esta a desfazer, aquela fila ve a 999910 e a 999900 fora e pula. Nenhum `_down` roda duas vezes. No-op sem a 999910 viva.
+ */
+export async function voltaCqPcpAuditoriaSePreciso(c: Client): Promise<void> {
+  if (!(await cqPcpAuditoriaViva(c))) return;
+  await voltaCqPcpSePreciso(c);
+}
+
+/** `voltaCqPcpAuditoriaSePreciso` entra PRIMEIRO (a frente do CQ do PCP e a ultima a entrar na `_auditoria_numjson_ok`), depois a 999600 e a 998800 (obrigatorios). */
 export async function voltaObrigAuditoriaSePreciso(c: Client): Promise<void> {
+  await voltaCqPcpAuditoriaSePreciso(c);
   // a 999600 (campos da Integracao + isencao das 4 chaves na Auditoria) redefine `_auditoria_dados_mascarados` POR CIMA da 650000: com ela viva o `_down` da 650000 RECUSA. Sai ANTES de tudo (LIFO); no-op se nao esta viva.
   const m = (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure('public._auditoria_dados_mascarados(text,jsonb,integer)'))) AS m")).rows[0]?.m;
   if (m === MD5_MASCARADOS_999600) await sem999600(c);

@@ -94,7 +94,8 @@ export async function cqPcpViva(c: Client): Promise<boolean> {
   return m !== null && m !== MD5_CQ_PCP.coreNeutro;
 }
 
-async function auditoriaViva(c: Client): Promise<boolean> {
+/** A 999910 esta viva? (`_auditoria_numjson_ok` no texto DEPOIS dela.) Exportada: o `voltaCqPcpAuditoriaSePreciso` (mural-helpers) decide por ela. */
+export async function auditoriaViva(c: Client): Promise<boolean> {
   return (await md5Fn(c, "public._auditoria_numjson_ok(text,text)")) === MD5_CQ_PCP.numjsonDepois;
 }
 

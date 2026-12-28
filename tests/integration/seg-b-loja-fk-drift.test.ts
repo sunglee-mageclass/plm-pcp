@@ -1,8 +1,8 @@
 // Segurança do Deploy E, parte (b) — Tarefa 2 (20261231999801): ANTI-DRIFT da checagem de loja por chave estrangeira.
-// (1) COBERTURA EXATA nas 6 tabelas cobertas (as 5 de card e produto + `categorias_produto`, acrescentada na Rodada 1 da Tarefa 3, I-1): as FKs de pg_constraint (coluna única, alvo com `tenant_id`) = os pares `coluna:alvo` dos
-//     gatilhos genéricos (`tgargs`) + a lista FIXA das 6 que já têm gatilho próprio de loja (cada uma com o gatilho vivo pelo nome e a coluna em
-//     `UPDATE OF`). FK nova numa das 6 tabelas, sem checagem, reprova com o nome dela.
-// (2) CATRACA no resto de `public`: toda FK de coluna única de tabela com `tenant_id` para alvo com `tenant_id`, FORA das 6 tabelas, tem de estar
+// (1) COBERTURA EXATA nas 7 tabelas cobertas (as 5 de card e produto + `categorias_produto`, acrescentada na Rodada 1 da Tarefa 3, I-1, + `producao_cq_pcp`, a 7a, do CQ do PCP: o Deploy F): as FKs de pg_constraint (coluna única, alvo com `tenant_id`) = os pares `coluna:alvo` dos
+//     gatilhos genéricos (`tgargs`) + a lista FIXA das 6 que já têm gatilho próprio de loja (as 6 PRÓPRIAS seguem 6: a 7a tabela só tem o par genérico) (cada uma com o gatilho vivo pelo nome e a coluna em
+//     `UPDATE OF`). FK nova numa das 7 tabelas, sem checagem, reprova com o nome dela.
+// (2) CATRACA no resto de `public`: toda FK de coluna única de tabela com `tenant_id` para alvo com `tenant_id`, FORA das 7 tabelas, tem de estar
 //     na lista congelada `SEG_B_LOJA_FK_PENDENTES` (dívida visível). FK nova fora da lista reprova com o nome; a lista só pode encolher.
 // (3) CORPO dos 6 gatilhos próprios: o gatilho vivo pelo nome não basta (o `_down` da I3a troca `fn_produto_cat_material_tenant` por uma versão NEUTRA, `RETURN NEW`,
 //     e deixa o gatilho de pé); o corpo, sem comentários, tem de usar `NEW.<coluna>`, `tenant_id` e `RAISE`. Há um caso que prova que a versão neutra é ACUSADA.
@@ -14,11 +14,12 @@ import type { Client } from "pg";
 import { withTx, um, RODA_SEGB } from "./seg-b-helpers";
 import { aplicarArquivo } from "./mig-txn";
 import { SEG_B_LOJA_FK_PENDENTES } from "./seg-b-loja-fk-pendentes";
+import { aplicaCqPcp } from "./cq-pcp-helpers";
 
 const MIG = "supabase/migrations/20261231999801_seg_b_loja_fk.sql";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 /** As 5 de card e produto + `categorias_produto` (a origem do grupo de outra loja na REF, Rodada 1 da Tarefa 3). */
-const COBERTAS = ["categorias_produto", "modelos", "produto_acabado_variantes", "produto_importado_variantes", "produtos_acabados", "produtos_importados"] as const;
+const COBERTAS = ["categorias_produto", "modelos", "producao_cq_pcp", "produto_acabado_variantes", "produto_importado_variantes", "produtos_acabados", "produtos_importados"] as const;
 
 /** As 6 colunas com gatilho PRÓPRIO de loja (ficam fora dos pares do genérico para não trocar o texto das 3 travas antigas, I-3). */
 const PROPRIAS: { tabela: string; coluna: string; gatilho: string }[] = [
@@ -35,6 +36,8 @@ async function prepara(c: Client): Promise<void> {
   const viva = await um<{ v: boolean }>(
     c, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.categorias_produto'::regclass AND tgname = 'trg_aab_loja_fk_upd' AND NOT tgisinternal) AS v`);
   if (!viva.v && existsSync(ROOT + MIG)) await aplicarArquivo(c, MIG);
+  // a 7a tabela coberta (`producao_cq_pcp`) nasce na 999900 do CQ do PCP: viva = no-op; fora do ar, entra na txn (a 999801 acima ja existe, e dela que a 999900 usa `fn_seg_loja_fk`)
+  await aplicaCqPcp(c);
 }
 
 /** Toda FK de COLUNA ÚNICA de `public`, de tabela com `tenant_id`, para alvo com `tenant_id`: "tabela.coluna>alvo". */
@@ -81,7 +84,7 @@ async function corposProprios(c: Client): Promise<string[]> {
   return erros;
 }
 
-describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — cobertura exata das 6 tabelas (card, produtos, variantes e categorias_produto)", () => {
+describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — cobertura exata das 7 tabelas (card, produtos, variantes, categorias_produto e producao_cq_pcp)", () => {
   it("FKs de pg_constraint = pares dos gatilhos genéricos + as 6 de gatilho próprio (cada uma com o gatilho vivo e a coluna em UPDATE OF)", async () => {
     await withTx(async (c) => {
       await prepara(c);
@@ -118,11 +121,11 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — cobertura exata das 6 t
         if (!lista.includes(p.coluna)) erros.push(`${p.tabela}.${p.coluna}: ${p.gatilho} não cobre a coluna em UPDATE OF (cobre: ${lista.join(", ")})`);
       }
       erros.push(...(await corposProprios(c)));
-      expect(erros, `cobertura de loja nas 6 tabelas furada:\n${erros.join("\n")}`).toEqual([]);
+      expect(erros, `cobertura de loja nas 7 tabelas furada:\n${erros.join("\n")}`).toEqual([]);
       let nGen = 0;
       for (const t of COBERTAS) nGen += (await gatilhosGenericos(c, t)).ins.length; // sequencial: 1 client pg nao aceita consultas simultaneas (DeprecationWarning, quebra no pg@9)
-      expect(nGen, "40 pares genéricos").toBe(40);
-      expect(fks.length, "46 FKs de coluna única com loja nas 6 tabelas = 40 + 6").toBe(46);
+      expect(nGen, "41 pares genéricos").toBe(41);
+      expect(fks.length, "47 FKs de coluna única com loja nas 7 tabelas = 41 + 6").toBe(47);
       expect(PROPRIAS.length).toBe(6);
     });
   });
@@ -167,8 +170,8 @@ $f$`);
   });
 });
 
-describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — catraca: FK nova fora das 6 tabelas e fora da lista congelada reprova", () => {
-  it("toda FK com loja fora das 6 tabelas está na lista congelada SEG_B_LOJA_FK_PENDENTES (a mensagem traz o nome)", async () => {
+describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — catraca: FK nova fora das 7 tabelas e fora da lista congelada reprova", () => {
+  it("toda FK com loja fora das 7 tabelas está na lista congelada SEG_B_LOJA_FK_PENDENTES (a mensagem traz o nome)", async () => {
     await withTx(async (c) => {
       const fora = (await fksComLoja(c)).filter((f) => !(COBERTAS as readonly string[]).includes(f.tabela)).map(chave);
       const lista = new Set(SEG_B_LOJA_FK_PENDENTES);
@@ -178,13 +181,13 @@ describe.skipIf(!RODA_SEGB)("seg-b 999801 anti-drift — catraca: FK nova fora d
     });
   });
 
-  it("a lista só pode ENCOLHER: entrada que não é mais FK (tabela apagada, FK removida) ou que virou uma das 6 tabelas sai da lista", async () => {
+  it("a lista só pode ENCOLHER: entrada que não é mais FK (tabela apagada, FK removida) ou que virou uma das 7 tabelas sai da lista", async () => {
     await withTx(async (c) => {
       const todas = new Set((await fksComLoja(c)).map(chave));
       const velhas = SEG_B_LOJA_FK_PENDENTES.filter((k) => !todas.has(k));
       expect(velhas, `entradas da lista congelada que não existem mais como FK (tire da lista):\n${velhas.join("\n")}`).toEqual([]);
       const dasCobertas = SEG_B_LOJA_FK_PENDENTES.filter((k) => (COBERTAS as readonly string[]).includes(k.split(".")[0]));
-      expect(dasCobertas, "as 6 tabelas cobertas pelo gatilho não ficam na lista de pendentes").toEqual([]);
+      expect(dasCobertas, "as 7 tabelas cobertas pelo gatilho não ficam na lista de pendentes").toEqual([]);
       expect(new Set(SEG_B_LOJA_FK_PENDENTES).size, "sem linha repetida na lista").toBe(SEG_B_LOJA_FK_PENDENTES.length);
       expect([...SEG_B_LOJA_FK_PENDENTES], "lista em ordem (facilita ver o que muda)").toEqual([...SEG_B_LOJA_FK_PENDENTES].sort());
     });

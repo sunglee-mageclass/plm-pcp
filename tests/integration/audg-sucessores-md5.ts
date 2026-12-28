@@ -32,3 +32,13 @@ export const MD5_998800_SUCESSORES: Record<string, { antes: string; depois: stri
 export const MD5_999600_SUCESSORES: Record<string, { antes: string; depois: string }> = {
   "public._auditoria_dados_mascarados(text,jsonb,integer)": { antes: MD5_650["public._auditoria_dados_mascarados(text,jsonb,integer)"], depois: "52a47dcb819d00760aeb7edc207ca3ac" },
 };
+
+/**
+ * A `_auditoria_numjson_ok` e redefinida MAIS UMA vez pela 20261231999910_cq_pcp_auditoria_valores (CQ do PCP, Deploy F): o texto da 998800 + as chaves `producao_cq_pcp.linhas` e `producao_cq_pcp.rev`, para a Auditoria
+ * mostrar as medidas (cm) a quem nao ve custo; o `_down` dela devolve o texto da 998800. TERCEIRO SALTO da cadeia 650000 -> 991000 -> 998800 -> 999910: o ANTES daqui e o DEPOIS da 998800 (`MD5_998800_SUCESSORES`).
+ * LIFO: o `_down` da 999910 vem ANTES do da 998800 e de reaplicar ou desfazer a 650000 (`voltaCqPcpAuditoriaSePreciso`, mural-helpers: e a PRIMEIRA coisa que `voltaObrigAuditoriaSePreciso` faz, entao `desfazMuralAreaSePreciso` e
+ * `voltaMuralSePreciso` a herdam).
+ */
+export const MD5_999910_SUCESSORES: Record<string, { antes: string; depois: string }> = {
+  "public._auditoria_numjson_ok(text,text)": { antes: "9f2df31547925d63339f9a6c07c6f309", depois: "0562e18ff1e07b580e26f0fa6b83721f" },
+};

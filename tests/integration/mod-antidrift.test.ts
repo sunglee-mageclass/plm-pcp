@@ -99,6 +99,8 @@ const DONOS: { re: RegExp; dono: string; extras?: string[] }[] = [
   // Mural em Estilo & Engenharia (20261231940000+): vagas, adesivos, fotos de referencia e pedidos de troca = modulo Criacao (nenhuma RPC do Mural usa o portao OTB: a lista das vagas do Plan. Tecido
   // devolve [] por dentro quando a loja nao tem o OTB).
   { re: /^mural_/, dono: "criacao" },
+  // CQ do PCP (Deploy F, 20261231999900): salvar_cq_pcp e reabrir_cq_pcp = modulo Producao (o CQ do PCP mora em /pcp/cq; o `_core` nao tem EXECUTE para ninguem de fora).
+  { re: /^(salvar|reabrir)_cq_pcp$/, dono: "producao" },
 ];
 
 const ASSINATURA_CHAMADA = /\b_exige_modulos\(([^)]*)\)/g;
