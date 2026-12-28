@@ -13,7 +13,7 @@ import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { aplicaLacrado, lacradoViva, lacradoExcluirProdutoViva, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
+import { aplicaLacrado, desfazE2_740DoLacradoSePreciso, lacrado500PorBaixo, lacradoViva, lacradoExcluirProdutoViva, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
 import { comVinculoDireto } from "./seg-b-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -601,6 +601,9 @@ descreve("Lacrado — produto comprado de card lacrado nao se exclui (510000, it
   it("13) o _down da 470000 RECUSA com SO o item D vivo: a guarda enxerga `lacrado_card_excluir` na funcao do gatilho trg_aab_lacrado_produto_excluir; LIFO (o FREIO da 510000 primeiro) libera", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      // Deploy E (d, 999740): a guarda do _down da 470000 confere `_reabrir_lacrado_core` ANTES da frase do item D e RECUSA o texto novo (md5 1f5ffa44, `lacrado470_down ... texto desconhecido`).
+      // Ordem de volta do Deploy E (docs/regras/deploys-e-volta.md): a 999740_down sai ANTES da 470000_down; o teste de PALCO segue provando a guarda do item D, so que depois dela.
+      await desfazE2_740DoLacradoSePreciso(c);
       const tenta = async (arq: string) => {
         await c.query("SAVEPOINT lx_470");
         try {
@@ -636,7 +639,8 @@ descreve("Lacrado — produto comprado de card lacrado nao se exclui (510000, it
       await c.query("RELEASE SAVEPOINT lx_palco");
       // LIFO de verdade: o FREIO da 510000 (e o da 500000/480000) primeiro, depois o da 470000 passa
       await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
-      await aplicarArquivo(c, LACRADO_ARQ["500000"].down);
+      // Deploy C/D por cima da 500000 (`_exportar_produtos_core` em eece1ea5/c5b32435): o `_down` dela recusa o texto dos sucessores (certo: a volta deles sai antes, `deploys-e-volta.md`); aqui so interessa a 470000
+      if (!(await lacrado500PorBaixo(c))) await aplicarArquivo(c, LACRADO_ARQ["500000"].down);
       await aplicarArquivo(c, LACRADO_ARQ["480000"].down);
       expect(await tenta(LACRADO_ARQ["470000"].down)).toBeNull();
       await c.query("SET LOCAL lock_timeout = '3s'");

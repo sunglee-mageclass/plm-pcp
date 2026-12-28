@@ -296,23 +296,35 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
         const b = await base(c);
         const aberto = await palco(c, fam, b, []);
         const lac = await palco(c, fam, b, [1]);
-        const mudancas: [string, (p: Palco, est: Item[]) => Item[]][] = [
-          ["1 celula do produto 2 (+ a pedida do produto 1)", (p, est) => troca(troca(est, itemDe(est, p, 1), comCelula(itemDe(est, p, 1), "1", "40|M", 4)), itemDe(est, p, 0), comCelula(itemDe(est, p, 0), "0", "38|P", 6))],
-          ["so o qtd_total do produto 2 (para 0)", (p, est) => troca(est, itemDe(est, p, 1), { ...itemDe(est, p, 1), qtd_total: 0 })],
-          ["tamanho novo no produto 2 (a pedida soma a mesma, mas num tamanho diferente)", (p, est) => {
+        // Deploy E (d, 999740; docs/regras/produto-acabado-importado.md "Proporcao" e oc-varios-produtos.md): o Salvar da OC confere, antes de levar a pedida ao produto e ao card, que cada cor esta NA PROPORCAO do item
+        // (`grade_fora_proporcao`) e que o total e a soma da pedida (`grade_total_invalido`). As mudancas de controle (card aberto) tem de ser, portanto, validas: cor na proporcao 1:1 (4/3 para soma 7, 6/5 para soma 11),
+        // e o "tamanho novo" vem junto de uma proporcao nova do item (38|P e 42|G, 1:1, no lugar de 40|M). O 3o argumento, quando existe, e o codigo com que o card ABERTO recusa a mudanca (o lacrado recusa antes, na trava da pedida).
+        const mudancas: [string, (p: Palco, est: Item[]) => Item[], string?][] = [
+          ["1 celula do produto 2 (+ a pedida do produto 1)", (p, est) => troca(troca(est, itemDe(est, p, 1), comCelula(itemDe(est, p, 1), "1", "38|P", 4)), itemDe(est, p, 0), comCelula(itemDe(est, p, 0), "0", "38|P", 6))],
+          // qtd_total sozinho (a pedida nao acompanha): nao salva em nenhum card; o aberto recusa `grade_total_invalido` (o lacrado segue recusando pela trava da pedida)
+          ["so o qtd_total do produto 2 (para 0)", (p, est) => troca(est, itemDe(est, p, 1), { ...itemDe(est, p, 1), qtd_total: 0 }), "grade_total_invalido"],
+          ["tamanho novo no produto 2 (a pedida soma a mesma, mas num tamanho diferente: 40|M vira 42|G, proporcao 38|P:42|G)", (p, est) => {
             const it = itemDe(est, p, 1);
             const g = structuredClone(it.grade_detalhe);
-            g["0"]["42|G"] = { pedida: 1, recebida: 0, defeito: 0 };
-            g["0"]["38|P"] = { ...g["0"]["38|P"], pedida: Number(g["0"]["38|P"].pedida) - 1 };
-            return troca(est, it, { ...it, grade_detalhe: g });
+            for (const o of Object.keys(g)) {
+              g[o]["42|G"] = g[o]["40|M"];
+              delete g[o]["40|M"];
+            }
+            return troca(est, it, { ...it, grade_proporcao: { "38|P": 1, "42|G": 1 }, grade_detalhe: g });
           }],
         ];
-        for (const [rotulo, f] of mudancas) {
-          // controle: a MESMA mudanca num OC com os cards abertos passa (senao o caso nao prova nada)
+        for (const [rotulo, f, recusaControle] of mudancas) {
+          // controle: a MESMA mudanca num OC com os cards abertos passa (senao o caso nao prova nada); a que a regra da E2 recusa tambem no aberto fica registrada com o codigo dela e nada grava
           const e0 = await estado(c, aberto);
           const f0 = await foto(c, aberto);
-          sucesso(await salvaOc(c, aberto, f(aberto, e0)));
-          expect(await foto(c, aberto), rotulo).not.toEqual(f0);
+          if (recusaControle) {
+            const re = erro(await salvaOc(c, aberto, f(aberto, e0)));
+            expect({ code: re.code, codigo: re.msg.split(":")[0] }, rotulo).toEqual({ code: "P0001", codigo: recusaControle });
+            expect(await foto(c, aberto), rotulo).toEqual(f0);
+          } else {
+            sucesso(await salvaOc(c, aberto, f(aberto, e0)));
+            expect(await foto(c, aberto), rotulo).not.toEqual(f0);
+          }
           // lacrado: recusa e nada grava
           const antes = await foto(c, lac);
           const e1 = await estado(c, lac);
@@ -863,7 +875,16 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
       await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
       await c.query("SET LOCAL lock_timeout = '3s'");
       expect(await lacradoViva(c, "510000")).toBe(false);
+      // Deploy E (d, 999740; docs/regras/produto-acabado-importado.md "Grade do PA/PI <-> card em mao dupla"): a pedida do item vai ao PRODUTO e ao CARD; o FREIO da 510000 solta so a trava da PEDIDA
+      // (e a do produto), e o card lacrado segue com a trava da GRADE (480000): a mesma mudanca agora recusa com `lacrado_grade_travada` (42501, DETAIL = quem lacrou), nao passa.
+      gradeTravada(await muda());
+      // soltando tambem a 480000 (so dentro deste savepoint; a 480000 segue de pe no fim do teste) a pedida grava
+      await c.query("SAVEPOINT lp_480_freio");
+      await aplicarArquivo(c, LACRADO_ARQ["480000"].down);
+      await c.query("SET LOCAL lock_timeout = '3s'");
       sucesso(await muda());
+      await c.query("ROLLBACK TO SAVEPOINT lp_480_freio");
+      await c.query("RELEASE SAVEPOINT lp_480_freio");
       // idempotente: 2a vez = no-op
       await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
       // ida de novo (volta a travar) depois do FREIO: ida -> volta -> ida
