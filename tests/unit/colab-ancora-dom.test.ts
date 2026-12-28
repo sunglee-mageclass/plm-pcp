@@ -1013,7 +1013,7 @@ describe("ancoraDoPonteiro: índice de quem ENVIA (tentativa 1b do peso das seta
     expect(cache.mapa?.get("grade:M")).toBe(vizinho);
   });
 
-  it("caso 4: duplicado ACRESCENTADO depois de montar, dentro dos 250 ms: quem envia ainda manda `c:path` do campo conhecido (aceito) e quem RECEBE devolve null; o próprio duplicado cai no contêiner", () => {
+  it("caso 4: duplicado ACRESCENTADO depois de montar, dentro dos 250 ms: quem envia ainda manda `c:path` do campo conhecido (aceito); quem RECEBE e VÊ o duplicado no DOM dele devolve null (se ele não visse o duplicado, a seta cairia no elemento de mesmo path); o próprio duplicado cai no contêiner", () => {
     relogioFalso();
     const scope = criarScope();
     const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO);

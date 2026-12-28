@@ -26,8 +26,9 @@
 // 10. ÍNDICE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO é guardada. UMA varredura do `scope` (`querySelectorAll` de todos os `[data-colab-path]`, seletor fixo; o `path` nunca entra nele)
 //     monta um `Map` path → elemento (o 1º) ou AMBIGUO (o path aparece 2 ou mais vezes), válido por `RECHECA_UNICO_MS` e para QUALQUER campo do mesmo `scope`. O candidato só vale se o índice diz que o ÚNICO elemento daquele path é ELE
 //     (outro elemento, ou um path que o índice não conhece = remonta na hora, uma vez, e consulta de novo; AMBIGUO = contêiner, sem remontar). Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7)
-//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE confere a unicidade sozinho a cada seta que CALCULA (regras 4, 11 e 12): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
-//     do outro lado, nunca cair em lugar errado.
+//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Garantia REAL: quem ENVIA só ancora em elemento ÚNICO no índice, e essa unicidade tem no máximo 250 ms de idade (um duplicado que
+//     chega dentro da janela ainda não entrou no índice). Quem RECEBE confere a unicidade sozinho a cada seta que CALCULA (regras 4, 11 e 12) e barra o duplicado que ELE vê (2 elementos = `null`, a seta some). Se cada lado mostra seções
+//     diferentes com o mesmo path, a seta cai no elemento de mesmo path que quem recebe tem: mesmo `data-colab-path` = mesmo campo de dado (a mesma regra do anel de presença), então ela aponta o mesmo dado, e isso é aceito.
 // 11. ÍNDICE de quem RECEBE (opcional, 3º argumento de `pontoDaAncora`; `indiceDosCampos(scope)` o monta com a MESMA varredura do envio, ou `null` se o DOM falha). Quem chama (o `resolver` de `CursoresDoRegistro`) o monta UMA vez por render e o divide por todas
 //     as setas do mesmo render; ele NUNCA é guardado entre renders (cada render que calcula alguma seta monta outro), então a unicidade é conferida de novo a cada cálculo. Sem o argumento (ou `null`) nada muda: `campoDoPath` varre o `scope` a cada seta.
 //     Com ele, a busca do campo é uma consulta ao `Map`: ausente ou AMBIGUO = `null` (o mesmo que "0 ou 2+ elementos"), e o elemento achado ainda tem de estar DENTRO do `scope` (`scope.contains`) e ter ainda o mesmo valor de `data-colab-path`;
@@ -61,8 +62,9 @@ const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
 /**
- * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada cálculo (regras 4, 11 e 12, `pontoDaAncora`: índice novo por render que calcula, nunca guardado), então um duplicado que aparece dentro
- * desta janela só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
+ * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`): a unicidade em que ele ancora tem no máximo esta idade, então um duplicado que chega dentro da janela ainda não foi visto por quem envia. Quem RECEBE confere a unicidade
+ * sozinho a cada cálculo (regras 4, 11 e 12, `pontoDaAncora`: índice novo por render que calcula, nunca guardado) e barra o duplicado que ELE vê (2 elementos = `null`: a seta some). Se cada lado mostra seções diferentes com o mesmo path, a seta cai no elemento de
+ * mesmo path de quem recebe, que aponta o mesmo dado (mesmo `data-colab-path` = mesmo campo; a regra do anel de presença): aceito. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
  */
 export const RECHECA_UNICO_MS = 250;
 
