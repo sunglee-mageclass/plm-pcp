@@ -1649,7 +1649,7 @@ export function usePlanejamentoSave({
       // Correção 2 do Deploy E: falha ao criar o cadastro do produto ANTES do núcleo (leitura de conferência, REF, a RPC) — o Salvar parou ali, NADA do card foi gravado e o rascunho segue na tela.
       if (e?.etapaFalha === "cadastro-leitura") {
         // a CONFERÊNCIA falhou (o card já tem cadastro? a REF? a outra família?): nada foi criado nem salvo; o texto não diz "criar" (o card pode até já ter cadastro)
-        toast.error(e instanceof ErroLeituraRefCard ? e.message : TEXTO_FALHA_CONFERIR_CADASTRO);
+        toast.error(e instanceof ErroLeituraRefCard ? `Nada foi salvo. ${e.message}` : TEXTO_FALHA_CONFERIR_CADASTRO);
         return;
       }
       if (e?.etapaFalha === "cadastro") {
