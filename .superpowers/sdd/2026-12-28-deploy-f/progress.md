@@ -12,3 +12,9 @@
 - Decisões do planejador a validar na revisão: sem verbo novo na Auditoria (salvou/editou + frase fixa); registro_id = modelo; salvar idêntico não grava; canal de colaboração pelo id do modelo; 999920 nova para a T5.
 - Revisão Opus do plano despachada → revisao-plano.md.
 - DONO respondeu A (chat, 28/dez ~15h40): Expedição desfeita → CQ do PCP volta sozinho a pendente com as medidas guardadas. T5 fica como está escrita (opção A). Pergunta 2/2 (confirmar sem medida) no painel m-deploy-f-p4-confirmar-sem-medida.
+- Revisão Opus do plano: revisao-plano.md (f50bc5f5, a3b99abf) APROVA COM RESSALVAS — I-A (serviço pós-costura acrescentado/reativado fura a T5 → +2 gatilhos em producao_terceirizados), I-B (conferir Expedição DEPOIS da trava, já na T1), I-C (3 telas da Auditoria) + menores.
+- Ruling: I-C opção (a) — mantém editou/salvou + frase fixa, corrige agrupar/exportar/detalhe — custo se errado: filtro por ação junta Confirmar em "Editou".
+- Ruling: troca de etapa de serviço no cadastro depois da Expedição = exceção documentada (regras + Manual), sem gatilho — ação rara de admin, gatilho mexeria em muitos modelos — custo se errado: um CQ confirmado fica com Expedição não liberada até alguém reabrir.
+- Ruling: furo igual no "Lançado" (pré-existente) fica FORA do F; levar ao dono depois da pergunta 2/2.
+- Ruling: worktree deploy-e NÃO pode ser apagada até o 71º no ar (volta do 70º depende do pins.txt dela).
+- Planejador retomado para aplicar as correções no plano.
