@@ -1,0 +1,32 @@
+== rep 1: fase base ==
+gate rep1 base: setas em A = 0 (ok)
+[11:46:47 PM] rep1 base aquecimento_descartar: script 9.59 ms/s, 0.16 ms/quadro, long 0 (max 0), perdidos 1, setas 0/16
+[11:46:58 PM] rep1 base w9c_grade_campos: script 15.49 ms/s, 0.26 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:47:10 PM] rep1 base w6c_rolar_campos: script 10.49 ms/s, 0.17 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+== rep 1: fase com ==
+gate rep1 com: setas em A = 1 (ok)
+[11:47:39 PM] rep1 com aquecimento_descartar: script 9.43 ms/s, 0.16 ms/quadro, long 0 (max 0), perdidos 0, setas 0/16
+[11:47:50 PM] rep1 com w9c_grade_campos: script 22.38 ms/s, 0.37 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:48:01 PM] rep1 com w6c_rolar_campos: script 206.5 ms/s, 3.44 ms/quadro, long 0 (max 0), perdidos 0, setas 40/40
+== rep 2: fase com ==
+gate rep2 com: setas em A = 1 (ok)
+[11:48:34 PM] rep2 com aquecimento_descartar: script 9.42 ms/s, 0.16 ms/quadro, long 0 (max 0), perdidos 0, setas 0/16
+[11:48:45 PM] rep2 com w9c_grade_campos: script 26.21 ms/s, 0.44 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:48:57 PM] rep2 com w6c_rolar_campos: script 293.45 ms/s, 4.88 ms/quadro, long 0 (max 0), perdidos 3, setas 40/40
+== rep 2: fase base ==
+gate rep2 base: setas em A = 0 (ok)
+[11:49:47 PM] rep2 base aquecimento_descartar: script 8.86 ms/s, 0.15 ms/quadro, long 0 (max 0), perdidos 1, setas 0/16
+[11:49:58 PM] rep2 base w9c_grade_campos: script 17.13 ms/s, 0.28 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:50:10 PM] rep2 base w6c_rolar_campos: script 9.28 ms/s, 0.15 ms/quadro, long 0 (max 0), perdidos 1, setas 0/40
+== rep 3: fase base ==
+gate rep3 base: setas em A = 0 (ok)
+[11:50:42 PM] rep3 base aquecimento_descartar: script 8.87 ms/s, 0.15 ms/quadro, long 0 (max 0), perdidos 1, setas 0/16
+[11:50:53 PM] rep3 base w9c_grade_campos: script 15.38 ms/s, 0.26 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:51:04 PM] rep3 base w6c_rolar_campos: script 9.33 ms/s, 0.16 ms/quadro, long 0 (max 0), perdidos 1, setas 0/40
+== rep 3: fase com ==
+gate rep3 com: setas em A = 1 (ok)
+[11:51:34 PM] rep3 com aquecimento_descartar: script 9.22 ms/s, 0.15 ms/quadro, long 0 (max 0), perdidos 0, setas 0/16
+[11:51:45 PM] rep3 com w9c_grade_campos: script 28.31 ms/s, 0.47 ms/quadro, long 0 (max 0), perdidos 0, setas 0/40
+[11:51:56 PM] rep3 com w6c_rolar_campos: script 171.89 ms/s, 2.86 ms/quadro, long 0 (max 0), perdidos 0, setas 40/40
+fim; dados em /Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/deploy-e/.superpowers/sdd/2026-12-27-setas-ao-vivo-telas/medida-dados-campos.json
+exit 0

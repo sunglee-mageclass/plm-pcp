@@ -1,0 +1,24 @@
+| medida | base script ms/s | com setas script ms/s | delta ms/s (mediana; min a max) | com: ms/quadro | tarefas > 50 ms (com) | quadros perdidos (base / com) | setas desenhadas (amostras com seta) | leitura |
+|---|---|---|---|---|---|---|---|---|
+| 9c. ponteiro varrendo os CENTROS dos campos (so A mexe) | 15.49 | 26.21 | 9.08 (6.89 a 12.93) | 0.44 (base 0.26) | 0 (max 0 ms) | 0 / 0 | 0/120 | diferenca real |
+| 6c. eu rolando + B e C varrendo os campos | 9.33 | 206.50 | 196.01 (162.56 a 284.17) | 3.44 (base 0.16) | 0 (max 0 ms) | 2 / 3 | 120/120 | diferenca real |
+
+Por repeticao (script ms/s base -> com):
+- w9c_grade_campos: base [15.49; 17.13; 15.38] com [22.38; 26.21; 28.31] delta [6.89; 9.08; 12.93]
+- w6c_rolar_campos: base [10.49; 9.28; 9.33] com [206.50; 293.45; 171.89] delta [196.01; 284.17; 162.56]
+
+Mensagens do canal de setas (so o topico do cursor da colecao; sem presenca nem heartbeat):
+| janela | quem | enviadas/s (pos + sai) | recebidas/s | detalhe enviadas | detalhe recebidas |
+|---|---|---|---|---|---|
+| w9c_grade_campos (base, 3 jan.) | A | 0.00 | 0.00 | {} | {} |
+| w9c_grade_campos (com, 3 jan.) | A | 7.93 | 0.00 | {"cursor_pos_campo":172,"cursor_pos_tela":67} | {} |
+| w6c_rolar_campos (com, 3 jan.) | B | 7.73 | 7.89 | {"cursor_pos_campo":167,"cursor_pos_tela":67} | {"cursor_pos_tela":69,"cursor_pos_campo":167,"cursor_sai":3} |
+| w6c_rolar_campos (com, 3 jan.) | C | 7.76 | 7.89 | {"cursor_pos_campo":169,"cursor_pos_tela":66} | {"cursor_pos_tela":70,"cursor_pos_campo":166,"cursor_sai":3} |
+| w6c_rolar_campos (com, 3 jan.) | A | 0.20 | 15.38 | {"cursor_pos_tela":3,"cursor_sai":3} | {"cursor_pos_campo":333,"cursor_pos_tela":133} |
+
+Fracao do laco de mouse ORIGINAL (janelas 4, 6, 8, 9) que cai sobre campo marcado (estimativa por elementFromPoint, topo da tela): {"pontos":3600,"sobre_o_scope":3600,"sobre_campo_marcado":120,"fracao_campo":0.033}
+
+DOM do scope (<main> que rola): 26076 nos, 1108 [data-colab-path], scrollHeight 42210, clientWidth 1439.
+Portoes: rep1/base: 0 seta(s) em A ok; rep1/com: 1 seta(s) em A ok; rep2/com: 1 seta(s) em A ok; rep2/base: 0 seta(s) em A ok; rep3/base: 0 seta(s) em A ok; rep3/com: 1 seta(s) em A ok
+Eventos reais por janela (A/B/C), media: w4_tres_mexendo -/-/- por s; w6_rolar_com_2_mexendo -/-/- por s
+Erros de console/rede (fase de uso): {"A":{"console":2,"pageerror":0,"rede4xx5xx":0,"falhas":1},"B":{"console":12,"pageerror":0,"rede4xx5xx":0,"falhas":7},"C":{"console":12,"pageerror":0,"rede4xx5xx":0,"falhas":7}}
