@@ -17,9 +17,9 @@ umask 077
 MODO=""; LOCAL_DB_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --preparar|--gerar) MODO="$1"; shift ;;
+    --preparar|--gerar|--furo|--drops) MODO="$1"; shift ;;
     --local-copia) [ $# -ge 2 ] || die "--local-copia exige <nome_do_banco>"; LOCAL_DB_ARG="$2"; shift 2 ;;
-    *) die "uso: ./gerar-estados.sh --local-copia <ensaio…> --preparar|--gerar" ;;
+    *) die "uso: ./gerar-estados.sh --local-copia <ensaio…> --preparar|--gerar|--furo|--drops" ;;
   esac
 done
 [ -n "$MODO" ] || die "diga --preparar ou --gerar"
@@ -79,12 +79,7 @@ drops_todos() {
   done
 }
 
-if [ "$MODO" = "--preparar" ]; then
-  echo "== PREPARO da base de ensaio $LOCAL_DB_ARG: volta inteira (LIFO) e depois os _down_drop (LIFO) =="
-  snap "prep-inicio"
-  volta_inteira ""
-  snap "prep-voltou"
-  drops_todos
+furo() {
   # O "furo" de antes da 999800 (cabeçalho dela: na cópia, 5 _bkp_ sem RLS e com grants a authenticated). Só para a 999800 ter o que fazer no ensaio.
   psql -X -q -v ON_ERROR_STOP=1 >>"$LOGG" 2>&1 <<'SQL' || die "não consegui recriar o furo das 5 _bkp_ (só ensaio)"
 DO $$ DECLARE t text; BEGIN
@@ -95,6 +90,16 @@ DO $$ DECLARE t text; BEGIN
     END IF;
   END LOOP; END $$;
 SQL
+}
+if [ "$MODO" = "--drops" ]; then echo "== FAXINA (só ensaio): os _down_drop em LIFO, depois de uma volta só com _down =="; drops_todos; echo "OK: _down_drop em LIFO sem recusa."; exit 0; fi
+if [ "$MODO" = "--furo" ]; then furo; echo "OK: furo das 5 _bkp_ recriado (só ensaio: a 999800 da próxima ida tem o que fazer)."; exit 0; fi
+if [ "$MODO" = "--preparar" ]; then
+  echo "== PREPARO da base de ensaio $LOCAL_DB_ARG: volta inteira (LIFO) e depois os _down_drop (LIFO) =="
+  snap "prep-inicio"
+  volta_inteira ""
+  snap "prep-voltou"
+  drops_todos
+  furo
   snap "prep-fim"
   echo "OK: base de ensaio no 69º (retratos em $OUTD: prep-inicio, prep-voltou, prep-fim)."
   exit 0
@@ -184,4 +189,8 @@ if erros:
     raise SystemExit(1)
 print('OK: todo passo muda o retrato; estados iguais só com o mesmo conjunto aplicado; fim == começo.')
 PY
-echo "OK: estados.tsv, travas.txt e passos.txt gravados em $KIT. Agora: ./monta-passo0.sh e ./repin.sh."
+# Fontes: sha256 de cada SQL rodado + do retrato.sql. O repin.sh confere que o estados.tsv saiu EXATAMENTE destes arquivos (migration editada = regerar).
+{ echo "# estados-fontes.txt — gerado por ./gerar-estados.sh --gerar (NÃO editar). sha256 dos arquivos de que o estados.tsv saiu."
+  arqs_sql | while IFS= read -r f; do printf 'FONTE %s %s\n' "$f" "$(sha256f "$ROOT/$f")"; done
+  printf 'FONTE %s %s\n' "$KIT_REL/retrato.sql" "$(sha256f "$KIT/retrato.sql")"; } > "$KIT/estados-fontes.txt"
+echo "OK: estados.tsv, estados-fontes.txt, travas.txt e passos.txt gravados em $KIT. Agora: ./monta-passo0.sh, ./gerar-estados.sh --furo (ensaio) e ./repin.sh."

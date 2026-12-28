@@ -1,0 +1,589 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Deploy E (70º): SITE_REF + sha256 dos 92 arquivos SQL/passo0 + EXPECT além do 69º (efe1d315).
+SITE_REF 548c8557
+FILE supabase/migrations/20261231993000_obrig_config.sql ec8b67354b7c772f5da528bcded439bbb71cfd60c7c22f8f34befda9f56b93b3
+FILE supabase/migrations/20261231994000_obrig_regua_veredito.sql e401de5d54473bb130046b6738f7c5e438bf2cbb6469ad0446edeec3bea93b76
+FILE supabase/migrations/20261231995000_obrig_trava_rpcs.sql 87a8ddabd37f9945a8f3affadbcf41b8349ba50fcfdcbce0461fa0f8eae86149
+FILE supabase/migrations/20261231995500_obrig_trava_pa_pi.sql 84eb7a745274f2a8f255b29b3feac58db0b397356d013b7ad5275b90c33847f7
+FILE supabase/migrations/20261231995700_obrig_portas_criacao.sql 68968792c13d78b51932b7b74de314ab61429d4e03427fc52f1eddf87a53dab3
+FILE supabase/migrations/20261231996000_obrig_trava_direta.sql 377b4d63358e6c0f5fdde92b99b669438d3e3f3cbcb75dc2bf489fc55157cd2e
+FILE supabase/migrations/20261231997000_obrig_editar_em_massa.sql 93130532b090039d9279d1f23eb7b6d538303c05d6ab152862c6f93678129eed
+FILE supabase/migrations/20261231997500_obrig_importar_integracao.sql ae8e01ec151287f0c39cb4c28f3b997b2822051b523e04458150064c8fc23518
+FILE supabase/migrations/20261231998000_obrig_envio.sql d3a9f8acee0bf975e535d9bc518db95c613c8ce7b659f93e5251405434e94a99
+FILE supabase/migrations/20261231998500_obrig_saida_coluna.sql 6172d8258ce8389192520c3501f3acc167cd7b30eb48fc63068e50e823c8ac13
+FILE supabase/migrations/20261231998600_obrig_colunas_materialized.sql 983d308f675c78357775ebe6d58d5351488449a594907bed962beffe84f25fd3
+FILE supabase/migrations/20261231998700_obrig_envio_reprovado.sql 6cb7a2415779106440acff544d681317a9b55055e7449f96ea667a62356687f9
+FILE supabase/migrations/20261231998800_obrig_auditoria_valores.sql 214fb64871891d4aba016dd537e0c4018bc6b2031e136fababb607738aa21745
+FILE supabase/migrations/20261231998900_obrig_preco_comprado_card.sql a82709d726848f30e89e0c164d5438683b4f80fbe7ce0ffbc453eb4e1db78391
+FILE supabase/migrations/20261231999000_obrig_preco_produto_acabado.sql 58f3b7595ae92d8c7faf90e4998b484ff9cab2a92185e50b1013d2a71335a762
+FILE supabase/migrations/20261231999500_obrig_inicio_kanban.sql 480e068448392bcba0ea6fb867d9685c549fa4714002366007e4b6fc0f593fe1
+FILE supabase/migrations/20261231999600_obrig_campos_integracao.sql b2b41d06c0e77bb11860dc2e3cc14df2de554f1e240e8a236e0c6a5b2f4db013
+FILE supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql 31e5c837779e435f3e3f130f16ab3a4f016e65b0b2879048e5f469a9b149b3b6
+FILE supabase/migrations/20261231999710_e2_grade_base.sql c748dba60a45df10143d83304b12e35f00882bf2140714dbebd77198e3964daa
+FILE supabase/migrations/20261231999720_e2_grade_produto_card.sql 90467d1e7b98836a6a874b55bbc19e80fe8ebf8442faa0196ccbdd5f71d0b079
+FILE supabase/migrations/20261231999730_e2_grade_card_produto.sql 17b37afa0c2bf9fabfb59a66f8537e0d550ea86b9a51ae9c3b9b7d903ba0bbc9
+FILE supabase/migrations/20261231999740_e2_grade_oc.sql 5f16f114ceed961043537f96292afc6c92dcb40fe0b2694607462958b9ded80f
+FILE supabase/migrations/20261231999750_e2_aplicar_aposentado.sql cc926fddd481392180b9e050619afd73e488eb481f0dd09be478e6b9c601fc91
+FILE supabase/migrations/20261231999755_e2_grade_vinculo_oc.sql 53351ee90407a401b09a107372841c98f9ffba377fe9703ba503dd17647ebfd5
+FILE supabase/migrations/20261231999760_e2_grade_acerto.sql 2fd9977d2d1be9c10796704ab65838430dd4582642f9372692d3ce1edfa49821
+FILE supabase/migrations/20261231999800_seg_b_rls_bkp.sql 4ada6933729bc8cb201e7dc0e2dc6f162af72546299a422022c9fe2880bcc7e2
+FILE supabase/migrations/20261231999801_seg_b_loja_fk.sql e7677e2d51f4ee1cba907f62006a756ddfe0046768203af4ce190a7179deb807
+FILE supabase/migrations/20261231999802_seg_b_loja_leituras.sql 7773dac5aa35126450084728aa9c24bd7eea124a68767b25a29b39d6dae95c06
+FILE supabase/migrations/20261231999803_seg_b_card_com_oc.sql b507a1afdfd1ea7c273a9c93712415d2079a78afa9206e0d876ae4fcfa7abe8f
+FILE supabase/migrations/20261231999804_seg_b_criar_e_ligar.sql dfd8675be84f707882d0cc4e2ce9d5998efab0b94914a318155e8d939d3d3397
+FILE supabase/migrations/20261231999805_seg_b_presenca_privada.sql 84541759fe42d47ef174ba71a3920c926bb05ffaa223bfab98e2ff11ab46a329
+FILE supabase/migrations/20261231999807_seg_b_produto_grade_real.sql aea9bb753f2c0d1108851d1680b0e36babe2f522b1164d12c305722fd808259a
+FILE supabase/migrations/20261231999808_seg_b_item_recebido_produto.sql 28bf3e7c8fbe2979583c65e4aaeba5a7ccc3d93c292d9b50ed326441bb0ba8ee
+FILE supabase/migrations/20261231999890_seg_b_vinculo_so_rpc.sql 0b78ea4f8b8fa33ad638c9770e89e41910b110f56667d3cac0ec983e97d8a4d9
+FILE supabase/rollback/20261231993000_obrig_config_down.sql 0982cb9f5ea40f29b8281aed3123e72fb44114a308a2581d4c3d18f0a5bc004d
+FILE supabase/rollback/20261231994000_obrig_regua_veredito_down.sql 570227f13a40683b674c5e8a6bf76bb51a278927fd42eb45baadd6b5fdc8a5c1
+FILE supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql 5c168aaa42e64dbe3d11ef2dde6a4984b0754638d8f71d34bb4d20a48da56975
+FILE supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql 69e365cbbee754b3d1bdd7ee26c93b733b5ac2eaa81b90363f91faa261057a02
+FILE supabase/rollback/20261231995700_obrig_portas_criacao_down.sql a62d340c1087353f10be03842964baae5b47a143da8d4c3b5e72c92b6771dfd1
+FILE supabase/rollback/20261231996000_obrig_trava_direta_down.sql 42bc1f26fcb4db7730fac9604bffcb7a83e80eb6f9b93ecfeb9716a8289ad48e
+FILE supabase/rollback/20261231997000_obrig_editar_em_massa_down.sql be21fe274152a91fa7ff7d790b208915ea49a7224702ff0aabd2dd1af3d33098
+FILE supabase/rollback/20261231997500_obrig_importar_integracao_down.sql 8c68e95b4e588adc3150d62fc89d55faf5204fd66c5d2ecb35106da89bb0547b
+FILE supabase/rollback/20261231998000_obrig_envio_down.sql 97aa75cc95b1c19a1f116f9067bded37a8cb4cec8192deb36f181df10f0e4dcd
+FILE supabase/rollback/20261231998500_obrig_saida_coluna_down.sql 154943c4ad08b42351c82580bb9cd752170b0a381bda1f30a905ef9b175f3504
+FILE supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql de65a3d1332bfd8cf2906235a7af38440929651a2ca3621031477d4cdb93acee
+FILE supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql bb43b7dadddcf995ab3072156b185294a163eb16b4f144d1c7302bb6b694dc27
+FILE supabase/rollback/20261231998800_obrig_auditoria_valores_down.sql 48a8de103bd28b13b7c0da19100ec28ed2a4897defb1aef959c90e7522fa4d1f
+FILE supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql a53d69ebcc4717a3f4d460281a96bad18cdfc2585e2ae89b2490993e51370959
+FILE supabase/rollback/20261231999600_obrig_campos_integracao_down.sql 4ee13a8dd840c8673154de8cf8283e2b41702b5268943755bdd79bf55e54ec82
+FILE supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql 1d126d1f0cf744defa240c3c7f30b2f1f5f3dff10e58893a46639051cefffec4
+FILE supabase/rollback/20261231999710_e2_grade_base_down.sql 54e6561f586306f462edc1ec7093fd6429694d58e2012e5193350e351f64d375
+FILE supabase/rollback/20261231999720_e2_grade_produto_card_down.sql 1d7108f86e981e097bd629b56cfa893cd248c4db7c64e79aa8933b149c2f08f5
+FILE supabase/rollback/20261231999730_e2_grade_card_produto_down.sql e473bef60257484074995397a07cc5d03b245a8e53d3eca5a4f8821f03926a32
+FILE supabase/rollback/20261231999740_e2_grade_oc_down.sql d057f09375d40f5a1f74fe4a2ecb794dccad54d4769d6bac54c3ba3d4f0275ab
+FILE supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql c30e69d8017f70b84d0a64b9eec39aa86ad98de56df0d066027b6bfdc083e514
+FILE supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql 3a7c22a54a8f9c9cdbc3a3b5a7f355d5880a2a53c1099517c05ef9ad2d575237
+FILE supabase/rollback/20261231999760_e2_grade_acerto_down.sql bf8b752c17be419222f295c8a8579f27dd7d74b64d00343898d5fb1d344729df
+FILE supabase/rollback/20261231999800_seg_b_rls_bkp_down.sql da91c95b6788d4ed786a1647bb1b717b71aa46beb22c9abdeac87068a18f3641
+FILE supabase/rollback/20261231999801_seg_b_loja_fk_down.sql d2a8a15efdb0f8a297ad3096876fea834c2403e983cf14ec81e373679ab7d84e
+FILE supabase/rollback/20261231999802_seg_b_loja_leituras_down.sql 2c946664c64a75183330a5a5f03411829bed7e853bcbaa86981c0aa07fc6d747
+FILE supabase/rollback/20261231999803_seg_b_card_com_oc_down.sql 1d12c5ea93f1de8e939f5f80e13b8f3e0b1a2ff4b2977ed0d9e4be09884d1292
+FILE supabase/rollback/20261231999804_seg_b_criar_e_ligar_down.sql cf118785640de13f5fe9ed1661ed65a0cb1c2a4e76bfa3d3a58ba4a4c6059bf6
+FILE supabase/rollback/20261231999805_seg_b_presenca_privada_down.sql d9a57b4e87b450f788fc580ab4ea81f91f1fbb691f964965bad7fa768ae9d178
+FILE supabase/rollback/20261231999807_seg_b_produto_grade_real_down.sql 6b042f9e24ae8638637d2685e44febd8a6a2eb89d5c0f568205907e28329a707
+FILE supabase/rollback/20261231999808_seg_b_item_recebido_produto_down.sql c5f00c46451ec90c0470dbbf423e6bb0f5b6c93eceb5e80a82aa598f65a577bd
+FILE supabase/rollback/20261231999890_seg_b_vinculo_so_rpc_down.sql d93c6931177ec8e07f8f779d7ffdf1325b8d3e9fe2b6a718b1e4c4c7edeb655b
+FILE supabase/rollback/20261231993000_obrig_config_down_drop.sql 0cd5d7432aa78b31a7c0e9aad655909e666a44d1f279c8af04a1e01d41a5f4f4
+FILE supabase/rollback/20261231994000_obrig_regua_veredito_down_drop.sql 539aa42367a0d1ad04615b4201c3b8cf2fd4530899cfc2a1d725c54b46373941
+FILE supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql aee70fc8430d2fd97f0b34c33581ffc7141135c23184dfea2b1b62eaa685189b
+FILE supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql c0b843448e3b45421596d65fcc8d180007d2c65f815ea97b1a09545367e3180b
+FILE supabase/rollback/20261231996000_obrig_trava_direta_down_drop.sql 084527d276b8e65767afc1fed7ab27c552764a969cd79d9d65ca6e36af2891a5
+FILE supabase/rollback/20261231997000_obrig_editar_em_massa_down_drop.sql 36ee5bd3ebb54e13b5ab0f5f35e7d7687b3cf3b4aa151670110b9c1a6d76d8bd
+FILE supabase/rollback/20261231998000_obrig_envio_down_drop.sql c1d776015768fbd6dedbcb9bd725a1172573829e535ad286a9559f9f77c0693e
+FILE supabase/rollback/20261231998900_obrig_preco_comprado_card_down_drop.sql f111b73e1072808e27d6ae02e48761768ced09d23f0f56e60640b877b6059eb6
+FILE supabase/rollback/20261231999000_obrig_preco_produto_acabado_down_drop.sql fe0e7bb89a94ef7383229cc52ef60afaf85a16aadc9aa44d446239a29867dabc
+FILE supabase/rollback/20261231999700_card_nasce_desenvolvimento_down_drop.sql a86d0f87cde9620727818cc1fb6abb4c8618889166164dfa2c6f980bc5079842
+FILE supabase/rollback/20261231999710_e2_grade_base_down_drop.sql bc6a61e21d79f8e0ccf20663b7def2c8a6d040d059f3f4a885c75e81757da368
+FILE supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql e9193c7544a204b0b86fd47fe7177fd42bebf8e9d3c3df2e9ffb8a49b6ccdf03
+FILE supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql 9ad39c4bd0339b96dfbb6be2dd74b7816bda0225f44b9555775a582d4da881e9
+FILE supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql f09d7c73a67377758c69de14ae0125d07da0d45e9dd4ab55fbc85b3b2447b19d
+FILE supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql 80cb00417ab09f5e3315cae5889b2da32bea376be50387c0b3b15d589d56153d
+FILE supabase/rollback/20261231999760_e2_grade_acerto_down_drop.sql d201cbb7e4bfde6ceca00173f773e6ac9df2e0c4d29a11e8db6cfdef0854287b
+FILE supabase/rollback/20261231999801_seg_b_loja_fk_down_drop.sql ee523aba4b94149c35a2c1ec0f41561022ecd47c589912f2d08c0f43cb375c6d
+FILE supabase/rollback/20261231999803_seg_b_card_com_oc_down_drop.sql 32b44a1573e10f74a85d2af3493c86523893a1469b99fc29a3e54fda7ecab40d
+FILE supabase/rollback/20261231999804_seg_b_criar_e_ligar_down_drop.sql 8a0768e4e3f43e2d73d0a03f620e32bb270206cf16f3630d0d75014650aa3345
+FILE supabase/rollback/20261231999805_seg_b_presenca_privada_down_drop.sql 0f67a8aad9c018e740fcd23d6ee52692b5011e1a3858cb97569cd440cc9ef5fc
+FILE supabase/rollback/20261231999807_seg_b_produto_grade_real_down_drop.sql c25f9ba634e6c9667e5cdcbf57dfc4fa3825683f42368dc6f8905ad193f932f5
+FILE supabase/rollback/20261231999808_seg_b_item_recebido_produto_down_drop.sql 8193ef047a8f2b54af2123923e82f698935ce2e97529ca4380c914c2e066b306
+FILE supabase/consultas/e2_grade_passo0.sql f8c6b5e728ad185c266fba0a395affe8f75c18472802a903e6202bebd3a28662
+FILE supabase/consultas/seg_b_passo0.sql d0aea5057fe071751afddaf2dd5d14d80c62daefdfd207ad38d8a8df8f4a5372
+FILE savepoints/deploy-e/kit/passo0.sql 028877880181efcf16b3577216bf15ca10e926cd92de1c9b49c5036aa30a41b9
+FILE savepoints/deploy-e/kit/retrato.sql 16981d209020b3b6049303abf33ea014658b48ee3bf22edc8471b85d1409b136
+EXPECT .claude/agents/architect-system.md
+EXPECT .claude/agents/data-engineer.md
+EXPECT .claude/agents/debug-expert.md
+EXPECT .claude/agents/devops-specialist.md
+EXPECT .claude/agents/qa-engineer.md
+EXPECT .claude/agents/release-shipper.md
+EXPECT .claude/agents/security-auditor.md
+EXPECT .gitignore
+EXPECT CLAUDE.md
+EXPECT src/components/admin/CamposObrigatoriosCard.tsx
+EXPECT src/components/admin/CamposObrigatoriosSuperAdminCard.tsx
+EXPECT src/components/admin/CardNasceDesenvolvimentoCard.tsx
+EXPECT src/components/admin/KanbanAutomaticoDialog.tsx
+EXPECT src/components/admin/ObrigInicioToggle.tsx
+EXPECT src/components/admin/SortableListCard.tsx
+EXPECT src/components/desenvolvimento/ModeloDetailPanel.tsx
+EXPECT src/components/exportar/ExportarDados.tsx
+EXPECT src/components/integracao/ProdutosAba.tsx
+EXPECT src/components/integracao/useIntegracao.ts
+EXPECT src/components/manual/OQueFaltaPanel.tsx
+EXPECT src/components/mural/CriarCardDaVagaDialog.tsx
+EXPECT src/components/oc-p-acabado/GradeDestrinchada.tsx
+EXPECT src/components/oc-p-acabado/OcPaDialog.tsx
+EXPECT src/components/oc-p-acabado/OcPaItem.tsx
+EXPECT src/components/oc-p-acabado/colab-itens.ts
+EXPECT src/components/oc-p-acabado/itens.ts
+EXPECT src/components/oc-p-acabado/queries.ts
+EXPECT src/components/oc-p-importado/OcImpDialog.tsx
+EXPECT src/components/oc-p-importado/OcImpItem.tsx
+EXPECT src/components/oc-p-importado/colab-itens.ts
+EXPECT src/components/oc-p-importado/itens.ts
+EXPECT src/components/oc-p-importado/queries.ts
+EXPECT src/components/plan-tecido/ModelCard.tsx
+EXPECT src/components/plan-tecido/PlanTecidoSheet.tsx
+EXPECT src/components/planejamento/BulkEditDialog.tsx
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/grade/ProdutoLinhaExpandida.tsx
+EXPECT src/components/planejamento/grade/ProdutosGradeTabela.tsx
+EXPECT src/components/planejamento/grade/useProdutoGradeTamanhos.ts
+EXPECT src/components/planejamento/grade/useRascunhoGradeRevenda.ts
+EXPECT src/components/planejamento/planejamento-detail/RevendaSetores.tsx
+EXPECT src/components/planejamento/planejamento-detail/cadastro-antes-do-preco.ts
+EXPECT src/components/planejamento/planejamento-detail/codigos/useSkusModelo.ts
+EXPECT src/components/planejamento/planejamento-detail/corvo/CorvoJanela.tsx
+EXPECT src/components/planejamento/planejamento-detail/corvo/useCorvo.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/envio-explosao.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/etapa-kanban.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/etapa-mover.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/ficha-calc.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/persistir-bom.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaKanban.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useMoverEtapa.ts
+EXPECT src/components/planejamento/planejamento-detail/grade-comprado-ui.ts
+EXPECT src/components/planejamento/planejamento-detail/helpers.ts
+EXPECT src/components/planejamento/planejamento-detail/produto-sem-card.ts
+EXPECT src/components/planejamento/planejamento-detail/ref-do-card.ts
+EXPECT src/components/planejamento/planejamento-detail/useEnviarExplosao.ts
+EXPECT src/components/planejamento/planejamento-detail/useFechamento.ts
+EXPECT src/components/planejamento/planejamento-detail/useGradeComprado.ts
+EXPECT src/components/planejamento/planejamento-detail/useLacrado.ts
+EXPECT src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+EXPECT src/components/planejamento/planejamento-detail/useRevendaPlanejamento.ts
+EXPECT src/components/producao/explosao/ExplosaoDetail.tsx
+EXPECT src/components/producao/explosao/grade-card.ts
+EXPECT src/components/producao/explosao/obrigatorios-envio-pcp.ts
+EXPECT src/components/produto-acabado/ProdutoAcabadoSheet.tsx
+EXPECT src/components/produto-acabado/ProdutoCard.tsx
+EXPECT src/components/produto-acabado/obrigatorios-pa.ts
+EXPECT src/components/produto-acabado/shared.ts
+EXPECT src/components/produto-importado/ProdutoImportadoCard.tsx
+EXPECT src/components/produto-importado/ProdutoImportadoSheet.tsx
+EXPECT src/components/produto-importado/obrigatorios-pi.ts
+EXPECT src/components/produto-importado/shared.ts
+EXPECT src/components/shared/AvisoObrigatorios.tsx
+EXPECT src/components/shared/CursoresDoRegistro.tsx
+EXPECT src/components/shared/GradeCompradoAvisos.tsx
+EXPECT src/components/shared/MoverEtapaMenu.tsx
+EXPECT src/components/shared/OcVinculadaProduto.tsx
+EXPECT src/components/shared/PedidoOcLoteWizard.tsx
+EXPECT src/hooks/enviarSeEntrado.ts
+EXPECT src/hooks/useCardsComOc.ts
+EXPECT src/hooks/useCoedicaoAoVivo.ts
+EXPECT src/hooks/useColabPresencaPagina.ts
+EXPECT src/hooks/useColabRegistro.ts
+EXPECT src/hooks/useCursoresAoVivo.ts
+EXPECT src/hooks/useCustoFechadoModelo.ts
+EXPECT src/hooks/useMaoObraModelo.ts
+EXPECT src/hooks/useMuralAcoes.ts
+EXPECT src/hooks/useNomesColab.ts
+EXPECT src/hooks/useObrigConfig.ts
+EXPECT src/hooks/useRealtimeInvalidation.ts
+EXPECT src/hooks/useSeloMover.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/auditoria/mascara.ts
+EXPECT src/lib/card-nasce-dev.ts
+EXPECT src/lib/colab/ancora-dom.ts
+EXPECT src/lib/config-loja-colab.ts
+EXPECT src/lib/corvo/alvos.ts
+EXPECT src/lib/corvo/destinos.ts
+EXPECT src/lib/corvo/fala.ts
+EXPECT src/lib/corvo/permissao.ts
+EXPECT src/lib/criacao-card-passos.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exportar/recusas.ts
+EXPECT src/lib/exportar/salvar-grades.ts
+EXPECT src/lib/exportar/salvar-produtos.ts
+EXPECT src/lib/fechamento.ts
+EXPECT src/lib/grade-comprado-produto.ts
+EXPECT src/lib/grade-comprado.ts
+EXPECT src/lib/grade-dono-recusa.ts
+EXPECT src/lib/import/engine.ts
+EXPECT src/lib/insumos-iniciais.ts
+EXPECT src/lib/kanban-auto-ui.ts
+EXPECT src/lib/kanban-auto.ts
+EXPECT src/lib/lacrado-excluir.ts
+EXPECT src/lib/lacrado.ts
+EXPECT src/lib/manual/conteudo/colaboracao.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/entrada-saida.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/obrigatorios/catalogo.ts
+EXPECT src/lib/obrigatorios/config-tela.ts
+EXPECT src/lib/obrigatorios/erro.ts
+EXPECT src/lib/obrigatorios/gate.ts
+EXPECT src/lib/obrigatorios/leitura-fresca-card.ts
+EXPECT src/lib/obrigatorios/ler-massa.ts
+EXPECT src/lib/obrigatorios/preco-esvazia.ts
+EXPECT src/lib/obrigatorios/previa-massa.ts
+EXPECT src/lib/obrigatorios/previa-produto.ts
+EXPECT src/lib/obrigatorios/quadro-fresco.ts
+EXPECT src/lib/obrigatorios/regra.ts
+EXPECT src/lib/obrigatorios/saida-kanban.ts
+EXPECT src/lib/obrigatorios/saida.ts
+EXPECT src/lib/oc-multi-itens.ts
+EXPECT src/lib/oc-produto-vinculo.ts
+EXPECT src/lib/produto-grade/grade-revenda.ts
+EXPECT src/lib/produto-grade/resumo.ts
+EXPECT src/lib/produto-grade/salvar.ts
+EXPECT src/lib/realtime-invalidation-map.ts
+EXPECT src/lib/realtime/topico.ts
+EXPECT src/routes/_authenticated/admin/configuracoes.tsx
+EXPECT src/routes/_authenticated/admin/identidade.tsx
+EXPECT src/routes/_authenticated/admin/lojas.tsx
+EXPECT src/routes/_authenticated/admin/usuarios.tsx
+EXPECT src/routes/_authenticated/criacao.desenvolvimento.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-tecido.tsx
+EXPECT supabase/consultas/e2_grade_passo0.sql
+EXPECT supabase/consultas/etapas_pl_passo3_limpar_dup_mo.sql
+EXPECT supabase/consultas/regerar_passo0.sql
+EXPECT supabase/consultas/seg_b_passo0.sql
+EXPECT supabase/migrations/20261231993000_obrig_config.sql
+EXPECT supabase/migrations/20261231994000_obrig_regua_veredito.sql
+EXPECT supabase/migrations/20261231995000_obrig_trava_rpcs.sql
+EXPECT supabase/migrations/20261231995500_obrig_trava_pa_pi.sql
+EXPECT supabase/migrations/20261231995700_obrig_portas_criacao.sql
+EXPECT supabase/migrations/20261231996000_obrig_trava_direta.sql
+EXPECT supabase/migrations/20261231997000_obrig_editar_em_massa.sql
+EXPECT supabase/migrations/20261231997500_obrig_importar_integracao.sql
+EXPECT supabase/migrations/20261231998000_obrig_envio.sql
+EXPECT supabase/migrations/20261231998500_obrig_saida_coluna.sql
+EXPECT supabase/migrations/20261231998600_obrig_colunas_materialized.sql
+EXPECT supabase/migrations/20261231998700_obrig_envio_reprovado.sql
+EXPECT supabase/migrations/20261231998800_obrig_auditoria_valores.sql
+EXPECT supabase/migrations/20261231998900_obrig_preco_comprado_card.sql
+EXPECT supabase/migrations/20261231999000_obrig_preco_produto_acabado.sql
+EXPECT supabase/migrations/20261231999500_obrig_inicio_kanban.sql
+EXPECT supabase/migrations/20261231999600_obrig_campos_integracao.sql
+EXPECT supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql
+EXPECT supabase/migrations/20261231999710_e2_grade_base.sql
+EXPECT supabase/migrations/20261231999720_e2_grade_produto_card.sql
+EXPECT supabase/migrations/20261231999730_e2_grade_card_produto.sql
+EXPECT supabase/migrations/20261231999740_e2_grade_oc.sql
+EXPECT supabase/migrations/20261231999750_e2_aplicar_aposentado.sql
+EXPECT supabase/migrations/20261231999755_e2_grade_vinculo_oc.sql
+EXPECT supabase/migrations/20261231999760_e2_grade_acerto.sql
+EXPECT supabase/migrations/20261231999800_seg_b_rls_bkp.sql
+EXPECT supabase/migrations/20261231999801_seg_b_loja_fk.sql
+EXPECT supabase/migrations/20261231999802_seg_b_loja_leituras.sql
+EXPECT supabase/migrations/20261231999803_seg_b_card_com_oc.sql
+EXPECT supabase/migrations/20261231999804_seg_b_criar_e_ligar.sql
+EXPECT supabase/migrations/20261231999805_seg_b_presenca_privada.sql
+EXPECT supabase/migrations/20261231999807_seg_b_produto_grade_real.sql
+EXPECT supabase/migrations/20261231999808_seg_b_item_recebido_produto.sql
+EXPECT supabase/migrations/20261231999890_seg_b_vinculo_so_rpc.sql
+EXPECT supabase/rollback/20261231993000_obrig_config_down.sql
+EXPECT supabase/rollback/20261231993000_obrig_config_down_drop.sql
+EXPECT supabase/rollback/20261231994000_obrig_regua_veredito_down.sql
+EXPECT supabase/rollback/20261231994000_obrig_regua_veredito_down_drop.sql
+EXPECT supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql
+EXPECT supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql
+EXPECT supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql
+EXPECT supabase/rollback/20261231995700_obrig_portas_criacao_down.sql
+EXPECT supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql
+EXPECT supabase/rollback/20261231996000_obrig_trava_direta_down.sql
+EXPECT supabase/rollback/20261231996000_obrig_trava_direta_down_drop.sql
+EXPECT supabase/rollback/20261231997000_obrig_editar_em_massa_down.sql
+EXPECT supabase/rollback/20261231997000_obrig_editar_em_massa_down_drop.sql
+EXPECT supabase/rollback/20261231997500_obrig_importar_integracao_down.sql
+EXPECT supabase/rollback/20261231998000_obrig_envio_down.sql
+EXPECT supabase/rollback/20261231998000_obrig_envio_down_drop.sql
+EXPECT supabase/rollback/20261231998500_obrig_saida_coluna_down.sql
+EXPECT supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql
+EXPECT supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql
+EXPECT supabase/rollback/20261231998800_obrig_auditoria_valores_down.sql
+EXPECT supabase/rollback/20261231998900_obrig_preco_comprado_card_down_drop.sql
+EXPECT supabase/rollback/20261231999000_obrig_preco_produto_acabado_down_drop.sql
+EXPECT supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql
+EXPECT supabase/rollback/20261231999600_obrig_campos_integracao_down.sql
+EXPECT supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql
+EXPECT supabase/rollback/20261231999700_card_nasce_desenvolvimento_down_drop.sql
+EXPECT supabase/rollback/20261231999710_e2_grade_base_down.sql
+EXPECT supabase/rollback/20261231999710_e2_grade_base_down_drop.sql
+EXPECT supabase/rollback/20261231999720_e2_grade_produto_card_down.sql
+EXPECT supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql
+EXPECT supabase/rollback/20261231999730_e2_grade_card_produto_down.sql
+EXPECT supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql
+EXPECT supabase/rollback/20261231999740_e2_grade_oc_down.sql
+EXPECT supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql
+EXPECT supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql
+EXPECT supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql
+EXPECT supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql
+EXPECT supabase/rollback/20261231999760_e2_grade_acerto_down.sql
+EXPECT supabase/rollback/20261231999760_e2_grade_acerto_down_drop.sql
+EXPECT supabase/rollback/20261231999800_seg_b_rls_bkp_down.sql
+EXPECT supabase/rollback/20261231999801_seg_b_loja_fk_down.sql
+EXPECT supabase/rollback/20261231999801_seg_b_loja_fk_down_drop.sql
+EXPECT supabase/rollback/20261231999802_seg_b_loja_leituras_down.sql
+EXPECT supabase/rollback/20261231999803_seg_b_card_com_oc_down.sql
+EXPECT supabase/rollback/20261231999803_seg_b_card_com_oc_down_drop.sql
+EXPECT supabase/rollback/20261231999804_seg_b_criar_e_ligar_down.sql
+EXPECT supabase/rollback/20261231999804_seg_b_criar_e_ligar_down_drop.sql
+EXPECT supabase/rollback/20261231999805_seg_b_presenca_privada_down.sql
+EXPECT supabase/rollback/20261231999805_seg_b_presenca_privada_down_drop.sql
+EXPECT supabase/rollback/20261231999807_seg_b_produto_grade_real_down.sql
+EXPECT supabase/rollback/20261231999807_seg_b_produto_grade_real_down_drop.sql
+EXPECT supabase/rollback/20261231999808_seg_b_item_recebido_produto_down.sql
+EXPECT supabase/rollback/20261231999808_seg_b_item_recebido_produto_down_drop.sql
+EXPECT supabase/rollback/20261231999890_seg_b_vinculo_so_rpc_down.sql
+EXPECT tests/fixtures/audit-campos-sensiveis.ts
+EXPECT tests/fixtures/obrigatorios-casos.json
+EXPECT tests/fixtures/ref-sku-casos.ts
+EXPECT tests/integration/armario-variantes-filtros.test.ts
+EXPECT tests/integration/audg-helpers.ts
+EXPECT tests/integration/audg-sucessores-md5.ts
+EXPECT tests/integration/bk-3-p0002.test.ts
+EXPECT tests/integration/bk-helpers.ts
+EXPECT tests/integration/bxe-detector.test.ts
+EXPECT tests/integration/bxe-helpers.ts
+EXPECT tests/integration/card-nasce-desenvolvimento.test.ts
+EXPECT tests/integration/categoria-card-produto.test.ts
+EXPECT tests/integration/corvo-quem-pode.test.ts
+EXPECT tests/integration/corvo-transicoes.test.ts
+EXPECT tests/integration/corvo2-helpers.ts
+EXPECT tests/integration/e1-gravar-grade.test.ts
+EXPECT tests/integration/e1-helpers.ts
+EXPECT tests/integration/e2-grade-acerto.test.ts
+EXPECT tests/integration/e2-grade-anti-drift.test.ts
+EXPECT tests/integration/e2-grade-aplicar-aposentado.test.ts
+EXPECT tests/integration/e2-grade-base.test.ts
+EXPECT tests/integration/e2-grade-card-produto-corrida.test.ts
+EXPECT tests/integration/e2-grade-card-produto.test.ts
+EXPECT tests/integration/e2-grade-corrida.test.ts
+EXPECT tests/integration/e2-grade-helpers.ts
+EXPECT tests/integration/e2-grade-oc-corrida.test.ts
+EXPECT tests/integration/e2-grade-oc.test.ts
+EXPECT tests/integration/e2-grade-produto-card.test.ts
+EXPECT tests/integration/e2-grade-ts-sql.test.ts
+EXPECT tests/integration/equipe-kanban-helpers.ts
+EXPECT tests/integration/espelho-ref-ao-vincular.test.ts
+EXPECT tests/integration/explosao-gravadores.test.ts
+EXPECT tests/integration/exportar-dados.test.ts
+EXPECT tests/integration/exportar-grade.test.ts
+EXPECT tests/integration/fechamento-fix-revisao.test.ts
+EXPECT tests/integration/fechamento-guarda-preco.test.ts
+EXPECT tests/integration/fechamento-reforco-comprado-round3.test.ts
+EXPECT tests/integration/fechamento-reforco-comprado.test.ts
+EXPECT tests/integration/fechamento-trava-estrutural.test.ts
+EXPECT tests/integration/importar-alvo-helpers.ts
+EXPECT tests/integration/importar-campos-ampliados.test.ts
+EXPECT tests/integration/importar-duplicatas.test.ts
+EXPECT tests/integration/integracao-4-trava.test.ts
+EXPECT tests/integration/integracao-5-salvar.test.ts
+EXPECT tests/integration/integracao-9-tres-campos.test.ts
+EXPECT tests/integration/integracao-helpers.ts
+EXPECT tests/integration/kanban-reprovado-gate.test.ts
+EXPECT tests/integration/l8-revenda-insumo-preco.test.ts
+EXPECT tests/integration/lacrado-corrida.test.ts
+EXPECT tests/integration/lacrado-excluir-comprado.test.ts
+EXPECT tests/integration/lacrado-helpers.ts
+EXPECT tests/integration/lacrado-pedido.test.ts
+EXPECT tests/integration/lacrado-permissao.test.ts
+EXPECT tests/integration/lacrado-rpcs.test.ts
+EXPECT tests/integration/lacrado-trava.test.ts
+EXPECT tests/integration/leves-l3.test.ts
+EXPECT tests/integration/loss-geral-410000.test.ts
+EXPECT tests/integration/loss-geral-440000.test.ts
+EXPECT tests/integration/loss-geral.test.ts
+EXPECT tests/integration/lossg-helpers.ts
+EXPECT tests/integration/mod-5-rev.test.ts
+EXPECT tests/integration/mod-antidrift.test.ts
+EXPECT tests/integration/mod-helpers.ts
+EXPECT tests/integration/mural-helpers.ts
+EXPECT tests/integration/mural-permissao-volta.test.ts
+EXPECT tests/integration/obrig-5b-md5.ts
+EXPECT tests/integration/obrig-anti-drift.test.ts
+EXPECT tests/integration/obrig-auditoria-valores.test.ts
+EXPECT tests/integration/obrig-campos-integracao.test.ts
+EXPECT tests/integration/obrig-colunas-mat.test.ts
+EXPECT tests/integration/obrig-comprado-sem-cadastro-sem-categoria.test.ts
+EXPECT tests/integration/obrig-config.test.ts
+EXPECT tests/integration/obrig-envio-dados.ts
+EXPECT tests/integration/obrig-envio-reprovado.test.ts
+EXPECT tests/integration/obrig-envio.test.ts
+EXPECT tests/integration/obrig-helpers.ts
+EXPECT tests/integration/obrig-importar-integracao.test.ts
+EXPECT tests/integration/obrig-inicio-kanban.test.ts
+EXPECT tests/integration/obrig-inicio-paridade.test.ts
+EXPECT tests/integration/obrig-massa.test.ts
+EXPECT tests/integration/obrig-passa.test.ts
+EXPECT tests/integration/obrig-portas.test.ts
+EXPECT tests/integration/obrig-preco-comprado-corrida.test.ts
+EXPECT tests/integration/obrig-preco-comprado.test.ts
+EXPECT tests/integration/obrig-preco-produto-acabado-corrida.test.ts
+EXPECT tests/integration/obrig-preco-produto-acabado.test.ts
+EXPECT tests/integration/obrig-regua.test.ts
+EXPECT tests/integration/obrig-saida-dados.ts
+EXPECT tests/integration/obrig-saida.test.ts
+EXPECT tests/integration/obrig-trava-direta-dados.ts
+EXPECT tests/integration/obrig-trava-direta.test.ts
+EXPECT tests/integration/obrig-trava-pa-pi.test.ts
+EXPECT tests/integration/obrig-trava-rpc.test.ts
+EXPECT tests/integration/produto-acabado.test.ts
+EXPECT tests/integration/regerar-helpers.ts
+EXPECT tests/integration/regerar-ref-card.test.ts
+EXPECT tests/integration/requisitos-pa-pi.test.ts
+EXPECT tests/integration/seg-b-804-helpers.ts
+EXPECT tests/integration/seg-b-807-helpers.ts
+EXPECT tests/integration/seg-b-card-com-oc-corrida.test.ts
+EXPECT tests/integration/seg-b-card-com-oc.test.ts
+EXPECT tests/integration/seg-b-criar-e-ligar-corrida.test.ts
+EXPECT tests/integration/seg-b-criar-e-ligar.test.ts
+EXPECT tests/integration/seg-b-helpers.ts
+EXPECT tests/integration/seg-b-item-recebido.test.ts
+EXPECT tests/integration/seg-b-loja-fk-drift.test.ts
+EXPECT tests/integration/seg-b-loja-fk-pendentes.ts
+EXPECT tests/integration/seg-b-loja-fk.test.ts
+EXPECT tests/integration/seg-b-loja-leituras.test.ts
+EXPECT tests/integration/seg-b-presenca-policy.test.ts
+EXPECT tests/integration/seg-b-produto-grade-real.test.ts
+EXPECT tests/integration/seg-b-realtime-e2e.test.ts
+EXPECT tests/integration/seg-b-rls-todas.test.ts
+EXPECT tests/integration/seg-b-vinculo-so-rpc.test.ts
+EXPECT tests/integration/seg-s3c-helpers.ts
+EXPECT tests/integration/seg-s3d-helpers.ts
+EXPECT tests/integration/seg-s3d.test.ts
+EXPECT tests/integration/seg-s5-helpers.ts
+EXPECT tests/integration/urg-r13-helpers.ts
+EXPECT tests/integration/urgb-helpers.ts
+EXPECT tests/integration/urgd-helpers.ts
+EXPECT tests/unit/_fix_hidratacao/camada-c4-explosao-f6a.test.ts
+EXPECT tests/unit/_fix_hidratacao/camada-c4-explosao-tamanho-vinculado.test.ts
+EXPECT tests/unit/_fix_hidratacao/configuracoes-colab.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-envio-clique-duplo.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-envio-obrigatorios-tela.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-fake.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-usar-planejada-tela.test.ts
+EXPECT tests/unit/_fix_hidratacao/fake-supabase.ts
+EXPECT tests/unit/admin-presenca-campo.test.ts
+EXPECT tests/unit/audit-legivel.test.ts
+EXPECT tests/unit/auditoria-exportar.test.ts
+EXPECT tests/unit/auditoria-mascara.test.ts
+EXPECT tests/unit/cadastro-antes-do-preco.test.ts
+EXPECT tests/unit/card-nasce-dev.test.ts
+EXPECT tests/unit/card-reprovado-pcp.test.ts
+EXPECT tests/unit/categoria-card-produto.test.ts
+EXPECT tests/unit/colab-ancora-dom.test.ts
+EXPECT tests/unit/colab-hooks-canal-privado.test.ts
+EXPECT tests/unit/config-loja-colab.test.ts
+EXPECT tests/unit/config-loja-obrigatorios-cards.test.ts
+EXPECT tests/unit/config-loja-obrigatorios-leitura.test.ts
+EXPECT tests/unit/config-loja-obrigatorios.test.ts
+EXPECT tests/unit/corvo-ajustes-t5.test.ts
+EXPECT tests/unit/corvo-alvos.test.ts
+EXPECT tests/unit/corvo-mascote-render.test.ts
+EXPECT tests/unit/corvo-obrigatorios.test.ts
+EXPECT tests/unit/corvo-permissao-telas-fonte.test.ts
+EXPECT tests/unit/corvo-permissao.test.ts
+EXPECT tests/unit/corvo-use-corvo-destino-na-hora.test.ts
+EXPECT tests/unit/corvo-use-corvo-efeitos.test.ts
+EXPECT tests/unit/corvo-use-corvo.test.ts
+EXPECT tests/unit/cursores-do-registro-telas.test.ts
+EXPECT tests/unit/cursores-do-registro.test.ts
+EXPECT tests/unit/data-do-lancamento.test.ts
+EXPECT tests/unit/envio-explosao-obrigatorios.test.ts
+EXPECT tests/unit/erro-mensagem-obrigatorios.test.ts
+EXPECT tests/unit/erro-mensagem-preco-comprado.test.ts
+EXPECT tests/unit/erro-mensagem-preco-produto-acabado.test.ts
+EXPECT tests/unit/erro-mensagem-seg-b.test.ts
+EXPECT tests/unit/excluir-card-com-oc-render.test.ts
+EXPECT tests/unit/excluir-card-com-oc.test.ts
+EXPECT tests/unit/explosao-baixa-tela.test.ts
+EXPECT tests/unit/exportar-recusas-grade-comprado.test.ts
+EXPECT tests/unit/f4a-pt-vaga-kanban.test.ts
+EXPECT tests/unit/fechamento-ui.test.ts
+EXPECT tests/unit/foto-hierarquia-antidrift.test.ts
+EXPECT tests/unit/foto-hierarquia-produto-oc-render.test.ts
+EXPECT tests/unit/foto-hierarquia-produto-oc.test.ts
+EXPECT tests/unit/grade-comprado-correcao1.test.ts
+EXPECT tests/unit/grade-comprado-explosao-render.test.ts
+EXPECT tests/unit/grade-comprado-oc-render.test.ts
+EXPECT tests/unit/grade-comprado-produto-render.test.ts
+EXPECT tests/unit/grade-comprado-produto.test.ts
+EXPECT tests/unit/grade-comprado-sheet-render.test.ts
+EXPECT tests/unit/grade-comprado.test.ts
+EXPECT tests/unit/insumos-padrao.test.ts
+EXPECT tests/unit/integracao-tela-fonte.test.ts
+EXPECT tests/unit/integracao-trava-revert-imediato.test.ts
+EXPECT tests/unit/integracao-trava-tela.test.ts
+EXPECT tests/unit/item-oc-recebido-telas.test.ts
+EXPECT tests/unit/lacrado-comprado-menu-render.test.ts
+EXPECT tests/unit/lacrado-comprado-render.test.ts
+EXPECT tests/unit/lacrado-excluir.test.ts
+EXPECT tests/unit/lacrado-oc-importado.test.ts
+EXPECT tests/unit/lacrado-oc.test.ts
+EXPECT tests/unit/lacrado-plan-tecido-render.test.ts
+EXPECT tests/unit/leves-l2-guardas.test.ts
+EXPECT tests/unit/loss-padrao-corrida.test.ts
+EXPECT tests/unit/loss-padrao-nascimento.test.ts
+EXPECT tests/unit/manual-baixa-salvar-explosao.test.ts
+EXPECT tests/unit/manual-colaboracao.test.ts
+EXPECT tests/unit/manual-corvo.test.ts
+EXPECT tests/unit/manual-e2-grade.test.ts
+EXPECT tests/unit/manual-lacrado-trava-grade.test.ts
+EXPECT tests/unit/manual-seguranca-b.test.ts
+EXPECT tests/unit/mao-obra-fornecedor.test.ts
+EXPECT tests/unit/model-card-copiar.test.ts
+EXPECT tests/unit/mural-vagas-tela.test.ts
+EXPECT tests/unit/obrigatorios-cond-depois-dos-skus.test.ts
+EXPECT tests/unit/obrigatorios-duplicar-aviso.test.ts
+EXPECT tests/unit/obrigatorios-duplicar-portas.test.ts
+EXPECT tests/unit/obrigatorios-envio-hook.test.ts
+EXPECT tests/unit/obrigatorios-envio-sheet.test.ts
+EXPECT tests/unit/obrigatorios-ficha.test.ts
+EXPECT tests/unit/obrigatorios-inicio-kanban.test.ts
+EXPECT tests/unit/obrigatorios-massa-dialogo.test.ts
+EXPECT tests/unit/obrigatorios-pa-esvaziar-preco.test.ts
+EXPECT tests/unit/obrigatorios-pa-previa.test.ts
+EXPECT tests/unit/obrigatorios-pa-sheet.test.ts
+EXPECT tests/unit/obrigatorios-portas-criacao.test.ts
+EXPECT tests/unit/obrigatorios-previa-massa.test.ts
+EXPECT tests/unit/obrigatorios-produto-leitura-fresca.test.ts
+EXPECT tests/unit/obrigatorios-produto-pi-render.test.ts
+EXPECT tests/unit/obrigatorios-produto.test.ts
+EXPECT tests/unit/obrigatorios-quadro-fresco.test.ts
+EXPECT tests/unit/obrigatorios-ref-sku-regra.test.ts
+EXPECT tests/unit/obrigatorios-regra.test.ts
+EXPECT tests/unit/obrigatorios-saida-kanban.test.ts
+EXPECT tests/unit/obrigatorios-saida.test.ts
+EXPECT tests/unit/obrigatorios-salvar-hook.test.ts
+EXPECT tests/unit/obrigatorios-salvar-tela.test.ts
+EXPECT tests/unit/obrigatorios-sheet-leitura-fresca.test.ts
+EXPECT tests/unit/obrigatorios-sheet-mover-fonte.test.ts
+EXPECT tests/unit/obrigatorios-texto-continuar-fonte.test.ts
+EXPECT tests/unit/obrigatorios-traducoes-r2-r7.test.ts
+EXPECT tests/unit/obrigatorios-ui-mover.test.ts
+EXPECT tests/unit/oc-leitor-navega.test.ts
+EXPECT tests/unit/plan-tecido-card-travado.test.ts
+EXPECT tests/unit/planejamento-ficha-mover.test.ts
+EXPECT tests/unit/planejamento-massa-data-destino.test.ts
+EXPECT tests/unit/planejamento-permissao-secao-fonte.test.ts
+EXPECT tests/unit/planejamento-sobra.test.ts
+EXPECT tests/unit/preco-comprado-no-nucleo-hook.test.ts
+EXPECT tests/unit/produto-acabado-salvar-lote.test.ts
+EXPECT tests/unit/produto-grade-dono-ao-vivo-lib.test.ts
+EXPECT tests/unit/produto-grade-edicao-revenda.test.ts
+EXPECT tests/unit/produto-grade-grade-revenda-lib.test.ts
+EXPECT tests/unit/produto-grade-lacre-ao-vivo.test.ts
+EXPECT tests/unit/produto-grade-salvar.test.ts
+EXPECT tests/unit/produto-sem-card.test.ts
+EXPECT tests/unit/r13-17-moeda-por-campo-dialog.test.ts
+EXPECT tests/unit/r13-t7-colab-itens.test.ts
+EXPECT tests/unit/r13-t7-oc-pa-dialog-render.test.ts
+EXPECT tests/unit/r13-t8-colab-itens.test.ts
+EXPECT tests/unit/r13-t8-oc-imp-dialog-render.test.ts
+EXPECT tests/unit/realtime-canais-drift.test.ts
+EXPECT tests/unit/realtime-invalidation-map.test.ts
+EXPECT tests/unit/realtime-topico.test.ts
+EXPECT tests/unit/ref-do-card-produto.test.ts
+EXPECT tests/unit/salvar-grade-fora-proporcao-hook.test.ts
+EXPECT tests/unit/salvar-revenda-no-save-wiring.test.ts
+EXPECT tests/unit/use-coedicao-ao-vivo.test.ts
+EXPECT tests/unit/use-cursores-ao-vivo.test.ts

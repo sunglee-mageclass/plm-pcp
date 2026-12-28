@@ -858,3 +858,76 @@ confere_fontes_mural() {
   [ -z "$srv" ] || die "dist/server contém .woff2 ($srv): fonte dentro do Worker NÃO pode ir"
   echo "fontes do Mural: 6 .woff2 em dist/client/fonts/mural$( [ -n "$pub" ] && echo ' (iguais às de public/fonts/mural)' ), nenhuma em dist/server."
 }
+
+# ── Deploy E: situação pela POSIÇÃO na cadeia (o passo0.sh grava RESULTADO situacao/posicao/m<chave>) ─────────────────────
+# Posições: 0 = 69º (PRE-IDA) · 1..31 = ida no meio (MEIO-IDA) · 32 = banco pronto (POS-IDA) · 33 = com a chave (POS-CHAVE)
+#           34..65 = volta no meio (VOLTANDO; 34+j-1 = depois do j-ésimo `_down` da LIFO) · 66 = volta inteira só com `_down` (VOLTOU).
+POS_VOLTOU=$((2 * N_CADEIA))
+situacao_da_pos() {
+  local p="$1"
+  case "$p" in ""|*[!0-9]*) echo "INESPERADO"; return 0 ;; esac
+  if [ "$p" -eq 0 ]; then echo "PRE-IDA"
+  elif [ "$p" -lt "$POS_BANCO" ]; then echo "MEIO-IDA"
+  elif [ "$p" -eq "$POS_BANCO" ]; then echo "POS-IDA"
+  elif [ "$p" -eq "$POS_CHAVE" ]; then echo "POS-CHAVE"
+  elif [ "$p" -lt "$POS_VOLTOU" ]; then echo "VOLTANDO"
+  elif [ "$p" -eq "$POS_VOLTOU" ]; then echo "VOLTOU"
+  else echo "INESPERADO"; fi
+}
+# Escolhe 1 posição da lista "a,b,c" que casou: entre as da IDA (<=33) a MAIOR (mais aplicadas); se só casam posições da VOLTA, a MENOR
+# (menos desfeitas: o passo seguinte é refazer um `_down` que não muda nada, o que é inofensivo — ex.: o 999710_down, que só confere).
+escolhe_pos() {
+  [ "$1" != "nenhuma" ] || { echo ""; return 0; }
+  printf '%s\n' "$1" | tr ',' '\n' | awk -v ida="$POS_CHAVE" 'NF { v = $1 + 0; if (v <= ida) { if (a == "" || v > a) a = v } else { if (b == "" || v < b) b = v } }
+    END { if (a != "") print a; else print b }'
+}
+# Parte de cada chave (para as confirmações por parte e os textos).
+parte_da_chave() {
+  case " $CHAVES_A " in *" $1 "*) echo "a"; return 0 ;; esac
+  case " $CHAVES_C " in *" $1 "*) echo "c"; return 0 ;; esac
+  case " $CHAVES_D " in *" $1 "*) echo "d"; return 0 ;; esac
+  case " $CHAVES_B $CHAVE_POS_SITE " in *" $1 "*) echo "b"; return 0 ;; esac
+  echo "?"
+}
+
+# Consulta de Passo 0 (e2_grade_passo0.sql / seg_b_passo0.sql), só leitura, com o arquivo PINADO. Resultado em CONS_SAIDA e CONS_RC (globais).
+# Captura na forma  rc=0; saida=$(…) || rc=$?  (cabeçalho das 2 consultas): vale com set -e/pipefail. NUNCA chamar dentro de `local x=$(…)`.
+CONS_SAIDA=""; CONS_RC=0
+roda_consulta() {
+  local rel="$1" mom="${2:-}"
+  confere_file_pin "$rel"
+  CONS_RC=0
+  if [ -n "$mom" ]; then
+    CONS_SAIDA="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -v momento="$mom" -P pager=off -f "$ROOT/$rel" 2>&1)" || CONS_RC=$?
+  else
+    CONS_SAIDA="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -P pager=off -f "$ROOT/$rel" 2>&1)" || CONS_RC=$?
+  fi
+  return 0
+}
+# Veredito do e2_grade_passo0.sql: a linha ">>> VEREDITO" (texto na coluna estado). Vazio = sem veredito.
+e2_veredito() { printf '%s\n' "$CONS_SAIDA" | grep '>>> VEREDITO' | head -1 | sed -E 's/^.*>>> VEREDITO[[:space:]]*\|[[:space:]]*\|?[[:space:]]*//; s/[[:space:]|]*$//' | cut -c1-400; }
+# Última linha do seg_b_passo0.sql (sempre o VEREDITO).
+segb_ultima() { printf '%s\n' "$CONS_SAIDA" | tail -n 1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'; }
+
+# Chamada de FUNÇÃO numa transação só (acerto da E2: rodar / desfazer). 55P03/40P01/P0409 = nada gravou, repete (até 3×); 42501 = permissão, NÃO repete.
+# $1 = nome, $2 = SQL completo (com BEGIN/COMMIT se precisar de SET LOCAL), $3 = log. Saída em FUNC_SAIDA.
+FUNC_SAIDA=""
+roda_funcao_kit() {
+  local nome="$1" sql="$2" log="$3" tent=1 rc sq espera="$ESPERA_TRAVA_S"
+  if [ "$MODO_ENSAIO" = "1" ] && [ "${KIT_ENSAIO_SEM_ESPERA:-}" = "1" ]; then espera=0; fi
+  sq="$(mktemp "${TMPDIR:-/tmp}/kite-func.XXXXXX")"; printf '%s\n' "$sql" > "$sq"
+  while :; do
+    echo; echo ">>> $nome (tentativa $tent de $TENTATIVAS_TRAVA)"
+    rc=0
+    FUNC_SAIDA="$(psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -P pager=off -c "SET idle_in_transaction_session_timeout = '15s'" -f "$sq" 2>&1)" || rc=$?
+    printf '%s\n' "$FUNC_SAIDA" >> "$log"
+    if [ "$rc" -eq 0 ]; then rm -f "$sq"; echo "<<< $nome OK (tentativa $tent)"; return 0; fi
+    printf '%s\n' "$FUNC_SAIDA" | grep -v '^LOCATION:' | tail -n 8 | cut -c1-300
+    if grep -q '42501' <<<"$FUNC_SAIDA"; then rm -f "$sq"; die "42501 (permissão) em $nome: NÃO se repete. Nada desta chamada foi gravado (a transação desfez). Avise o coordenador. Log: $log"; fi
+    if grep -q -E '55P03|40P01|P0409' <<<"$FUNC_SAIDA"; then
+      if [ "$tent" -lt "$TENTATIVAS_TRAVA" ]; then echo "55P03/40P01/P0409 = NADA gravou nesta tentativa: repetindo em ${espera} s." >&2; tent=$((tent + 1)); sleep "$espera"; continue; fi
+      rm -f "$sq"; die "55P03/40P01/P0409 nas $TENTATIVAS_TRAVA tentativas em $nome = NADA gravou. Rode de novo em horário mais calmo (o script continua daqui). Log: $log"
+    fi
+    rm -f "$sq"; die "erro em $nome (fora de 55P03/40P01/P0409/42501): nada desta chamada foi gravado. PARE e avise o coordenador. Log: $log"
+  done
+}
