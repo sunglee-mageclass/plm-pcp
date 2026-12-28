@@ -194,14 +194,29 @@ export async function lacradoExcluirProdutoViva(c: Client): Promise<boolean> {
   return r.rows[0].ok === true;
 }
 
-/** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. A 510000 sem o item D (banco antigo) é reaplicada. */
+/**
+ * Textos de `_exportar_produtos_core` que migrations POSTERIORES à 500000 deixam por cima do dela. Cadeia do texto (ANTES/DEPOIS de cada cabeçalho): 500000 (7f0f4c48) → 810000 (cita o 7f0f4c48) → 830000 (ae3ee372 → 9caa8824)
+ * → 850000 (→ eece1ea5, Deploy C, no ar no 66º) → 930000 (→ c5b32435, Deploy D). Com eece1ea5 ou c5b32435 a 500000 está POR BAIXO e a sentinela `lacradoViva("500000")` (igualdade com o DEPOIS da própria 500000) diz "não viva":
+ * reaplicá-la recusa `lacrado500_dep` (texto desconhecido) e derrubava TODO teste que chama `aplicaLacrado` numa cópia com o Deploy C/D empilhado. SÓ `aplicaLacrado` e o teste 13 de `lacrado-excluir-comprado` usam esta lista
+ * (a sentinela e o `_down` da 500000 seguem exatos: o `_down` recusa estes textos, e é certo recusar).
+ */
+const EXPORTAR_CORE_SUCESSORES_DA_500 = ["eece1ea5b84634b667fde1db46251379", "c5b32435187427cea1953014b563891e"];
+
+/** A 500000 está viva POR BAIXO de um sucessor (Deploy C/D por cima de `_exportar_produtos_core`)? Ver `EXPORTAR_CORE_SUCESSORES_DA_500`. false = a sentinela exata decide (`lacradoViva`). */
+export async function lacrado500PorBaixo(c: Client): Promise<boolean> {
+  if (await lacradoViva(c, "500000")) return false;
+  return EXPORTAR_CORE_SUCESSORES_DA_500.includes((await md5De(c, "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)")) ?? "");
+}
+
+/** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. A 510000 sem o item D (banco antigo) é reaplicada. A 500000 com um sucessor por cima (Deploy C/D) = pula. */
 export async function aplicaLacrado(c: Client, ate: LacradoId = "520000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of LACRADO_ORDEM) {
       if (noDisco(LACRADO_ARQ[id].mig)) {
         const faltaItemD = id === "510000" && (await lacradoViva(c, id)) && !(await lacradoExcluirProdutoViva(c));
-        if (faltaItemD || !(await lacradoViva(c, id))) await aplicarArquivo(c, LACRADO_ARQ[id].mig);
+        const viva = (await lacradoViva(c, id)) || (id === "500000" && (await lacrado500PorBaixo(c)));
+        if (faltaItemD || !viva) await aplicarArquivo(c, LACRADO_ARQ[id].mig);
       }
       if (id === ate) break;
     }
