@@ -1,0 +1,10 @@
+# Ledger Deploy F (CQ do PCP) — coordenação Claude (retomada 28/dez 14h33, dono: "pode continuar")
+
+- Rascunho do Antigravity guardado em c7d79a84 (spec+plano+999900/999910 e inversos; 999900 E 999910 aplicadas no `postgres` local).
+- Revisão Opus do rascunho: revisao-rascunho.md (d735f411, c0d55170) — RESSALVAS, opção A (aproveitar migrations, corrigir I1–I4), plano a reescrever (I5).
+- Ruling: tudo que está no spec conta como aprovado pelo dono (spec:4 registra "resumo final aprovado com sim"): botão Salvar, agrupamentos extras, busca, regras de Acessórios (UN, sem as 5 linhas) — não reperguntar — custo se errado: ajuste de tela na prévia.
+- Ruling: Q6 (erro do Dashboard fora do F) JÁ respondida pelo dono no chat ("em deploy F vamos colocar apenas CQ, o erro de dashboard vamos colocar no próximo") — não perguntar.
+- Ruling: Q5 filtro de Categoria = categoria_principal_id (é a categoria do produto no resto do sistema) — custo se errado: troca de coluna no filtro.
+- Ruling: Q7 Auditoria = regra do dono (toda ação com autor): Confirmou/Reabriu/Salvou CQ do PCP com quem, quando e medidas de→para (corrige I3) — não perguntar.
+- Pergunta ao dono 1/2 (painel m-deploy-f-p3-expedicao-desfeita, 15h05): Expedição desfeita com CQ confirmado (A volta a pendente / B fica / C bloqueia). Depois: 2/2 confirmar sem nenhuma medida.
+- Ruling: o rascunho aplicado no `postgres` local é desfeito em LIFO (999910_down → 999900_down → _down_drop com app.confirmo_apagar_cq_pcp='sim'; 0 linhas) dentro da Tarefa 1 do plano novo, antes de aplicar a versão corrigida — 5190 serve deploy-e, que não usa esses objetos.
