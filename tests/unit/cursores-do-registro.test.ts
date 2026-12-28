@@ -920,15 +920,15 @@ describe("CursoresDoRegistro: o índice de quem RECEBE (tentativa 2 do peso das 
     expect(varredura).toHaveBeenCalledWith("[data-colab-path]");
   });
 
-  it("o render SEGUINTE monta de novo: cada mensagem recebida e cada reposição varre 1 vez (o índice nunca é reaproveitado entre renders)", () => {
+  it("o render SEGUINTE monta de novo: cada mensagem recebida que traz âncora nova e cada reposição varre 1 vez (o índice nunca é reaproveitado entre renders)", () => {
     relogioFalso();
     const varredura = prepararTres();
     definirEstado({ cursores: tres() });
     expect(varredura).toHaveBeenCalledTimes(1);
-    definirEstado({ cursores: tres() });   // mensagem nova (mesmos campos, objetos novos)
+    definirEstado({ cursores: [cursor({ ...A_P, dx: 0.4 }, "u2"), ...tres().slice(1)] });   // mensagem nova de quem está em P (âncora nova; as outras duas ficam guardadas até o tique, tentativa 3)
     expect(setas()).toBe(3);
     expect(varredura).toHaveBeenCalledTimes(2);
-    definirEstado({ cursores: tres() });
+    definirEstado({ cursores: [cursor({ ...A_P, dx: 0.3 }, "u2"), ...tres().slice(1)] });
     expect(varredura).toHaveBeenCalledTimes(3);
     // reposição (relógio de 250 ms + 1 quadro): outro render, outro índice
     act(() => { vi.advanceTimersByTime(250); });
@@ -946,16 +946,16 @@ describe("CursoresDoRegistro: o índice de quem RECEBE (tentativa 2 do peso das 
     definirEstado({ cursores: tres() });
     expect(setas()).toBe(3);   // controle: antes do duplicado, as 3 desenham
     const duplicado = criarCampo(scope, "grade:P", { left: 100, top: 500, width: 200, height: 40 });
-    definirEstado({ cursores: tres() });
+    definirEstado({ cursores: [cursor({ ...A_P, dx: 0.4 }, "u2"), ...tres().slice(1)] });   // quem está em P manda âncora nova: é recalculada (as outras duas ficam guardadas até o tique, tentativa 3)
     expect(setas()).toBe(2);
     expect(document.querySelector('[data-cursor-ao-vivo="u2::aba1"]')).toBeNull();
     expect(document.querySelector('[data-cursor-ao-vivo="u3::aba1"]')).not.toBeNull();
     expect(document.querySelector('[data-cursor-ao-vivo="u4::aba1"]')).not.toBeNull();
     expect(varredura).toHaveBeenCalledTimes(2);
     duplicado.remove();
-    definirEstado({ cursores: tres() });
+    definirEstado({ cursores: [cursor({ ...A_P, dx: 0.3 }, "u2"), ...tres().slice(1)] });
     expect(setas()).toBe(3);
-    expect(transform()).toBe("translate(200px, 220px) scale(1)");
+    expect(transform()).toBe("translate(160px, 220px) scale(1)");
     expect(varredura).toHaveBeenCalledTimes(3);
   });
 
@@ -992,5 +992,274 @@ describe("CursoresDoRegistro: o índice de quem RECEBE (tentativa 2 do peso das 
     expect(transform()).toBe("translate(450px, 110px) scale(1)");   // o meio do campo do scope novo
     expect(varreduraNovo).toHaveBeenCalled();
     expect(varredura).toHaveBeenCalledTimes(1);   // o scope velho só foi varrido no 1º render
+  });
+});
+
+// Tentativa 3 do peso das setas: o PONTO de cada seta é guardado por âncora dentro de UM tique (a identidade do `resolver`). A mensagem de B muda os `cursores` e o `CursoresAoVivo` (memo) chama o `resolver` para TODAS as setas;
+// com o `Map` do tique, a seta de C (mesma âncora) devolve o ponto que já tem, e só a de B é calculada. Um tique novo (relógio de 250 ms, `scroll`, `resize`, `ResizeObserver`) ou outro scope = `Map` novo = tudo de novo.
+// O espião é o `pontoDaAncora` do módulo (o `vi.mock` do topo espalha `...real`, então a propriedade é trocável): 1 chamada = 1 cálculo de verdade (índice, faixas, caixa, recorte e `elementFromPoint`).
+const ancoraDom = await import("@/lib/colab/ancora-dom");
+
+describe("CursoresDoRegistro: o ponto de cada seta é guardado por âncora dentro de UM tique (tentativa 3 do peso das setas)", () => {
+  const CAIXA_M: Caixa = { left: 100, top: 300, width: 200, height: 40 };
+  const B1 = { chave: "c:grade:P", dx: 0.5, dy: 0.5 };    // (200, 220)
+  const B2 = { chave: "c:grade:P", dx: 0.25, dy: 0.5 };   // (150, 220)
+  const C1 = { chave: "c:grade:M", dx: 0.5, dy: 0.5 };    // (200, 320)
+  const B3 = { chave: "c:grade:P", dx: 0.75, dy: 0.5 };   // (250, 220)
+  const C2 = { chave: "c:grade:M", dx: 0.25, dy: 0.5 };   // (150, 320)
+  /** B é o `u2` e C é o `u3`; cada chamada devolve objetos NOVOS com os mesmos valores (como a mensagem de B, que não mexe na âncora de C). */
+  const dupla = (b: { chave: string; dx: number; dy: number }, c: { chave: string; dx: number; dy: number }) => [cursor({ ...b }, "u2"), cursor({ ...c }, "u3")];
+  const transformDe = (userId: string) => document.querySelector<HTMLElement>(`[data-cursor-ao-vivo="${userId}::aba1"]`)?.style.transform;
+  const B = (x: number, y: number) => `translate(${x}px, ${y}px) scale(1)`;
+  const setasNaTela = () => document.querySelectorAll("[data-cursor-ao-vivo]").length;
+  /** O cenário: B e C desenhadas, o scope já assentado, e o espião zerado (só conta o que vem depois). */
+  function prepararDupla() {
+    criarCampo(scope, "grade:M", CAIXA_M);
+    renderizar();
+    definirEstado({ outros: 1 });
+    const espiao = vi.spyOn(ancoraDom, "pontoDaAncora");
+    definirEstado({ cursores: dupla(B1, C1) });
+    expect(transformDe("u2")).toBe(B(200, 220));
+    expect(transformDe("u3")).toBe(B(200, 320));
+    espiao.mockClear();
+    return espiao;
+  }
+
+  it("1) duas setas e só a âncora de B muda DENTRO do mesmo tique: o cálculo roda 1 vez (para B) e 0 para C; C fica onde estava", () => {
+    const espiao = prepararDupla();
+    definirEstado({ cursores: dupla(B2, C1) });
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(espiao.mock.calls[0][1]).toEqual(B2);
+    expect(transformDe("u2")).toBe(B(150, 220));   // B andou
+    expect(transformDe("u3")).toBe(B(200, 320));   // C não
+    // e mais uma mensagem de B no mesmo tique, numa âncora nova: de novo só B
+    definirEstado({ cursores: dupla(B3, C1) });
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(espiao.mock.calls[1][1]).toEqual(B3);
+    expect(transformDe("u2")).toBe(B(250, 220));
+    expect(transformDe("u3")).toBe(B(200, 320));
+    // voltar a uma âncora que já foi calculada neste tique (B1, da montagem) não calcula de novo
+    definirEstado({ cursores: dupla(B1, C1) });
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(transformDe("u2")).toBe(B(200, 220));
+  });
+
+  it("1b) a mesma âncora de novo no mesmo tique não calcula nada (0 chamadas) e a seta continua no mesmo ponto", () => {
+    const espiao = prepararDupla();
+    definirEstado({ cursores: dupla(B1, C1) });
+    expect(espiao).not.toHaveBeenCalled();
+    expect(transformDe("u2")).toBe(B(200, 220));
+    expect(transformDe("u3")).toBe(B(200, 320));
+  });
+
+  it("1c) o `null` também é guardado: a âncora que não desenha (campo que não existe na tela de quem recebe) não é calculada de novo no mesmo tique", () => {
+    const espiao = prepararDupla();
+    const sumida = { chave: "c:campo-que-nao-existe", dx: 0.5, dy: 0.5 };
+    definirEstado({ cursores: dupla(sumida, C1) });
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(transformDe("u2")).toBeUndefined();   // sem seta
+    expect(transformDe("u3")).toBe(B(200, 320));
+    definirEstado({ cursores: dupla(sumida, C1) });
+    expect(espiao).toHaveBeenCalledTimes(1);   // o `null` de antes vale até o tique
+    expect(transformDe("u2")).toBeUndefined();
+  });
+
+  it("2) um TIQUE novo (relógio de 250 ms + 1 quadro) recalcula as duas, mesmo com as âncoras iguais", () => {
+    relogioFalso();
+    const espiao = prepararDupla();
+    definirEstado({ cursores: dupla(B1, C1) });
+    expect(espiao).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(espiao.mock.calls.map((c) => c[1].chave).sort()).toEqual(["c:grade:M", "c:grade:P"]);
+    // dentro do tique novo, vale de novo a regra: só a que mudou
+    definirEstado({ cursores: dupla(B2, C1) });
+    expect(espiao).toHaveBeenCalledTimes(3);
+    // rolagem e resize também abrem tique novo
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(5);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(7);
+  });
+
+  it("2b) o `ResizeObserver` do scope também abre tique novo", () => {
+    const observador = { aviso: null as (() => void) | null };
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observador.aviso = cb; } observe() {} disconnect() {} unobserve() {} });
+    const espiao = prepararDupla();
+    expect(observador.aviso).not.toBeNull();
+    act(() => { observador.aviso!(); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(2);
+  });
+
+  it("3) a âncora de C muda: recalcula C (só ela), B fica", () => {
+    const espiao = prepararDupla();
+    definirEstado({ cursores: dupla(B1, C2) });
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(espiao.mock.calls[0][1]).toEqual(C2);
+    expect(transformDe("u3")).toBe(B(150, 320));
+    expect(transformDe("u2")).toBe(B(200, 220));
+  });
+
+  it("4) o scope trocado recalcula: o 1º render que já lê o scope novo não herda os pontos do velho, e o resolver novo (efeito do `scopeEl`) começa com `Map` vazio", () => {
+    const espiao = prepararDupla();
+    const novo = document.createElement("div");
+    document.body.appendChild(novo);
+    prepararScope(novo);
+    criarCampo(novo, "grade:P", { left: 400, top: 100, width: 100, height: 20 });
+    criarCampo(novo, "grade:M", { left: 400, top: 200, width: 100, height: 20 });
+    scopeRef.current = novo;
+    definirEstado({ cursores: dupla(B1, C1) });   // mesmas âncoras, scope outro
+    expect(transformDe("u2")).toBe(B(450, 110));
+    expect(transformDe("u3")).toBe(B(450, 210));
+    expect(espiao.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(espiao.mock.calls.every((c) => c[0] === novo)).toBe(true);   // nenhum ponto do scope velho foi reaproveitado
+    // 4 chamadas: 2 no render que já lê o scope novo (o guarda do `Map`) + 2 no render seguinte, que o efeito do `scopeEl` abre com o resolver novo
+    expect(espiao).toHaveBeenCalledTimes(4);
+  });
+
+  it("5) a mesma âncora com `dx` OU `dy` diferente é outra entrada (e os números não se emendam na chave)", () => {
+    const espiao = prepararDupla();
+    definirEstado({ cursores: dupla({ ...B1, dx: 0.25 }, C1) });
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(transformDe("u2")).toBe(B(150, 220));
+    definirEstado({ cursores: dupla({ ...B1, dy: 0.75 }, C1) });
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(transformDe("u2")).toBe(B(200, 230));
+    // dx=0.25/dy=0.75 e dx=0.75/dy=0.25 são entradas diferentes (a chave separa os números)
+    definirEstado({ cursores: dupla({ ...B1, dx: 0.25, dy: 0.75 }, C1) });
+    expect(espiao).toHaveBeenCalledTimes(3);
+    expect(transformDe("u2")).toBe(B(150, 230));
+    definirEstado({ cursores: dupla({ ...B1, dx: 0.75, dy: 0.25 }, C1) });
+    expect(espiao).toHaveBeenCalledTimes(4);
+    expect(transformDe("u2")).toBe(B(250, 210));
+    // as quatro entradas ficaram guardadas: voltar a qualquer uma não calcula
+    definirEstado({ cursores: dupla({ ...B1, dx: 0.25, dy: 0.75 }, C1) });
+    expect(espiao).toHaveBeenCalledTimes(4);
+    expect(transformDe("u2")).toBe(B(150, 230));
+    // âncora de CONTÊINER com o mesmo texto e px diferentes também separa
+    const tela = (dx: number, dy: number) => ({ chave: "tela:800:2000", dx, dy });
+    definirEstado({ cursores: dupla(tela(300, 400), C1) });
+    definirEstado({ cursores: dupla(tela(300, 401), C1) });
+    expect(espiao).toHaveBeenCalledTimes(6);
+    expect(transformDe("u2")).toBe(B(300, 401));
+    definirEstado({ cursores: dupla(tela(300, 401), C1) });
+    expect(espiao).toHaveBeenCalledTimes(6);
+    // e os números não se emendam um no outro: (dx 1, dy 23) e (dx 12, dy 3) seriam o mesmo texto "123" se a chave não os separasse
+    definirEstado({ cursores: dupla(tela(1, 23), C1) });
+    expect(transformDe("u2")).toBe(B(1, 23));
+    definirEstado({ cursores: dupla(tela(12, 3), C1) });
+    expect(espiao).toHaveBeenCalledTimes(8);
+    expect(transformDe("u2")).toBe(B(12, 3));
+  });
+
+  it("6) o teto do `Map` é respeitado: com `MAX_PONTOS_DO_TIQUE` âncoras tudo cabe e o render seguinte não calcula nada; com 1 a mais o `Map` limpa ao passar do teto e o render seguinte calcula de novo", () => {
+    const teto = ancoraDom.MAX_PONTOS_DO_TIQUE;
+    expect(teto).toBeGreaterThan(1);
+    expect(teto).toBeLessThanOrEqual(256);   // número pequeno: as âncoras vêm da rede
+    const muitas = (n: number) => Array.from({ length: n }, (_, i) => cursor({ chave: "c:grade:P", dx: (i + 1) / 1000, dy: 0.5 }, `p${i}`));
+    relogioFalso();
+    renderizar();
+    definirEstado({ outros: 1 });
+    const espiao = vi.spyOn(ancoraDom, "pontoDaAncora");
+    definirEstado({ cursores: muitas(teto) });
+    expect(espiao).toHaveBeenCalledTimes(teto);
+    definirEstado({ cursores: muitas(teto) });
+    expect(espiao).toHaveBeenCalledTimes(teto);   // tudo cabia: 0 cálculos novos
+    // um tique novo (quadro com o relógio de 250 ms) zera o `Map` e permite medir de novo a partir do vazio
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(2 * teto);
+    espiao.mockClear();
+    definirEstado({ cursores: muitas(teto + 1) });
+    expect(espiao).toHaveBeenCalledTimes(1);   // as `teto` primeiras eram do tique; só a nova calcula (e o `Map` limpa para guardá-la)
+    espiao.mockClear();
+    definirEstado({ cursores: muitas(teto + 1) });
+    // o `Map` foi limpo ao passar do teto e só guardava a última; as `teto` primeiras calculam de novo (o `Map` limpa de novo ao encher) e a última também: o `Map` nunca passa do teto
+    expect(espiao).toHaveBeenCalledTimes(teto + 1);
+    expect(setasNaTela()).toBe(teto + 1);   // e todas continuam desenhadas
+  });
+
+  it("7) a regra 6 (o que está por cima) continua conferida a CADA cálculo novo: a seta recalculada some atrás do modal, a guardada fica até o tique, e o tique a refaz", () => {
+    relogioFalso();
+    prepararDupla();
+    const modal = document.createElement("div");
+    document.body.appendChild(modal);
+    const noTopo = vi.fn(() => modal);
+    document.elementFromPoint = noTopo as unknown as typeof document.elementFromPoint;   // o modal abriu por cima de tudo
+    definirEstado({ cursores: dupla(B2, C1) });
+    expect(noTopo).toHaveBeenCalledTimes(1);   // só a calculada pergunta o que está por cima
+    expect(transformDe("u2")).toBeUndefined();   // B recalculada: atrás do modal, não desenha
+    expect(transformDe("u3")).toBe(B(200, 320));   // C: o ponto de antes, guardado ATÉ O TIQUE (a garantia de hoje: refeito em no máximo 250 ms)
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(noTopo).toHaveBeenCalledTimes(3);   // o tique refaz a conta das duas, regra 6 inclusa
+    expect(transformDe("u3")).toBeUndefined();   // agora C também some
+  });
+
+  it("9) em dev o StrictMode renderiza 2 vezes: a 2ª passada acha o ponto de B no `Map`, então a mensagem de B calcula 1 vez (não 2) e o tique calcula 2 vezes (não 4)", async () => {
+    const { StrictMode } = await import("react");
+    relogioFalso();
+    criarCampo(scope, "grade:M", CAIXA_M);
+    act(() => { root.render(createElement(StrictMode, null, createElement(CursoresDoRegistro, { tela: "oc-pa", registroId: ID_A, scopeRef }))); });
+    definirEstado({ outros: 1 });
+    const espiao = vi.spyOn(ancoraDom, "pontoDaAncora");
+    definirEstado({ cursores: dupla(B1, C1) });
+    espiao.mockClear();
+    definirEstado({ cursores: dupla(B2, C1) });
+    expect(espiao).toHaveBeenCalledTimes(1);
+    expect(transformDe("u2")).toBe(B(150, 220));
+    expect(transformDe("u3")).toBe(B(200, 320));
+    espiao.mockClear();
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(espiao).toHaveBeenCalledTimes(2);
+  });
+
+  it("10) a seta que some e VOLTA com a mesma âncora é calculada de novo, na posição de agora (o `Map` nunca vem de um tique anterior)", () => {
+    const espiao = prepararDupla();
+    definirEstado({ cursores: [] });   // as setas somem (sem seta o relógio de 250 ms está parado: o `Map` de antes ficaria velho)
+    expect(setasNaTela()).toBe(0);
+    moverCampo({ left: 100, top: 260, width: 200, height: 40 });   // uma seção abriu acima: o campo de P desceu 60 px
+    espiao.mockClear();
+    definirEstado({ cursores: dupla(B1, C1) });
+    expect(espiao).toHaveBeenCalledTimes(2);
+    expect(transformDe("u2")).toBe(B(200, 280));   // o meio do campo onde ele está AGORA, não onde estava
+    expect(transformDe("u3")).toBe(B(200, 320));
+  });
+
+  it("11) o preço assumido: um duplicado que surge no MEIO do tique só esconde a seta guardada (a de C) no tique seguinte; a recalculada (a de B) é conferida na hora", () => {
+    relogioFalso();
+    prepararDupla();
+    criarCampo(scope, "grade:M", { left: 100, top: 500, width: 200, height: 40 });   // duplicado do campo de C, no meio do tique
+    definirEstado({ cursores: dupla(B2, C1) });
+    expect(transformDe("u2")).toBe(B(150, 220));   // B recalculada (P segue único)
+    expect(transformDe("u3")).toBe(B(200, 320));   // C guardada: o ponto de antes (ainda no 1º M), até o tique
+    act(() => { vi.advanceTimersByTime(250); });
+    rodarQuadro();
+    expect(transformDe("u3")).toBeUndefined();   // o tique confere de novo: 2 campos M = não dá para saber qual = não desenha (nunca no lugar errado)
+    expect(transformDe("u2")).toBe(B(150, 220));
+  });
+
+  it("8) entrada malformada continua como hoje: chave que não é texto, `dx` que não é número e chave longa passam pelo `pontoDaAncora` a cada render, sem lançar e sem guardar", () => {
+    const espiao = prepararDupla();
+    const ruins = [
+      { chave: 5, dx: 0.5, dy: 0.5 },
+      { chave: "c:grade:P", dx: "0.5", dy: 0.5 },
+      { chave: "c:grade:P", dx: 0.5, dy: null },
+      { chave: `c:${"x".repeat(300)}`, dx: 0.5, dy: 0.5 },
+      null,
+    ] as unknown as Array<{ chave: string; dx: number; dy: number }>;
+    const cursoresRuins = () => ruins.map((a, i) => cursor(a, `r${i}`));
+    expect(() => definirEstado({ cursores: [...cursoresRuins(), ...dupla(B1, C1)] })).not.toThrow();
+    expect(setasNaTela()).toBe(2);   // só B e C desenham
+    const primeira = espiao.mock.calls.length;
+    expect(primeira).toBe(ruins.length);   // B e C estavam guardadas; as 5 ruins passaram pelo `pontoDaAncora`
+    expect(() => definirEstado({ cursores: [...cursoresRuins(), ...dupla(B1, C1)] })).not.toThrow();
+    expect(espiao.mock.calls.length).toBe(2 * ruins.length);   // de novo, a cada render: nada delas foi guardado
+    expect(setasNaTela()).toBe(2);
   });
 });

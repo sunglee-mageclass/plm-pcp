@@ -26,12 +26,16 @@
 // 10. ÍNDICE de quem ENVIA (opcional, 5º argumento de `ancoraDoPonteiro`): só a conferência de campo ÚNICO é guardada. UMA varredura do `scope` (`querySelectorAll` de todos os `[data-colab-path]`, seletor fixo; o `path` nunca entra nele)
 //     monta um `Map` path → elemento (o 1º) ou AMBIGUO (o path aparece 2 ou mais vezes), válido por `RECHECA_UNICO_MS` e para QUALQUER campo do mesmo `scope`. O candidato só vale se o índice diz que o ÚNICO elemento daquele path é ELE
 //     (outro elemento, ou um path que o índice não conhece = remonta na hora, uma vez, e consulta de novo; AMBIGUO = contêiner, sem remontar). Todo o resto do cálculo (fração, recorte, faixas, contêiner, `PREFIXOS_PATH_SEM_ANCORA`, regra 7)
-//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE confere a unicidade sozinho a cada render (regras 4 e 11): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
+//     roda a CADA chamada. O cache é um objeto de QUEM CHAMA (nunca estado de módulo). Quem RECEBE confere a unicidade sozinho a cada seta que CALCULA (regras 4, 11 e 12): um duplicado que aparece dentro dos 250 ms faz a seta SUMIR
 //     do outro lado, nunca cair em lugar errado.
 // 11. ÍNDICE de quem RECEBE (opcional, 3º argumento de `pontoDaAncora`; `indiceDosCampos(scope)` o monta com a MESMA varredura do envio, ou `null` se o DOM falha). Quem chama (o `resolver` de `CursoresDoRegistro`) o monta UMA vez por render e o divide por todas
-//     as setas do mesmo render; ele NUNCA é guardado entre renders (cada mensagem e cada reposição monta outro), então a unicidade é conferida de novo a cada render. Sem o argumento (ou `null`) nada muda: `campoDoPath` varre o `scope` a cada seta.
+//     as setas do mesmo render; ele NUNCA é guardado entre renders (cada render que calcula alguma seta monta outro), então a unicidade é conferida de novo a cada cálculo. Sem o argumento (ou `null`) nada muda: `campoDoPath` varre o `scope` a cada seta.
 //     Com ele, a busca do campo é uma consulta ao `Map`: ausente ou AMBIGUO = `null` (o mesmo que "0 ou 2+ elementos"), e o elemento achado ainda tem de estar DENTRO do `scope` (`scope.contains`) e ter ainda o mesmo valor de `data-colab-path`;
 //     senão `null`. Todo o resto (faixas, caixa, recorte, `elementFromPoint`, contêiner, `RE_TELA`) roda como sem índice, e `pontoDaAncora` continua NUNCA lançando (índice hostil = `null`).
+// 12. PONTO por âncora dentro de UM tique (quem RECEBE; o código fica no `resolver` de `CursoresDoRegistro`, não aqui): o resultado de `pontoDaAncora` (ponto ou `null`) é guardado por `chave|dx|dy` num `Map` que nasce e morre junto do `resolver`, ou seja, a cada
+//     tique de reposição (relógio de 250 ms, `scroll`, `resize`, `ResizeObserver`), troca de scope, seta que (re)aparece ou troca de canal. `pontoDaAncora` em si NÃO sabe disso: a regra 6 (`elementFromPoint`) e todas as outras rodam a CADA cálculo, e o que se
+//     guarda é o ponto já conferido, nunca só a resposta de `elementFromPoint`. Uma âncora que muda, ou um tique novo, calcula de novo. O `Map` tem teto (`MAX_PONTOS_DO_TIQUE`: as âncoras vêm da rede; ao passar dele, limpa) e entrada malformada (`chave` que não é
+//     texto, `dx`/`dy` que não são número, `chave` com mais de `MAX_CHAVE` caracteres) não é guardada. Consequência assumida: a seta de C, que nada mudou, só é conferida de novo no próximo tique (até 250 ms), não mais a cada mensagem de B.
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
@@ -42,7 +46,12 @@ export const PREFIXO_CAMPO = "c:";
 
 const ATRIBUTO = "data-colab-path";
 /** Mesmo teto do `lerAncora` do hook (texto até 200 caracteres): chave de campo maior que isso nem é enviada. */
-const MAX_CHAVE = 200;
+export const MAX_CHAVE = 200;
+/**
+ * Quantos pontos (âncora → ponto da janela, ou `null`) quem RECEBE guarda dentro de UM tique (regra 12). As âncoras vêm da rede: o `Map` do tique tem teto e, ao passar dele, LIMPA (nada de crescer). Uma sala tem poucas pessoas
+ * e cada uma manda 8 mensagens por segundo no máximo, então num tique de 250 ms o normal são 2 a 3 âncoras por pessoa; o resto é folga.
+ */
+export const MAX_PONTOS_DO_TIQUE = 64;
 /** A tela de quem recebe pode diferir da de quem envia em até 2 px (arredondamento, barra de rolagem) e ainda assim valer. */
 const TOLERANCIA_PX = 2;
 const RE_CONTROLE = /[\u0000-\u001f\u007f]/;
@@ -52,7 +61,7 @@ const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
 /**
- * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada render (regras 4 e 11, `pontoDaAncora`: índice novo por render, nunca guardado), então um duplicado que aparece dentro
+ * Por quanto tempo (ms) quem ENVIA confia no índice dos campos do `scope` (`CacheEnvio`). Quem RECEBE confere a unicidade sozinho a cada cálculo (regras 4, 11 e 12, `pontoDaAncora`: índice novo por render que calcula, nunca guardado), então um duplicado que aparece dentro
  * desta janela só faz a seta SUMIR no outro lado (2 elementos = `null`): nunca a faz cair em lugar errado. É o preço de não varrer o `scope` inteiro (`querySelectorAll` de todos os campos) a cada movimento do mouse.
  */
 export const RECHECA_UNICO_MS = 250;

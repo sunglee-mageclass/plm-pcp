@@ -9,7 +9,7 @@
 //    Sem a pausa o "saí" sairia a cada 2 quadros (~30 por segundo, fora do limite de 8 do emissor) e a seta piscaria nos outros. Ao desfazer o efeito (companhia foi a 0, o scope trocou de elemento, a tela fechou) com âncora enviada, avisa `mover(null)`.
 //    ÍNDICE de quem envia: cada efeito cria UM `CacheEnvio` (`criarCacheEnvio`) e o passa a `ancoraDoPonteiro` em todo quadro, que guarda por 250 ms um índice dos campos do scope (path → elemento único ou repetido, montado numa só
 //    varredura e válido para qualquer campo): a conferência de "campo único" deixa de varrer o scope a cada movimento. Ele é zerado no `pointerleave`, em TODA rolagem (mesmo com o ponteiro fora) e na limpeza do efeito; nunca fica
-//    em estado de módulo. Quem recebe não guarda índice entre renders e confere a unicidade a cada render: um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
+//    em estado de módulo. Quem recebe não guarda índice entre renders e confere a unicidade de cada seta que CALCULA (a cada render em que a âncora dela mudou e a cada tique): um duplicado que surge dentro dos 250 ms faz a seta sumir do outro lado, nunca cair em lugar errado.
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
 //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
@@ -17,16 +17,19 @@
 //    ÍNDICE de quem RECEBE: o `resolver` monta (`indiceDosCampos`) o índice dos campos do scope NA 1ª seta de campo de cada passada de render e o divide pelas outras setas da MESMA passada (N setas = 1 varredura, não N); âncora de contêiner não o monta.
 //    Ele NUNCA sobrevive entre renders: fica num `ref` do componente junto do scope de que saiu (outro scope = índice novo), é zerado a CADA commit (efeito sem lista de dependências: a mesma passada síncrona de um render seguinte, que nenhuma
 //    microtarefa separa, não o herda) e também por uma microtarefa agendada ao montar (render que não chegou a commitar). Se montar falha (`null`), `pontoDaAncora` roda sem índice, como antes.
+//    PONTO por âncora dentro de UM tique (tentativa 3): o `resolver` e um `Map` (`chave|dx|dy` → ponto ou `null`) nascem juntos e morrem juntos, a cada reposição, troca de scope, seta que (re)aparece ou troca de canal. A mensagem de B refaz só a seta de B;
+//    a de C (mesma âncora no mesmo tique) devolve o ponto que já tem. Tique novo = tudo de novo. É a mudança DELIBERADA de "nada de um render anterior decide onde a seta aparece": o dado pode vir de um render anterior do MESMO tique, nunca de um tique
+//    anterior; a garantia (refeito em no máximo 250 ms, na hora em rolagem, `resize` e mudança de tamanho do scope) é a de antes. Teto `MAX_PONTOS_DO_TIQUE`; entrada malformada não é guardada. Detalhe e motivo: comentário do `resolver`.
 //  · O elemento do scope é conferido a cada render (o ref não avisa quando muda): se mudar, os ouvintes e o `ResizeObserver` são refeitos. Os ouvintes ligam em `useEffect` comum, NÃO em `useLayoutEffect`: montado como
 //    filho do scope, o efeito de layout do filho roda antes de o `ref` do pai existir.
 //  · Não é `memo` (a troca do elemento do scope só é percebida num re-render do pai). Nada aqui grava no banco nem entra na Auditoria; o arquivo não importa o cliente do Supabase (o canal é do hook).
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import { CursoresAoVivo } from "@/components/shared/CursoresAoVivo";
 import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
 import { useEhCelular } from "@/hooks/useEhCelular";
 import {
-  ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, indiceDosCampos, pontoDaAncora, PREFIXO_CAMPO, zerarCacheEnvio, type IndiceCampos, type TelaCursor,
+  ancoraDoPonteiro, canalDoRegistro, criarCacheEnvio, indiceDosCampos, MAX_CHAVE, MAX_PONTOS_DO_TIQUE, pontoDaAncora, PREFIXO_CAMPO, zerarCacheEnvio, type IndiceCampos, type TelaCursor,
 } from "@/lib/colab/ancora-dom";
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
@@ -150,27 +153,53 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
   const indiceRef = useRef<{ scope: HTMLElement; indice: IndiceCampos } | null>(null);
   useEffect(() => { indiceRef.current = null; });   // sem lista de dependências, de propósito: roda depois de TODO commit, antes de qualquer render seguinte (o React descarrega os efeitos pendentes antes de renderizar de novo)
 
-  // A identidade muda a cada reposição e quando o scope troca de elemento (1º render: o `ref` do pai ainda não existia): é o que faz o `memo` do `CursoresAoVivo` refazer a conta com o DOM de agora
-  const resolver = useCallback((a: Ancora): Ponto | null => {
+  // O `resolver` (e o `Map` de pontos dele) NASCE DE NOVO a cada TIQUE: reposição (relógio de 250 ms, `scroll`, `resize`, `ResizeObserver`), scope que troca de elemento, seta que (re)aparece (`temCursores`: sem seta o relógio está parado e o
+  // `Map` ficaria velho) e canal que troca. Dentro do tique, a mesma âncora (`chave` + `dx` + `dy`) devolve o MESMO ponto, ou o mesmo `null`: a mensagem de B muda os `cursores` e o `CursoresAoVivo` (memo) chama o `resolver` para TODAS as setas,
+  // mas a de C (nada dela mudou) só repete o que já tem. Âncora nova, ou tique novo, calcula tudo de novo (índice, faixas, caixa, recorte e `elementFromPoint`): o que se guarda é o PONTO já conferido, nunca só a resposta de `elementFromPoint`.
+  // POR QUE NÃO PIORA A GARANTIA: o ponto de C já podia ficar parado até o próximo tique quando ninguém manda mensagem; a garantia de hoje é "refeito em no máximo 250 ms, e na hora na rolagem, no `resize` e na mudança de tamanho do scope", e
+  // continua a mesma. Só se perde a revisão de CARONA que a mensagem de B dava à seta de C, que nunca foi garantida. É uma mudança DELIBERADA da regra "nenhum dado de render anterior decide onde a seta aparece": o dado pode vir de um render
+  // anterior DO MESMO tique, nunca de um tique anterior. Um duplicado ou um modal que aparece no meio do tique só some/esconde a seta de C no tique seguinte (até 250 ms); a de B, que mudou, é conferida na hora.
+  // O `Map` vive junto do `resolver` (dentro do `useMemo`; nunca em estado de módulo) e tem teto (`MAX_PONTOS_DO_TIQUE`): as âncoras vêm da rede, então ao passar do teto ele é LIMPO. Entrada malformada (chave que não é texto, `dx`/`dy` que não são
+  // número, chave maior que o teto da chave) não entra nele: passa pelo `pontoDaAncora` a cada render, como antes. Em dev, o StrictMode renderiza 2 vezes e a 2ª passada acha o `Map` já cheio (o React 19 reaproveita o `useMemo` da 1ª): o ganho
+  // medido em dev exagera o de produção.
+  const resolver = useMemo(() => {
     void reposicao;
     void scopeEl;
-    const scope = scopeRef.current;
-    if (!scope) return null;
-    // o `resolver` roda no render (fora do `try/catch` do `pontoDaAncora`): `a` vem da rede, então só se confere o tipo antes de olhar a chave; qualquer outra coisa segue para o `pontoDaAncora`, que nunca lança
-    if (typeof a?.chave !== "string" || !a.chave.startsWith(PREFIXO_CAMPO)) return pontoDaAncora(scope, a);   // contêiner não precisa de índice: nenhuma varredura
-    let guardado = indiceRef.current;
-    if (!guardado || guardado.scope !== scope) {
-      const indice = indiceDosCampos(scope);
-      if (!indice) return pontoDaAncora(scope, a);   // montar falhou: o comportamento de antes (sem índice)
-      guardado = { scope, indice };
-      indiceRef.current = guardado;
-      // a passada de render é síncrona: quando ela acaba, o índice morre (render que não chega a commitar não o deixa para o próximo); só zera se ainda é ESTE índice
-      const este = guardado;
-      const zerar = () => { if (indiceRef.current === este) indiceRef.current = null; };
-      if (typeof queueMicrotask === "function") queueMicrotask(zerar); else void Promise.resolve().then(zerar);
-    }
-    return pontoDaAncora(scope, a, guardado.indice);
-  }, [reposicao, scopeEl, scopeRef]);
+    void temCursores;
+    void canal;
+    const pontos = new Map<string, Ponto | null>();
+    let doScope: HTMLElement | null = null;   // o scope de que saíram os pontos do `Map`
+    // o cálculo de verdade de UMA seta: o índice dos campos (tentativa 2) e `pontoDaAncora`
+    const calcular = (scope: HTMLElement, a: Ancora): Ponto | null => {
+      // o `resolver` roda no render (fora do `try/catch` do `pontoDaAncora`): `a` vem da rede, então só se confere o tipo antes de olhar a chave; qualquer outra coisa segue para o `pontoDaAncora`, que nunca lança
+      if (typeof a?.chave !== "string" || !a.chave.startsWith(PREFIXO_CAMPO)) return pontoDaAncora(scope, a);   // contêiner não precisa de índice: nenhuma varredura
+      let guardado = indiceRef.current;
+      if (!guardado || guardado.scope !== scope) {
+        const indice = indiceDosCampos(scope);
+        if (!indice) return pontoDaAncora(scope, a);   // montar falhou: o comportamento de antes (sem índice)
+        guardado = { scope, indice };
+        indiceRef.current = guardado;
+        // a passada de render é síncrona: quando ela acaba, o índice morre (render que não chega a commitar não o deixa para o próximo); só zera se ainda é ESTE índice
+        const este = guardado;
+        const zerar = () => { if (indiceRef.current === este) indiceRef.current = null; };
+        if (typeof queueMicrotask === "function") queueMicrotask(zerar); else void Promise.resolve().then(zerar);
+      }
+      return pontoDaAncora(scope, a, guardado.indice);
+    };
+    return (a: Ancora): Ponto | null => {
+      const scope = scopeRef.current;
+      if (!scope) return null;
+      if (typeof a?.chave !== "string" || typeof a.dx !== "number" || typeof a.dy !== "number" || a.chave.length > MAX_CHAVE) return calcular(scope, a);   // malformada: como antes, sem guardar
+      if (doScope !== scope) { pontos.clear(); doScope = scope; }   // o `scopeRef` pode apontar outro elemento antes de o efeito do `scopeEl` trocar o `resolver`: nada do scope velho vale
+      const chave = `${a.chave}|${a.dx}|${a.dy}`;   // `dx` e `dy` são números (sem `|`): a chave não confunde `chave`, `dx` e `dy` entre si
+      const visto = pontos.get(chave);
+      if (visto !== undefined) return visto;   // `null` também é um resultado guardado
+      const ponto = calcular(scope, a);
+      if (pontos.size >= MAX_PONTOS_DO_TIQUE) pontos.clear();
+      pontos.set(chave, ponto);
+      return ponto;
+    };
+  }, [reposicao, scopeEl, temCursores, canal, scopeRef]);
 
   if (!temCursores || typeof document === "undefined") return null;
   return createPortal(
