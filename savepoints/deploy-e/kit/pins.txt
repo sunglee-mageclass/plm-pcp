@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy E (70º): SITE_REF + sha256 dos 92 arquivos SQL/passo0 + EXPECT além do 69º (efe1d315).
-SITE_REF 548c8557
+SITE_REF e658713f
 FILE supabase/migrations/20261231993000_obrig_config.sql ec8b67354b7c772f5da528bcded439bbb71cfd60c7c22f8f34befda9f56b93b3
 FILE supabase/migrations/20261231994000_obrig_regua_veredito.sql e401de5d54473bb130046b6738f7c5e438bf2cbb6469ad0446edeec3bea93b76
 FILE supabase/migrations/20261231995000_obrig_trava_rpcs.sql 87a8ddabd37f9945a8f3affadbcf41b8349ba50fcfdcbce0461fa0f8eae86149
@@ -89,7 +89,7 @@ FILE supabase/rollback/20261231999805_seg_b_presenca_privada_down_drop.sql 0f67a
 FILE supabase/rollback/20261231999807_seg_b_produto_grade_real_down_drop.sql c25f9ba634e6c9667e5cdcbf57dfc4fa3825683f42368dc6f8905ad193f932f5
 FILE supabase/rollback/20261231999808_seg_b_item_recebido_produto_down_drop.sql 8193ef047a8f2b54af2123923e82f698935ce2e97529ca4380c914c2e066b306
 FILE supabase/consultas/e2_grade_passo0.sql f8c6b5e728ad185c266fba0a395affe8f75c18472802a903e6202bebd3a28662
-FILE supabase/consultas/seg_b_passo0.sql d0aea5057fe071751afddaf2dd5d14d80c62daefdfd207ad38d8a8df8f4a5372
+FILE supabase/consultas/seg_b_passo0.sql d6955ccb86fdcb5428bb816720ece0185e29e2c1507786e0215467f6e361c171
 FILE savepoints/deploy-e/kit/passo0.sql 028877880181efcf16b3577216bf15ca10e926cd92de1c9b49c5036aa30a41b9
 FILE savepoints/deploy-e/kit/retrato.sql 16981d209020b3b6049303abf33ea014658b48ee3bf22edc8471b85d1409b136
 EXPECT .claude/agents/architect-system.md
