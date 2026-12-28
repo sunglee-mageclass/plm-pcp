@@ -1,0 +1,47 @@
+# Tentativa 1b — índice de quem ENVIA (relatório do construtor)
+
+Status: **CONCLUÍDA e commitada** (construção; NÃO medida: a medida é de outro agente). Branch `deploy-e/integra`.
+
+## Commits
+- `43ecd953` perf(setas-e): quem envia usa um indice dos campos do scope, refeito a cada 250 ms (4 arquivos: +319 −165; nos 2 arquivos de teste, ver "Testes adaptados").
+- (este relatório: commit próprio "docs(setas-e): relatorio da tentativa 1b")
+
+## O que mudou
+- `src/lib/colab/ancora-dom.ts`
+  - Os nomes foram MANTIDOS: `CacheEnvio`, `criarCacheEnvio`, `zerarCacheEnvio`, `RECHECA_UNICO_MS = 250`; o 5º argumento de `ancoraDoPonteiro` continua opcional. Nada novo exportado.
+  - `CacheEnvio` agora é `{ scope: HTMLElement | null; mapa: Map<string, Element | typeof AMBIGUO> | null; ate: number }` (antes `{ scope, el, path, ate }`). `AMBIGUO` é um `Symbol` interno (não exportado). `zerarCacheEnvio` esvazia no próprio objeto (`scope = null; mapa = null; ate = 0`).
+  - `montarIndice(scope, cache, agora)` (interno): UMA `scope.querySelectorAll("[data-colab-path]")` (seletor fixo; o path NUNCA entra em seletor CSS, a busca é por igualdade de atributo) e `getAttribute` em cada elemento: o 1º de um path fica no `Map`, o 2º (e os seguintes) o trocam por AMBIGUO. Sempre um `Map` NOVO (nunca remenda o velho); `ate = agora + 250` a cada montagem, inclusive a de "campo novo". Tem try/catch PRÓPRIO: se o DOM falha, esvazia o cache e devolve `null` = "não único" → contêiner (o mesmo que o `campoDoPath` faz hoje; o catch externo devolveria `null` e não enviaria nada).
+  - `ehCampoUnico(scope, candidato, path, cache)` (interno): sem `cache` é literalmente `campoDoPath(scope, path) === candidato`. Com `cache`: válido só se há `mapa`, `cache.scope === scope` e `agora < cache.ate`; senão monta. Consulta `mapa.get(path)`: AMBIGUO → `false` (contêiner, SEM remontar: um duplicado fixo não varre a cada quadro); o próprio candidato → aceito (com `scope.contains(candidato)` e `candidato.getAttribute(ATRIBUTO) === path` conferidos de novo, defesa barata: o chamador já garante as duas); outro elemento ou path desconhecido → remonta UMA vez na hora e consulta de novo (índice recém-montado nesta chamada não remonta outra vez). Relógio não finito (`performance.now()` não é número): zera o cache e confere por `campoDoPath`, como sem cache.
+  - Cabeçalho (regra 10) e JSDoc de `RECHECA_UNICO_MS`, `CacheEnvio` e `ancoraDoPonteiro` reescritos. O comentário de `RECHECA_UNICO_MS` diz: quem recebe confere a unicidade sozinho a cada render; um duplicado que aparece dentro dos 250 ms faz a seta SUMIR do outro lado, nunca cair em lugar errado. **Desvio de texto:** onde o brief diz "regra 6" (item 6 de "Como alguém fura isto?"), o código diz "regra 4" (a regra do cabeçalho do arquivo que trata campo repetido/ausente no recebimento; a regra 6 do cabeçalho é `elementFromPoint`). O comentário do caso 4 no teste ainda diz "regra 6" (não recomitei por isso).
+  - `pontoDaAncora` (quem recebe) NÃO foi tocado.
+- `src/components/shared/CursoresDoRegistro.tsx`: só comentários (cabeçalho e uma linha no efeito). A lógica é a da tentativa 1: um cache por efeito, passado a `ancoraDoPonteiro` em todo quadro, zerado em `aoSair`, em TODA `aoRolar` (antes do `if (!dentro) return`) e na limpeza do efeito.
+- Não tocados: `useCursoresAoVivo.ts`, `CursoresAoVivo.tsx`, `src/lib/mural/*`, `ColabPresenceOverlay.tsx`. Nenhum banco.
+
+## Testes (TDD: os casos novos falharam ANTES do código)
+Vermelho antes do código (rodado, um arquivo por vez): `colab-ancora-dom` 16 falhas de 120 (104 passaram: os 101 originais + 3 casos que já passavam, de caracterização: "a constante é de 250 ms", "o cálculo todo roda a cada chamada" e "caso 9, sem o 5º argumento"); `cursores-do-registro` 5 falhas de 46 (os 41 anteriores passaram). Não afirmo o motivo de cada vermelho: parte dos casos 3 a 8 vermelhou também porque `cache.mapa`/`cache.scope` não existiam. Os casos 4 e 9 são de caracterização em essência (o núcleo deles já valia com o cache de 1 entrada; o que falhou foram as asserções de estrutura e de contagem de varreduras).
+
+Verdes depois, um arquivo por vez, caminho literal, `DATABASE_URL` local, sem laço: `colab-ancora-dom` **120**, `cursores-do-registro` **46**, `cursores-do-registro-telas` **33**, `realtime-canais-drift` **19**, `ui-padroes-antidrift` **8**. NÃO rodei `mural-cursores*` nem `use-cursores-ao-vivo*` (a lista do brief tem 5 arquivos e nenhum arquivo deles foi tocado).
+
+### Os 101 originais não mudam
+`git diff --numstat 2088992f^ HEAD -- tests/unit/colab-ancora-dom.test.ts tests/unit/cursores-do-registro.test.ts` → **0 linhas removidas** nos dois (341 e 109 acrescentadas; `2088992f^` é o estado de antes da tentativa 1). Só o bloco de testes ACRESCENTADO pela tentativa 1 foi reescrito (no estado atual, comparado com o `2088992f`, ele aparece como removido/trocado); as 2 linhas de import do topo ficaram como a tentativa 1 deixou.
+
+### Testes da tentativa 1 adaptados (e por quê)
+- `colab-ancora-dom`: os 15 casos do bloco "cache de quem ENVIA (tentativa 1…)" foram substituídos por 19 no bloco "índice de quem ENVIA (tentativa 1b…)". Motivos: (a) `cache.el`/`cache.path` não existem mais (6 casos conferiam isso); (b) "trocar de candidato confere de novo na hora" é agora o CONTRÁRIO (virou o caso 1: 8 campos, 1 varredura); (c) "campo NÃO único … a chamada seguinte confere de novo" mudou: AMBIGUO fica no índice e não remonta dentro dos 250 ms (caso 3 e o caso "AMBIGUO dura até o fim do prazo"). Os outros (249/250 ms, duplicado dentro dos 250 ms, path mudou, removido, scope, sem 5º argumento, `criarCacheEnvio`/`zerarCacheEnvio`, filtros antes da unicidade) foram mantidos na ideia, agora com 2 ou mais campos e contagem de `querySelectorAll`.
+- `cursores-do-registro`: os 5 casos do bloco foram reescritos para a estrutura nova (`cache.mapa`/`cache.scope` no lugar de `cache.el`/`cache.path`, e a linha que enchia o cache à mão agora enche `scope` e `mapa`). O "de ponta a ponta" passou a visitar DOIS campos diferentes dentro dos 250 ms (1 varredura) e um terceiro quadro depois de 250 ms (2ª varredura).
+
+### Casos do brief e onde estão (colab-ancora-dom)
+1: 8 campos indo e voltando, 15 visitas em 150 ms, `querySelectorAll` 1 vez, cada um com chave e fração certas · 2: 249 ms vale, 250 ms varre, prazo renova · 3: duplicado antes de montar → AMBIGUO → contêiner, vizinho único ancora, sem nova varredura · 4: duplicado acrescentado dentro dos 250 ms → ainda manda `c:path`, `pontoDaAncora` com o duplicado = null (controle: sem duplicado desenha); o próprio duplicado remonta e cai no contêiner · 5: campo novo remonta na hora e ancora (e 5b: a remontagem renova o prazo) · 6: `setAttribute` para path livre e para path repetido · 7: removido (e volta dentro do prazo) e 7b: nó substituído por outro com o mesmo path (re-render) · 8: outro scope com o mesmo cache (interno × externo) · 9: sem o 5º argumento, 1 varredura por chamada. Extras: o path nunca entra em seletor (toda chamada usa o seletor fixo; paths `a"]b`, `x'y`, `__proto__`, `constructor`, com espaço, `]` e `[data-colab-path]` ancoram por igualdade), varredura que lança (não lança, contêiner, cache vazio, a seguinte tenta de novo), relógio NaN, `criarCacheEnvio`/`zerarCacheEnvio`, filtros anteriores (o índice nem monta).
+
+## Build e tipos
+`npm run build`: "✓ built in 22.45s" (sem erro; o código de saída não foi lido porque o `PIPESTATUS` não existe no zsh). `npx tsc --noEmit 2>&1 | grep TS2304`: vazio (contagem 0); nenhum erro de tipo em `ancora-dom` nem `CursoresDoRegistro`. Não rodei lint.
+
+## Não verificado
+- Nenhuma checagem de mutação (o brief proíbe script fora do vitest). Dois ramos não são observáveis por teste: a reconferência final `contains`/`getAttribute` dentro do `ehCampoUnico` (o chamador já garante as duas) e o `return false` do índice recém-montado quando o path não bate (só aconteceria com um candidato que não está no `querySelectorAll`).
+- Nada medido (nem tempo, nem contagem de `querySelectorAll` em navegador); nenhuma aplicação nem navegador subidos; 5190/5173/5191 não tocadas (o que está rodando na máquina é de outra sessão). Nada meu rodando no fim.
+
+## Preocupações para quem mede / revisa
+1. **Cada rolagem dentro do scope zera o índice** (herança da tentativa 1: o `aoRolar` zera): cada evento de scroll custa 1 varredura no quadro seguinte. Na medida 9c (ponteiro parado em rolagem, sem rolar) não pesa; na 6c (eu rolando) o envio é raro (A envia ~0,2 msg/s), então também pouco.
+2. **Nó trocado por um re-render** (mesmo path, elemento novo) custa 1 remontagem (caso 7b); se a tela recriar campos a cada render, o ganho cai para o da tentativa 0 nessas chamadas, mas nunca fica pior que ela.
+3. **Retenção:** o `Map` guarda referência forte a até ~1.108 elementos (inclusive nós já retirados do DOM) até a próxima remontagem, saída do ponteiro, rolagem ou limpeza do efeito (ponteiro parado dentro do scope por muito tempo). Desprezível, mas existe.
+4. **Duplicado que some dentro dos 250 ms** continua mandando contêiner até o prazo (índice velho, "na dúvida, não desenhar"); duplicado que SURGE dentro dos 250 ms é aceito por quem envia (`c:path`) e faz a seta sumir no outro lado: é o preço declarado.
+5. A medida a fazer é a mesma congelada (9c e 6c com `medida-setas.mjs --campos`, mais a contagem de `querySelectorAll` por segundo); a previsão do brief é ≲ 4 varreduras/s na varredura de campos. Quem RECEBE (8c) não mudou: continua da tentativa 2.
