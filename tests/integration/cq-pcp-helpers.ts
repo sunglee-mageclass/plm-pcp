@@ -5,11 +5,11 @@
  * Migrations da frente (ida / volta, LIFO na volta: 999920_down -> 999910_down -> 999900_down):
  *   999900 = Config da Loja (4 interruptores) + tabela `producao_cq_pcp` + RPCs `salvar_cq_pcp` / `reabrir_cq_pcp`;
  *   999910 = so catalogo: `_auditoria_numjson_ok` mostra `linhas` e `rev` para quem nao ve custo;
- *   999920 = (Tarefa 5, ainda nao existe) gatilhos que devolvem o CQ do PCP a "pendente" quando a Expedicao e desfeita.
+ *   999920 = `fn_rebaixa_cq_pcp` + 5 gatilhos que devolvem o CQ do PCP a "pendente" quando a Expedicao e desfeita (Tarefa 5).
  * Cada migration e conferida pela SUA sentinela (o estado vivo da funcao), nunca pelo numero do arquivo:
  *   999900 viva = `_salvar_cq_pcp_core` existe e NAO esta no texto NEUTRO do `_down`;
  *   999910 viva = `_auditoria_numjson_ok` no texto `0562e18f...`;
- *   999920 viva = o arquivo existe e `fn_rebaixa_cq_pcp` existe e NAO esta no NEUTRO (`NEUTRO_REBAIXA`, a Tarefa 5 preenche).
+ *   999920 viva = o arquivo existe e `fn_rebaixa_cq_pcp` existe e NAO esta no texto NEUTRO do `_down` (`NEUTRO_REBAIXA`, md5 de pg_get_functiondef).
  * ATENCAO: a sentinela diz "viva", nao "igual ao arquivo de hoje". Se a frente esta viva no `postgres` e o arquivo foi editado, desfaca antes
  * (os `_down` em LIFO) e reaplique; o teste `vivo_igual_ao_arquivo` (cq-pcp-ciclo) acusa o texto velho.
  */
@@ -53,15 +53,16 @@ export const MD5_CQ_PCP = {
   configLoja999900: "7bfbf7431d63bddab711878ce6adefb5",
 } as const;
 
-/** md5 do texto NEUTRO de `fn_rebaixa_cq_pcp` (999920, Tarefa 5). `null` enquanto a Tarefa 5 nao a escreve: a sentinela vira "a funcao existe". */
-export const NEUTRO_REBAIXA: string | null = null;
+/** md5 (pg_get_functiondef) do texto NEUTRO de `fn_rebaixa_cq_pcp` = o que o `_down` da 999920 deixa. Bate com o cabecalho ACCEPTED-MD5 da migration (cq-pcp-ciclo confere). */
+export const NEUTRO_REBAIXA: string | null = "a781e5ec49435577d61dac26d00c3e14";
 
-/** O arquivo da 999920 (ida) e o seu `_down`, se ja existirem no repositorio (a Tarefa 5 os cria). */
-export function arquivos999920(): { ida: string; down: string } | null {
+/** Os arquivos da 999920: ida, `_down` (FREIO: troca o corpo por RETURN NULL) e `_down_drop` (opcional, apaga os 5 gatilhos e a funcao), se existirem no repositorio. */
+export function arquivos999920(): { ida: string; down: string; drop: string } | null {
   const ida = readdirSync(ROOT + "supabase/migrations").find((n) => n.startsWith("20261231999920_") && n.endsWith(".sql"));
   const down = readdirSync(ROOT + "supabase/rollback").find((n) => n.startsWith("20261231999920_") && n.endsWith("_down.sql"));
-  if (!ida || !down) return null;
-  return { ida: `supabase/migrations/${ida}`, down: `supabase/rollback/${down}` };
+  const drop = readdirSync(ROOT + "supabase/rollback").find((n) => n.startsWith("20261231999920_") && n.endsWith("_down_drop.sql"));
+  if (!ida || !down || !drop) return null;
+  return { ida: `supabase/migrations/${ida}`, down: `supabase/rollback/${down}`, drop: `supabase/rollback/${drop}` };
 }
 
 /** md5(pg_get_functiondef) vivo; `null` se a funcao nao existe. */
