@@ -1373,7 +1373,7 @@ function PlanejamentoDetailConteudo({
     draft, baseDraft, bomBaseObrig, ficha.carregado, ficha.podeEditar, ficha.estado, podeEditarDev, refEditavel, podeEditarPlanejamento, podeEditarPreco, editaAtacado,
     moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,
   ]);
-  const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
+  const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig, dicaCadastro } = usePlanejamentoSave({
     conferirGradeRef, nomeCorCompradoRef,
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
@@ -2870,7 +2870,7 @@ function PlanejamentoDetailConteudo({
         {!perm.sheetSomenteLeitura && (() => {
           const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo, decididasNaRecusa: recusaObrigMemoriaRef.current?.decididas ?? [], decididasAgora: decididasAoVivo });
           // só a RECUSA do Salvar (a que traz o título "Para salvar, preencha") é alerta para o leitor de tela; o aviso fixo da etapa é só um status
-          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} />;
+          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} dica={aviso.titulo !== undefined ? dicaCadastro : null} />;
         })()}
         <div className="shrink-0 border-t bg-background px-4 py-3 flex flex-wrap items-center gap-2">
           {/* Voltar: ESQUERDA — ícone no mobile, texto no desktop. */}

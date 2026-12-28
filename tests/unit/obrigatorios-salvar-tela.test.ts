@@ -378,7 +378,9 @@ describe("âncoras de fonte — correção do item A", () => {
 
   it("M-6: o aviso da tela marca como alerta SÓ a recusa do Salvar (o título 'Para salvar, preencha')", () => {
     const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
-    expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\} \/>/);
+    expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\}( dica=\{aviso\.titulo !== undefined \? dicaCadastro : null\})? \/>/);
+    // correção 2 do Deploy E: a dica do cadastro (escolher a Categoria) só acompanha a RECUSA, nunca o aviso fixo
+    expect(f).toContain("dica={aviso.titulo !== undefined ? dicaCadastro : null}");
   });
 
   it("M-5: o aviso da tela guarda o que o rascunho decidia QUANDO a recusa chegou e passa isso, com o que decide agora, ao `avisoDoSalvar`", () => {
