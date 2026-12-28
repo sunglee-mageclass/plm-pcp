@@ -76,11 +76,11 @@
 - **Códigos SKU automáticos de 2 caracteres + unicidade nos 3 cadastros (Deploy D Item 0; `20261231920000_codigos_sku_auto_2chars_unicidade`):**
   Fornecedores (`cadastro.servico.tsx`) e Cor apelido (`cadastro.atributos.tsx` › `AttributeTab` `extraText.autoCodigo2`) usam `maxLength={2}`, mostram prévia do próximo código livre (`src/lib/codigo-sku-auto.ts`: `00..99 → A0..Z9 → AA..ZZ → 0A..9Z`, 1.296 combinações) quando vazio ao criar (fonte oficial atômica no servidor com `pg_advisory_xact_lock`), validam `<= 2` chars e alertam/bloqueiam duplicidade na loja mostrando o nome de quem já usa (também traduzido em `erro-mensagem.ts`). Cor base (`cores`) segue manual e ganha a mesma validação de unicidade por loja. **Decisão fechada do dono:** **PROIBIDO** botão de reorganizar/regerar em massa ou backfill automático — o ajuste de códigos antigos é manual, um por um, e legado de 3 caracteres (ex.: `cores_apelido`) não trava ao editar outros campos sem alterar `sigla_sku`. Detalhes da migration e volta LIFO em `docs/regras/ref-e-sku.md`.
 
-## Campos obrigatórios no Importar dados (Deploy E, em construção; R7; `campos-obrigatorios.md`)
+## Campos obrigatórios no Importar dados (Deploy E, no ar desde o 70º (28/dez); R7; `campos-obrigatorios.md`)
 
 - **Criar** item novo não leva a trava. O Importar "complementar" (`importar_modelo_linha` com `_alvo_id`; `importar_produto_linha` em produto existente que já tem card) leva a **trava dura por linha**, sem a regra 3: a planilha tem de trazer todos os obrigatórios que faltam naquele card. A linha recusada vira erro DAQUELA linha no relatório e as outras gravam. Lista tipo Excel do Planejamento: trava dura (os dois caminhos).
 
-## Id de cadastro de outra loja é recusado (Deploy E, parte (b) segurança, em construção; `20261231999801`, `999802`)
+## Id de cadastro de outra loja é recusado (Deploy E, parte (b) segurança, no ar desde o 70º (28/dez); `20261231999801`, `999802`)
 
 - Card, produto (Acabado e Importado) e as variantes dos dois NÃO aceitam id de cadastro de outra loja (cor, cor apelido, grupo, categoria, subcategorias, empresa, representante, coleção, linha, mix…): recusa `P0001 loja_diferente: <coluna>`, a MESMA para id de outra loja e id que não existe (sem oráculo), por QUALQUER caminho (RPC, Importar dados, Replicar, UPDATE direto), porque a trava é gatilho de tabela. A tela traduz em `erro-mensagem.ts` ("Esse item é de outra loja e não pode ser usado aqui. Recarregue a tela e escolha de novo."). Lista dos 40 pares e a regra "FK nova de card/produto para cadastro entra no gatilho": `seguranca.md`.
 - Cadastro novo ligado a card ou produto por FK: o par entra no gatilho (a catraca `seg-b-loja-fk-drift.test.ts` falha senão). Cadastro sem `tenant_id` não entra.

@@ -108,12 +108,12 @@
   PRIV-2 da S1 só cobriu o `postgres`. Tabela criada pelo painel nasce aberta para anon (reabre o ANON-3) e faz a pós-condição da
   S5 recusar. Mudar o default ACL do `supabase_admin` é frente própria (exige o papel dono).
 
-## Campos obrigatórios: quem pode chamar o quê (Deploy E, em construção; `campos-obrigatorios.md`)
+## Campos obrigatórios: quem pode chamar o quê (Deploy E, no ar desde o 70º (28/dez); `campos-obrigatorios.md`)
 
 - Toda `_obrig_*` e todo `_core` novo têm `REVOKE EXECUTE … FROM PUBLIC, anon, authenticated` (invariante 9). **A ÚNICA `_obrig_*` concedida a `authenticated` é `_obrig_conferir_direto`**: o gatilho das gravações diretas é INVOKER (roda como quem gravou) e a chama; sem esse GRANT o gatilho não funcionaria. Por isso ela é a mais defensiva: DEFINER com `search_path = public`, sem login devolve `false` sem olhar nada, só julga card da loja de `get_user_tenant_id()` (qualquer loja, se super admin) e lê a loja da conta de `modelos.tenant_id` no banco, nunca do JSON. O gatilho em si não tem cópia da regra.
 - Ninguém passa por cima da trava, nem super admin (C14). A lista de campos que a loja pode exigir só o super admin grava (`obrig_definir_permitidos`; tabela sem policy de escrita). Revogar escrita direta (`modelo_etiquetas`) fica com o dono; o gatilho fecha o furo sem tirar acesso.
 
-## Revisão de segurança, parte (b) (Deploy E, em construção; migrations `20261231999800…999890`)
+## Revisão de segurança, parte (b) (Deploy E, no ar desde o 70º (28/dez); migrations `20261231999800…999890`)
 
 > Ida, volta e o que cada `_down` recusa: `deploys-e-volta.md`. Telas e textos: as áreas citadas em cada item.
 

@@ -48,7 +48,7 @@ unitário; "Vincular" lista só OCs encomendadas do mesmo fornecedor (e moeda); 
 (d) OC parcialmente recebida continua em Encomendadas. Testes: `tests/unit/r13-*.test.ts` (puros/render) e `tests/integration/urg-r13-*`
 (cópia local, txn revertida; gancho `URG_R13_TXN=1`). Ida/volta/Passo 0: ver "Onda 2 › R13" na seção da Camada intermediária.
 
-## A OC manda na grade do produto e do card (Deploy E, parte d, "E2"; em construção — migration `20261231999740`; detalhe das classes em `produto-acabado-importado.md`)
+## A OC manda na grade do produto e do card (Deploy E, parte d, "E2"; no ar desde o 70º (28/dez) — migration `20261231999740`; detalhe das classes em `produto-acabado-importado.md`)
 
 `salvar_oc_p_acabado_itens`/`salvar_oc_importado_itens`, por item COM produto e NÃO recebido (a OC é o dono `oc`):
 1. **Proporção:** cada cor da pedida é conferida contra a `grade_proporcao` do item (`grade_fora_proporcao`; a tela marca a cor com "Usar sugestão"; o campo "Total" de cada cor refaz a pedida pela proporção; o Salvar fica bloqueado com "Verifique a proporção."). Item recebido não confere.
@@ -63,7 +63,7 @@ unitário; "Vincular" lista só OCs encomendadas do mesmo fornecedor (e moeda); 
 
 ⚠️ **M-3 (resíduo aceito):** "Adicionar produto" na OC e "Fazer pedido" do MESMO produto ao mesmo tempo podem dar 40P01 raro (as duas pegam produto e item em ordens diferentes); nada grava errado, repetir resolve. Ver `colaboracao-e-carga.md`.
 
-## Item recebido não se desliga nem troca de produto (Deploy E, parte (b) segurança, em construção; migration `20261231999808`; telas nas Tarefas 16 e 18)
+## Item recebido não se desliga nem troca de produto (Deploy E, parte (b) segurança, no ar desde o 70º (28/dez); migration `20261231999808`; telas nas Tarefas 16 e 18)
 
 - **Regra (dono, "a grade real manda"):** item de OC com `status = 'recebido'` (o status do ITEM, o mesmo critério de `_grade_comprado_dono` e de `item_recebido_nao_sai`) não troca nem zera o produto. Gatilho `trg_aae_item_recebido_produto` (BEFORE UPDATE do produto, em `ocs_p_acabado_itens` e `ocs_importado_itens`; função `fn_seg_item_recebido_produto`): com JWT, `OLD.produto` preenchido e `NEW.produto` diferente com `OLD.status = 'recebido'` recusa com `P0001 item_recebido_produto` (vale para o super admin; sem JWT, kit e reset de loja passam). `NEW` é sempre o retorno do gatilho (não é o molde de DELETE da 999807).
 - **O que segue permitido:** Salvar da OC regravando o MESMO produto; ligar um item AVULSO legado já recebido a um produto (NULL → produto, só cria grade real; a partir daí o vínculo é irreversível); item ainda encomendado desliga e troca como sempre (o produto volta a `livre`).

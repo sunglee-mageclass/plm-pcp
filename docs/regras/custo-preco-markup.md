@@ -106,6 +106,6 @@
   08382539; a coluna fica) → `100000_down_drop` opcional.
 - **Preço e Custos sem "Consumo de tecido" (Deploy C):** a linha "Consumo de tecido" saiu inteira de `PrecoTabela.tsx` (e `PlanejamentoDetail.tsx` não usa mais `consumo_tecido`/`tecidoMaisCaro` na estimativa). A base do custo de tecido é sempre a soma dos tecidos da ficha (previsto) ou do CAD (real); `custoSimulado` em `src/lib/preco.ts` e `limparCustoSim` em `helpers.ts` seguem compatíveis com registros legados sem alterar o banco. Teste: `tests/unit/preco-tabela-sem-consumo.test.ts`.
 
-## E2: custo fechado × grade do comprado (Deploy E, parte d, em construção)
+## E2: custo fechado × grade do comprado (Deploy E, parte d, no ar desde o 70º (28/dez))
 
 O espelho da grade (produto↔card, `produto-acabado-importado.md`) passa por `_e1_grade_gravar` e herda `trg_aab_custo_fechado`: com o custo do card fechado, mudar a grade pelo produto ou pelo card é recusado. Já a OC (E-d3) continua editável com o custo fechado, MAS a grade dela não chega ao produto nem ao card até o custo ser reaberto; ao reabrir, a OC passa a valer na hora e reabrir NUNCA é barrado pela grade (`oc-varios-produtos.md`, item 6). O acerto da ida roda sem login e portanto NÃO é barrado por preço fechado: o Passo 0 lista os preços que ele mudaria (`deploys-e-volta.md`, procedimento 3).

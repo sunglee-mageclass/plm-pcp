@@ -1,4 +1,4 @@
-# Campos obrigatórios em 2 níveis (Deploy E, em construção: NÃO está no ar)
+# Campos obrigatórios em 2 níveis (Deploy E, no ar desde o 70º, 28/dez)
 
 > **Quando vai ao ar (dono, 26/dez):** pronto no código, mas NÃO sai sozinho. O Deploy E é UM deploy só, no fim da frente, com as 5 partes na ordem (a) campos obrigatórios → (c) card nasce no Desenvolvimento → (d) grade PA/PI ↔ card em mão dupla → (b) revisão de segurança → (e) setas ao vivo em todas as telas. As migrations das partes seguintes entram DEPOIS da `999600` na ida (e saem antes dela na volta).
 

@@ -104,3 +104,10 @@
   `salvar_card_planejamento` inclui `data_lancamento_real` em `c_header_ok`; `BulkEditDialog` tem checkbox+`DateField` separados para planejada e real; Grade do Planejamento (`src/lib/produto-grade/*`) exibe `data_lancamento` (planejada) e coluna `data_lancamento_real` editável (`tipo="date"`, `dono="planejamento"`).
   Em **Expedição › Lançamentos** (`expedicao.lancamentos.tsx` + `DatasLancamentoBadges.tsx`), o card exibe ambos os badges (**Planejado** borda amarela `border-amber-400` e **Real** borda verde `border-emerald-500`) e o filtro De/Até escolhe a base **Real** (padrão) ou **Planejada**.
   **Volta LIFO:** SITE → `850000_down` → `840000_down` (só catálogo, coluna/gatilho inertes) → `840000_down_drop` (opcional, horário calmo; com dados exige SET de sessão `app.confirmo_apagar_data_lancamento_real='sim'`).
+
+## CQ do PCP (Deploy F, em desenho: NÃO está no ar)
+
+- **Não existe CQ na Expedição.** A antiga tela de CQ virou a **Expedição** (59º, só o rótulo; as rotas `expedicao.cq.*` e a chave de permissão `producao_cq` continuam). O CQ do PCP do Deploy F é o ÚNICO CQ: nunca chamar a Expedição de "CQ da Expedição".
+- Decisões do dono (27/dez, não reperguntar): o CQ do PCP só vale para produto JÁ RECEBIDO na Expedição; depois de confirmado, reabre por um botão **"Reabrir"**; quem preenche tem **permissão própria** (não herda de outra tela).
+- Desenho pedido (23/dez): aba "CQ" em PCP com lista (filtros coleção, subcoleção, lançamento, categoria, subcategoria; agrupar por tecido e por confirmado × pendente) e Sheet com nome, molde, REF, proporção, grade real e a tabela digitável "Medidas da Peça" (cm × tamanhos; OMBRO A OMBRO, BUSTO, CINTURA, QUADRIL, COMPRIMENTO TOTAL + linha manual), Confirmar/Cancelar.
+- Em aberto para o brainstorming do Deploy F: confirmar e reabrir com a mesma permissão ou separadas; Auditoria (toda ação com autor); medidas em PA/PI.
