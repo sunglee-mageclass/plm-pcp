@@ -1,0 +1,750 @@
+micro: {"campos_visiveis":9,"profundidade_ancestrais_campo_ate_scope":{"min":12,"mediana":12,"max":17},"nos_data_colab_path":1108,"nos_do_scope":26076,"pontoDaAncora_campo_us":656.5,"pontoDaAncora_tela_us":1.7,"ancoraDoPonteiro_campo_us":394,"ancoraDoPonteiro_tela_us":1.5,"qsa_data_colab_path_us":237.7,"qsa_mais_laco_getAttribute_us":417.8,"getComputedStyle_1x_us":0.4,"subir_ancestrais_getComputedStyle_us":5.7,"getBoundingClientRect_1x_us":0.6,"elementFromPoint_1x_us":260.5}
+== rep 1: fase base ==
+gate rep1 base: setas em A = 0 (ok)
+[12:16:37 AM] rep1 base aquecimento_descartar/sem: script 4.79 ms/s, 0.08 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:16:41 AM] rep1 base w9c_aquecer/sem: script 9.12 ms/s, 0.15 ms/quadro, commits 0.99/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:16:53 AM] rep1 base w9c/perfil: script 8.68 ms/s, 0.14 ms/quadro, commits 1.1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 70 KB
+[12:17:04 AM] rep1 base w9c/sem: script 8.52 ms/s, 0.14 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:17:16 AM] rep1 base w9c/conta: script 7.69 ms/s, 0.13 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:17:20 AM] rep1 base w8c_aquecer/sem: script 4.9 ms/s, 0.08 ms/quadro, commits 0.99/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:17:31 AM] rep1 base w8c/perfil: script 5.49 ms/s, 0.09 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 64 KB
+[12:17:43 AM] rep1 base w8c/sem: script 6.21 ms/s, 0.1 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:17:54 AM] rep1 base w8c/conta: script 6.71 ms/s, 0.11 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+== rep 1: fase com ==
+gate rep1 com: setas em A = 1 (ok)
+[12:18:24 AM] rep1 com aquecimento_descartar/sem: script 9.95 ms/s, 0.17 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:18:28 AM] rep1 com w9c_aquecer/sem: script 29.61 ms/s, 0.49 ms/quadro, commits 0.99/s, msgs rec 0/s env 7.95/s, setas 0/12, long 0
+[12:18:40 AM] rep1 com w9c/perfil: script 13.32 ms/s, 0.22 ms/quadro, commits 1.1/s, msgs rec 0/s env 7.99/s, setas 0/40, long 0, perfil 67 KB
+[12:18:51 AM] rep1 com w9c/sem: script 25.16 ms/s, 0.42 ms/quadro, commits 1/s, msgs rec 0/s env 7.89/s, setas 0/40, long 0
+[12:19:02 AM] rep1 com w9c/conta: script 27.39 ms/s, 0.46 ms/quadro, commits 1/s, msgs rec 0/s env 7.89/s, setas 0/40, long 0
+[12:19:07 AM] rep1 com w8c_aquecer/sem: script 125.78 ms/s, 2.08 ms/quadro, commits 34.56/s, msgs rec 15.95/s env 0/s, setas 12/12, long 0
+[12:19:18 AM] rep1 com w8c/perfil: script 103.92 ms/s, 1.71 ms/quadro, commits 36.76/s, msgs rec 15.98/s env 0/s, setas 40/40, long 0, perfil 82 KB
+[12:19:29 AM] rep1 com w8c/sem: script 127.87 ms/s, 2.13 ms/quadro, commits 38.72/s, msgs rec 15.77/s env 0/s, setas 40/40, long 0
+[12:19:41 AM] rep1 com w8c/conta: script 124.23 ms/s, 2.07 ms/quadro, commits 37.65/s, msgs rec 15.88/s env 0/s, setas 40/40, long 0
+== rep 2: fase com ==
+gate rep2 com: setas em A = 1 (ok)
+[12:20:10 AM] rep2 com aquecimento_descartar/sem: script 8.54 ms/s, 0.14 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:20:14 AM] rep2 com w9c_aquecer/sem: script 25.67 ms/s, 0.43 ms/quadro, commits 0.99/s, msgs rec 0/s env 7.95/s, setas 0/12, long 0
+[12:20:25 AM] rep2 com w9c/sem: script 25.23 ms/s, 0.42 ms/quadro, commits 1/s, msgs rec 0/s env 7.89/s, setas 0/40, long 0
+[12:20:37 AM] rep2 com w9c/conta: script 25.46 ms/s, 0.42 ms/quadro, commits 1/s, msgs rec 0/s env 7.88/s, setas 0/40, long 0
+[12:20:48 AM] rep2 com w9c/perfil: script 14.47 ms/s, 0.24 ms/quadro, commits 1/s, msgs rec 0/s env 7.99/s, setas 0/40, long 0, perfil 65 KB
+[12:20:52 AM] rep2 com w8c_aquecer/sem: script 129.56 ms/s, 2.14 ms/quadro, commits 39.36/s, msgs rec 15.88/s env 0/s, setas 12/12, long 0
+[12:21:04 AM] rep2 com w8c/sem: script 122.21 ms/s, 2.03 ms/quadro, commits 39.25/s, msgs rec 15.78/s env 0/s, setas 40/40, long 0
+[12:21:15 AM] rep2 com w8c/conta: script 121.44 ms/s, 2.02 ms/quadro, commits 37.86/s, msgs rec 15.78/s env 0/s, setas 40/40, long 0
+[12:21:26 AM] rep2 com w8c/perfil: script 106.73 ms/s, 1.76 ms/quadro, commits 40.47/s, msgs rec 15.89/s env 0/s, setas 40/40, long 0, perfil 82 KB
+== rep 2: fase base ==
+gate rep2 base: setas em A = 0 (ok)
+[12:21:56 AM] rep2 base aquecimento_descartar/sem: script 8.91 ms/s, 0.15 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:22:00 AM] rep2 base w9c_aquecer/sem: script 17.51 ms/s, 0.29 ms/quadro, commits 0.99/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:22:11 AM] rep2 base w9c/sem: script 16.04 ms/s, 0.27 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:22:23 AM] rep2 base w9c/conta: script 16.09 ms/s, 0.27 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:22:34 AM] rep2 base w9c/perfil: script 6.65 ms/s, 0.11 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 64 KB
+[12:22:38 AM] rep2 base w8c_aquecer/sem: script 7.1 ms/s, 0.12 ms/quadro, commits 0.99/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:22:50 AM] rep2 base w8c/sem: script 7.01 ms/s, 0.12 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:23:01 AM] rep2 base w8c/conta: script 7.65 ms/s, 0.13 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:23:12 AM] rep2 base w8c/perfil: script 5.61 ms/s, 0.09 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 66 KB
+== rep 3: fase base ==
+gate rep3 base: setas em A = 0 (ok)
+[12:23:45 AM] rep3 base aquecimento_descartar/sem: script 9.08 ms/s, 0.15 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:23:50 AM] rep3 base w9c_aquecer/sem: script 17.78 ms/s, 0.29 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:24:01 AM] rep3 base w9c/conta: script 15.59 ms/s, 0.26 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:24:12 AM] rep3 base w9c/perfil: script 6.91 ms/s, 0.11 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 64 KB
+[12:24:24 AM] rep3 base w9c/sem: script 15.67 ms/s, 0.26 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:24:28 AM] rep3 base w8c_aquecer/sem: script 9.89 ms/s, 0.17 ms/quadro, commits 0.99/s, msgs rec 0/s env 0/s, setas 0/12, long 0
+[12:24:39 AM] rep3 base w8c/conta: script 7.81 ms/s, 0.13 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+[12:24:51 AM] rep3 base w8c/perfil: script 4.83 ms/s, 0.08 ms/quadro, commits 1.1/s, msgs rec 0/s env 0/s, setas 0/40, long 0, perfil 63 KB
+[12:25:02 AM] rep3 base w8c/sem: script 8.75 ms/s, 0.15 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/40, long 0
+== rep 3: fase com ==
+gate rep3 com: setas em A = 1 (ok)
+[12:25:31 AM] rep3 com aquecimento_descartar/sem: script 8.99 ms/s, 0.15 ms/quadro, commits 1/s, msgs rec 0/s env 0/s, setas 0/16, long 0
+[12:25:35 AM] rep3 com w9c_aquecer/sem: script 27.54 ms/s, 0.45 ms/quadro, commits 0.99/s, msgs rec 0/s env 7.96/s, setas 0/12, long 0
+[12:25:47 AM] rep3 com w9c/conta: script 23.02 ms/s, 0.38 ms/quadro, commits 1.1/s, msgs rec 0/s env 7.89/s, setas 0/40, long 0
+[12:25:58 AM] rep3 com w9c/perfil: script 13.11 ms/s, 0.22 ms/quadro, commits 1/s, msgs rec 0/s env 7.99/s, setas 0/40, long 0, perfil 65 KB
+[12:26:09 AM] rep3 com w9c/sem: script 25.05 ms/s, 0.42 ms/quadro, commits 1/s, msgs rec 0/s env 7.88/s, setas 0/40, long 0
+[12:26:14 AM] rep3 com w8c_aquecer/sem: script 120.84 ms/s, 2.01 ms/quadro, commits 34.49/s, msgs rec 15.92/s env 0/s, setas 12/12, long 0
+[12:26:25 AM] rep3 com w8c/conta: script 132.94 ms/s, 2.21 ms/quadro, commits 38.7/s, msgs rec 15.76/s env 0/s, setas 40/40, long 0
+[12:26:36 AM] rep3 com w8c/perfil: script 102.65 ms/s, 1.69 ms/quadro, commits 33.96/s, msgs rec 15.98/s env 0/s, setas 40/40, long 0, perfil 83 KB
+[12:26:48 AM] rep3 com w8c/sem: script 128.12 ms/s, 2.13 ms/quadro, commits 37.77/s, msgs rec 15.79/s env 0/s, setas 40/40, long 0
+fim; dados em /private/tmp/claude-501/s/466887887068/scratchpad/ab/run/ab-1b-r1-perfil-dados.json
+
+######## w9c (com companhia; 3 reps; janela de 10.22 s do perfil; ocupado 58.47 ms/s, ocioso 921.03 ms/s)
+-- top 20 SELF (ms/s, media das reps)
+| funcao | com ms/s | min | max |
+|---|---|---|---|
+| querySelectorAll (nativo) | 5.62 | 5.54 | 5.68 |
+| (anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.87 | 0.46 | 1.3 |
+| getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.73 | 0.71 | 0.76 |
+| montarIndice (/src/lib/colab/ancora-dom.ts:39) | 0.66 | 0.57 | 0.76 |
+| SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.6 | 0.55 | 0.68 |
+| batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.47 | 0.35 | 0.56 |
+| getAttribute (nativo) | 0.39 | 0.16 | 0.52 |
+| getListener (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.29 | 0.24 | 0.38 |
+| ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91) | 0.27 | 0.25 | 0.28 |
+| getBoundingClientRect (nativo) | 0.25 | 0.16 | 0.34 |
+| ehCampoUnico (/src/lib/colab/ancora-dom.ts:57) | 0.21 | 0.13 | 0.28 |
+| StoreClock (/src/components/shared/StoreClock.tsx:7) | 0.2 | 0.16 | 0.24 |
+| requestAnimationFrame (nativo) | 0.19 | 0.11 | 0.26 |
+| ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117) | 0.19 | 0.11 | 0.25 |
+| dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.19 | 0.11 | 0.28 |
+| calcular (/src/components/shared/CursoresDoRegistro.tsx:32) | 0.15 | 0.11 | 0.19 |
+| getEventTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.12 | 0.1 | 0.14 |
+| dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.11 | 0.02 | 0.23 |
+| aoMover (/src/components/shared/CursoresDoRegistro.tsx:44) | 0.06 | 0.01 | 0.12 |
+| exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217) | 0.05 | 0.03 | 0.09 |
+-- top 20 TOTAL (inclusivo)
+| funcao | com ms/s | min | max |
+|---|---|---|---|
+| querySelectorAll (nativo) | 5.62 | 5.54 | 5.68 |
+| calcular (/src/components/shared/CursoresDoRegistro.tsx:32) | 4.59 | 4.55 | 4.63 |
+| ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117) | 4.31 | 4.26 | 4.4 |
+| dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 3.6 | 3.02 | 4.25 |
+| ehCampoUnico (/src/lib/colab/ancora-dom.ts:57) | 3.59 | 3.57 | 3.63 |
+| dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 3.49 | 3 | 4 |
+| montarIndice (/src/lib/colab/ancora-dom.ts:39) | 3.37 | 3.33 | 3.45 |
+| loop (nativo) | 3.24 | 3.18 | 3.34 |
+| dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 2.62 | 2.18 | 3.2 |
+| batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 2.43 | 2.07 | 3.02 |
+| (anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 1.96 | 1.56 | 2.45 |
+| findInstanceBlockingEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.81 | 0.76 | 0.87 |
+| getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.73 | 0.71 | 0.76 |
+| findInstanceBlockingTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.71 | 0.69 | 0.75 |
+| performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2) | 0.68 | 0.62 | 0.81 |
+| performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.67 | 0.6 | 0.79 |
+| performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.67 | 0.6 | 0.79 |
+| SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.61 | 0.55 | 0.7 |
+| renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.58 | 0.52 | 0.7 |
+| runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.58 | 0.52 | 0.69 |
+-- por arquivo (self | total)
+{"self":{"ancora-dom.ts":1.37,"CursoresDoRegistro.tsx":0.21,"CursoresAoVivo.tsx":0,"useCursoresAoVivo.ts":0.03,"lib/mural (cursor.ts, ancora.ts)":0.03,"react-dom":3.81,"react (jsxDEV, hooks)":0.08,"tanstack-query":0.07,"supabase/realtime":0.02,"app (outros arquivos de src)":0.2,"outros (node_modules/chunks)":0.08,"nativo":6.72,"program":43.37,"gc":2.48,"idle":921.03},"total":{"ancora-dom.ts":4.32,"CursoresDoRegistro.tsx":4.82,"CursoresAoVivo.tsx":0,"useCursoresAoVivo.ts":0.12,"lib/mural (cursor.ts, ancora.ts)":0.1,"react-dom":4.29,"react (jsxDEV, hooks)":0.08,"tanstack-query":0.08,"supabase/realtime":0.03,"app (outros arquivos de src)":0.36,"outros (node_modules/chunks)":0.08}}
+-- nativas (self | total)
+{"self":{"querySelectorAll":5.62,"querySelector":0,"getAttribute":0.39,"getComputedStyle":0.03,"getBoundingClientRect":0.25,"elementFromPoint":0,"contains":0.04,"closest":0.04,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0},"total":{"querySelectorAll":5.62,"querySelector":0,"getAttribute":0.39,"getComputedStyle":0.03,"getBoundingClientRect":0.25,"elementFromPoint":0,"contains":0.04,"closest":0.04,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0}}
+-- urls com mais self: [["(nativo)",973.6],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js",3.81],["/src/lib/colab/ancora-dom.ts",1.37],["/src/components/shared/CursoresDoRegistro.tsx",0.21],["/src/components/shared/StoreClock.tsx",0.2],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js",0.08],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js",0.07],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/chunk-W27D34VU.js",0.06],["/src/hooks/useCursoresAoVivo.ts",0.03],["/src/lib/mural/cursor.ts",0.03],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/lucide-react.js",0.02],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@supabase_supabase-js.js",0.02],["/@react-refresh",0.01]]
+-- base: ocupado 41.29 ms/s, ocioso 927.85 ms/s
+-- top 20 DELTA SELF (com - base)
+| funcao | com | base | delta |
+|---|---|---|---|
+| querySelectorAll (nativo) | 5.62 | 3.13 | 2.49 |
+| montarIndice (/src/lib/colab/ancora-dom.ts:39) | 0.66 | 0 | 0.66 |
+| getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.73 | 0.34 | 0.4 |
+| getAttribute (nativo) | 0.39 | 0 | 0.39 |
+| (anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.87 | 0.59 | 0.29 |
+| ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91) | 0.27 | 0 | 0.27 |
+| ehCampoUnico (/src/lib/colab/ancora-dom.ts:57) | 0.21 | 0 | 0.21 |
+| ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117) | 0.19 | 0 | 0.19 |
+| calcular (/src/components/shared/CursoresDoRegistro.tsx:32) | 0.15 | 0 | 0.15 |
+| getBoundingClientRect (nativo) | 0.25 | 0.11 | 0.14 |
+| SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.6 | 0.48 | 0.12 |
+| getEventTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.12 | 0.05 | 0.07 |
+| dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.11 | 0.04 | 0.07 |
+| batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.47 | 0.41 | 0.06 |
+| requestAnimationFrame (nativo) | 0.19 | 0.13 | 0.06 |
+| aoMover (/src/components/shared/CursoresDoRegistro.tsx:44) | 0.06 | 0 | 0.06 |
+| closest (nativo) | 0.04 | 0 | 0.04 |
+| setTimeout (nativo) | 0.04 | 0 | 0.04 |
+| dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.04 | 0.01 | 0.04 |
+| contains (nativo) | 0.04 | 0 | 0.04 |
+-- top 20 DELTA TOTAL
+| funcao | com | base | delta |
+|---|---|---|---|
+| calcular (/src/components/shared/CursoresDoRegistro.tsx:32) | 4.59 | 0 | 4.59 |
+| ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117) | 4.31 | 0 | 4.31 |
+| ehCampoUnico (/src/lib/colab/ancora-dom.ts:57) | 3.59 | 0 | 3.59 |
+| montarIndice (/src/lib/colab/ancora-dom.ts:39) | 3.37 | 0 | 3.37 |
+| querySelectorAll (nativo) | 5.62 | 3.13 | 2.49 |
+| dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 3.6 | 2.9 | 0.7 |
+| dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 3.49 | 2.85 | 0.64 |
+| dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 2.62 | 2.16 | 0.47 |
+| batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 2.43 | 1.97 | 0.46 |
+| findInstanceBlockingEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.81 | 0.36 | 0.45 |
+| getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.73 | 0.34 | 0.4 |
+| getAttribute (nativo) | 0.39 | 0 | 0.39 |
+| (anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 1.96 | 1.58 | 0.38 |
+| ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91) | 0.3 | 0 | 0.3 |
+| aoMover (/src/components/shared/CursoresDoRegistro.tsx:44) | 0.23 | 0 | 0.23 |
+| getBoundingClientRect (nativo) | 0.25 | 0.11 | 0.14 |
+| SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.61 | 0.51 | 0.1 |
+| findInstanceBlockingTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.71 | 0.62 | 0.1 |
+| (anonymous) (/src/hooks/useCursoresAoVivo.ts:132) | 0.09 | 0 | 0.09 |
+| mover (/src/lib/mural/cursor.ts:19) | 0.07 | 0 | 0.07 |
+-- delta por arquivo {"self":{"ancora-dom.ts":1.37,"CursoresDoRegistro.tsx":0.21,"CursoresAoVivo.tsx":0,"useCursoresAoVivo.ts":0.03,"lib/mural (cursor.ts, ancora.ts)":0.03,"react-dom":0.61,"react (jsxDEV, hooks)":-0.02,"tanstack-query":0.04,"supabase/realtime":0.02,"app (outros arquivos de src)":-0.02,"outros (node_modules/chunks)":0.02,"nativo":3.12,"program":11.89,"gc":-0.13,"idle":-6.82},"total":{"ancora-dom.ts":4.32,"CursoresDoRegistro.tsx":4.82,"CursoresAoVivo.tsx":0,"useCursoresAoVivo.ts":0.12,"lib/mural (cursor.ts, ancora.ts)":0.1,"react-dom":0.59,"react (jsxDEV, hooks)":-0.02,"tanstack-query":0.05,"supabase/realtime":0.02,"app (outros arquivos de src)":0.03,"outros (node_modules/chunks)":0.02}}
+-- delta nativas {"self":{"querySelectorAll":2.49,"querySelector":0,"getAttribute":0.39,"getComputedStyle":0.03,"getBoundingClientRect":0.14,"elementFromPoint":0,"contains":0.04,"closest":0.04,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0},"total":{"querySelectorAll":2.49,"querySelector":0,"getAttribute":0.39,"getComputedStyle":0.03,"getBoundingClientRect":0.14,"elementFromPoint":0,"contains":0.04,"closest":0.04,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0}}
+
+######## w8c (com companhia; 3 reps; janela de 10.22 s do perfil; ocupado 125.82 ms/s, ocioso 853.81 ms/s)
+-- top 20 SELF (ms/s, media das reps)
+| funcao | com ms/s | min | max |
+|---|---|---|---|
+| elementFromPoint (nativo) | 32.31 | 31.22 | 33.88 |
+| querySelectorAll (nativo) | 30.79 | 30.55 | 31.11 |
+| campoDoPath (/src/lib/colab/ancora-dom.ts:26) | 8.97 | 8.54 | 9.59 |
+| exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217) | 4.24 | 3.98 | 4.6 |
+| getAttribute (nativo) | 4.22 | 3.37 | 5.43 |
+| run (nativo) | 2.22 | 2.11 | 2.4 |
+| pontoDaAncora (/src/lib/colab/ancora-dom.ts:146) | 1.47 | 1.35 | 1.65 |
+| prepareFreshStack (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 1.26 | 1.07 | 1.58 |
+| runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.95 | 0.75 | 1.05 |
+| now (nativo) | 0.81 | 0.68 | 1.04 |
+| getBoundingClientRect (nativo) | 0.71 | 0.39 | 0.9 |
+| useBaseQuery (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js:3345) | 0.51 | 0.36 | 0.69 |
+| ReactElement (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:109) | 0.42 | 0.34 | 0.46 |
+| rolado (/src/lib/colab/ancora-dom.ts:86) | 0.42 | 0 | 0.68 |
+| beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.39 | 0.36 | 0.44 |
+| updatedAncestorInfoDev (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.39 | 0.36 | 0.44 |
+| createTask (nativo) | 0.38 | 0.37 | 0.4 |
+| bubbleProperties (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.38 | 0.09 | 0.93 |
+| recortaOConteudo (/src/lib/colab/ancora-dom.ts:105) | 0.36 | 0.23 | 0.57 |
+| propagateParentContextChanges (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.35 | 0.23 | 0.41 |
+-- top 20 TOTAL (inclusivo)
+| funcao | com ms/s | min | max |
+|---|---|---|---|
+| performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2) | 96.7 | 95.26 | 98.7 |
+| performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 94.73 | 93.19 | 96.77 |
+| performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 94.67 | 93.16 | 96.72 |
+| renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 92.22 | 90.67 | 94.16 |
+| run (nativo) | 91.26 | 90.35 | 92.64 |
+| workLoopSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 90.63 | 89.33 | 92.19 |
+| performUnitOfWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 90.61 | 89.31 | 92.16 |
+| runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 90.56 | 89.31 | 92.07 |
+| beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 87.51 | 86.59 | 89.03 |
+| updateFunctionComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 85.04 | 84.34 | 86.34 |
+| renderWithHooks (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 85.02 | 84.29 | 86.34 |
+| updateSimpleMemoComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 81 | 80.29 | 82.08 |
+| CursoresAoVivo2 (/src/components/shared/CursoresAoVivo.tsx:6) | 80.77 | 80.02 | 81.91 |
+| (anonymous) (/src/components/shared/CursoresDoRegistro.tsx:110) | 76.85 | 75.91 | 78.18 |
+| pontoDaAncora (/src/lib/colab/ancora-dom.ts:146) | 76.83 | 75.84 | 78.14 |
+| campoDoPath (/src/lib/colab/ancora-dom.ts:26) | 40.9 | 40.27 | 41.47 |
+| elementFromPoint (nativo) | 32.31 | 31.22 | 33.88 |
+| querySelectorAll (nativo) | 30.79 | 30.55 | 31.11 |
+| setIsStrictModeForDevtools (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 21.07 | 20.26 | 21.76 |
+| exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217) | 5.23 | 5.02 | 5.62 |
+-- por arquivo (self | total)
+{"self":{"ancora-dom.ts":11.79,"CursoresDoRegistro.tsx":0.13,"CursoresAoVivo.tsx":0.13,"useCursoresAoVivo.ts":0.16,"lib/mural (cursor.ts, ancora.ts)":0.15,"react-dom":9.33,"react (jsxDEV, hooks)":4.88,"tanstack-query":1.21,"supabase/realtime":0.48,"app (outros arquivos de src)":0.63,"outros (node_modules/chunks)":0.28,"nativo":72.63,"program":18.78,"gc":5.22,"idle":853.81},"total":{"ancora-dom.ts":76.89,"CursoresDoRegistro.tsx":80.72,"CursoresAoVivo.tsx":80.78,"useCursoresAoVivo.ts":2.32,"lib/mural (cursor.ts, ancora.ts)":0.15,"react-dom":97.54,"react (jsxDEV, hooks)":5.23,"tanstack-query":1.4,"supabase/realtime":1.1,"app (outros arquivos de src)":2.16,"outros (node_modules/chunks)":0.47}}
+-- nativas (self | total)
+{"self":{"querySelectorAll":30.79,"querySelector":0,"getAttribute":4.22,"getComputedStyle":0.14,"getBoundingClientRect":0.71,"elementFromPoint":32.31,"contains":0.02,"closest":0,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0},"total":{"querySelectorAll":30.79,"querySelector":0,"getAttribute":4.22,"getComputedStyle":0.14,"getBoundingClientRect":0.71,"elementFromPoint":32.31,"contains":0.02,"closest":0,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0}}
+-- urls com mais self: [["(nativo)",950.44],["/src/lib/colab/ancora-dom.ts",11.79],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js",9.33],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js",4.88],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js",1.21],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@supabase_supabase-js.js",0.48],["/src/hooks/useNomesColab.ts",0.27],["/src/components/shared/StoreClock.tsx",0.22],["/src/hooks/useCursoresAoVivo.ts",0.16],["/src/lib/mural/cursor.ts",0.15],["/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/chunk-W27D34VU.js",0.14],["/src/components/shared/CursoresAoVivo.tsx",0.13],["/src/components/shared/CursoresDoRegistro.tsx",0.13],["/src/hooks/useEhCelular.ts",0.07]]
+-- base: ocupado 15.85 ms/s, ocioso 961.77 ms/s
+-- top 20 DELTA SELF (com - base)
+| funcao | com | base | delta |
+|---|---|---|---|
+| elementFromPoint (nativo) | 32.31 | 0 | 32.31 |
+| querySelectorAll (nativo) | 30.79 | 3.34 | 27.45 |
+| campoDoPath (/src/lib/colab/ancora-dom.ts:26) | 8.97 | 0 | 8.97 |
+| getAttribute (nativo) | 4.22 | 0 | 4.22 |
+| exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217) | 4.24 | 0.06 | 4.17 |
+| run (nativo) | 2.22 | 0.06 | 2.17 |
+| pontoDaAncora (/src/lib/colab/ancora-dom.ts:146) | 1.47 | 0 | 1.47 |
+| prepareFreshStack (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 1.26 | 0.04 | 1.22 |
+| runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.95 | 0.03 | 0.92 |
+| now (nativo) | 0.81 | 0.01 | 0.8 |
+| getBoundingClientRect (nativo) | 0.71 | 0 | 0.71 |
+| useBaseQuery (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js:3345) | 0.51 | 0.01 | 0.5 |
+| rolado (/src/lib/colab/ancora-dom.ts:86) | 0.42 | 0 | 0.42 |
+| ReactElement (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:109) | 0.42 | 0.01 | 0.41 |
+| beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.39 | 0.01 | 0.38 |
+| createTask (nativo) | 0.38 | 0 | 0.38 |
+| updatedAncestorInfoDev (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.39 | 0.02 | 0.38 |
+| bubbleProperties (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 0.38 | 0.01 | 0.37 |
+| recortaOConteudo (/src/lib/colab/ancora-dom.ts:105) | 0.36 | 0 | 0.36 |
+| propagateParentContextChanges (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 0.35 | 0.01 | 0.34 |
+-- top 20 DELTA TOTAL
+| funcao | com | base | delta |
+|---|---|---|---|
+| performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2) | 96.7 | 0.92 | 95.78 |
+| performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 94.73 | 0.89 | 93.84 |
+| performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 94.67 | 0.89 | 93.79 |
+| renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 92.22 | 0.8 | 91.42 |
+| run (nativo) | 91.26 | 0.75 | 90.51 |
+| workLoopSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 90.63 | 0.73 | 89.89 |
+| performUnitOfWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 90.61 | 0.73 | 89.87 |
+| runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 90.56 | 0.74 | 89.82 |
+| beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 87.51 | 0.67 | 86.84 |
+| updateFunctionComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6) | 85.04 | 0.43 | 84.61 |
+| renderWithHooks (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 85.02 | 0.58 | 84.44 |
+| updateSimpleMemoComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 81 | 0 | 81 |
+| CursoresAoVivo2 (/src/components/shared/CursoresAoVivo.tsx:6) | 80.77 | 0 | 80.77 |
+| (anonymous) (/src/components/shared/CursoresDoRegistro.tsx:110) | 76.85 | 0 | 76.85 |
+| pontoDaAncora (/src/lib/colab/ancora-dom.ts:146) | 76.83 | 0 | 76.83 |
+| campoDoPath (/src/lib/colab/ancora-dom.ts:26) | 40.9 | 0 | 40.9 |
+| elementFromPoint (nativo) | 32.31 | 0 | 32.31 |
+| querySelectorAll (nativo) | 30.79 | 3.34 | 27.45 |
+| setIsStrictModeForDevtools (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4) | 21.07 | 0.16 | 20.91 |
+| exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217) | 5.23 | 0.09 | 5.14 |
+-- delta por arquivo {"self":{"ancora-dom.ts":11.79,"CursoresDoRegistro.tsx":0.13,"CursoresAoVivo.tsx":0.13,"useCursoresAoVivo.ts":0.16,"lib/mural (cursor.ts, ancora.ts)":0.15,"react-dom":9,"react (jsxDEV, hooks)":4.8,"tanstack-query":1.19,"supabase/realtime":0.47,"app (outros arquivos de src)":0.35,"outros (node_modules/chunks)":0.14,"nativo":68.86,"program":7.63,"gc":5.18,"idle":-107.96},"total":{"ancora-dom.ts":76.89,"CursoresDoRegistro.tsx":80.72,"CursoresAoVivo.tsx":80.78,"useCursoresAoVivo.ts":2.32,"lib/mural (cursor.ts, ancora.ts)":0.15,"react-dom":96.59,"react (jsxDEV, hooks)":5.14,"tanstack-query":1.37,"supabase/realtime":1.08,"app (outros arquivos de src)":1.72,"outros (node_modules/chunks)":0.29}}
+-- delta nativas {"self":{"querySelectorAll":27.45,"querySelector":0,"getAttribute":4.22,"getComputedStyle":0.14,"getBoundingClientRect":0.71,"elementFromPoint":32.31,"contains":0.02,"closest":0,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0},"total":{"querySelectorAll":27.45,"querySelector":0,"getAttribute":4.22,"getComputedStyle":0.14,"getBoundingClientRect":0.71,"elementFromPoint":32.31,"contains":0.02,"closest":0,"get parentElement":0,"get scrollHeight":0,"get clientWidth":0,"get scrollTop":0,"get scrollLeft":0,"get scrollWidth":0,"get clientHeight":0,"get position":0,"get overflowX":0,"get overflowY":0,"getPropertyValue":0}}
+
+######## sem perfil
+{
+ "w9c_sem": {
+  "reps": 3,
+  "script_ms_s": {
+   "base": 15.67,
+   "com": 25.16,
+   "delta_mediana": 9.38,
+   "delta_min": 9.19,
+   "delta_max": 16.64,
+   "deltas": [
+    16.64,
+    9.19,
+    9.38
+   ]
+  },
+  "tarefa_ms_s": {
+   "base": 154.98,
+   "com": 156.37,
+   "delta_mediana": -0.79,
+   "delta_min": -2.17,
+   "delta_max": 91.55,
+   "deltas": [
+    91.55,
+    -2.17,
+    -0.79
+   ]
+  },
+  "layout_ms_s": {
+   "base": 0.15,
+   "com": 0.16,
+   "delta_mediana": 0.01,
+   "delta_min": -0.01,
+   "delta_max": 0.02,
+   "deltas": [
+    0.02,
+    -0.01,
+    0.01
+   ]
+  },
+  "estilo_ms_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "script_ms_quadro": {
+   "base": 0.26,
+   "com": 0.42,
+   "delta_mediana": 0.16,
+   "delta_min": 0.15,
+   "delta_max": 0.28,
+   "deltas": [
+    0.28,
+    0.15,
+    0.16
+   ]
+  },
+  "commits_s": {
+   "base": 1,
+   "com": 1,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "msgs_recebidas_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "msgs_enviadas_s": {
+   "base": 0,
+   "com": 7.89,
+   "delta_mediana": 7.89,
+   "delta_min": 7.88,
+   "delta_max": 7.89,
+   "deltas": [
+    7.89,
+    7.89,
+    7.88
+   ]
+  }
+ },
+ "w8c_sem": {
+  "reps": 3,
+  "script_ms_s": {
+   "base": 7.01,
+   "com": 127.87,
+   "delta_mediana": 119.37,
+   "delta_min": 115.2,
+   "delta_max": 121.66,
+   "deltas": [
+    121.66,
+    115.2,
+    119.37
+   ]
+  },
+  "tarefa_ms_s": {
+   "base": 23.69,
+   "com": 151.96,
+   "delta_mediana": 129.09,
+   "delta_min": 126.98,
+   "delta_max": 133.01,
+   "deltas": [
+    133.01,
+    129.09,
+    126.98
+   ]
+  },
+  "layout_ms_s": {
+   "base": 0.17,
+   "com": 0.15,
+   "delta_mediana": -0.02,
+   "delta_min": -0.05,
+   "delta_max": 0.01,
+   "deltas": [
+    -0.02,
+    -0.05,
+    0.01
+   ]
+  },
+  "estilo_ms_s": {
+   "base": 0,
+   "com": 1.08,
+   "delta_mediana": 1.08,
+   "delta_min": 1.05,
+   "delta_max": 1.11,
+   "deltas": [
+    1.11,
+    1.08,
+    1.05
+   ]
+  },
+  "script_ms_quadro": {
+   "base": 0.12,
+   "com": 2.13,
+   "delta_mediana": 1.98,
+   "delta_min": 1.91,
+   "delta_max": 2.03,
+   "deltas": [
+    2.03,
+    1.91,
+    1.98
+   ]
+  },
+  "commits_s": {
+   "base": 1,
+   "com": 38.72,
+   "delta_mediana": 37.72,
+   "delta_min": 36.77,
+   "delta_max": 38.25,
+   "deltas": [
+    37.72,
+    38.25,
+    36.77
+   ]
+  },
+  "msgs_recebidas_s": {
+   "base": 0,
+   "com": 15.78,
+   "delta_mediana": 15.78,
+   "delta_min": 15.77,
+   "delta_max": 15.79,
+   "deltas": [
+    15.77,
+    15.78,
+    15.79
+   ]
+  },
+  "msgs_enviadas_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "w9c_perfil": {
+  "reps": 3,
+  "script_ms_s": {
+   "base": 6.91,
+   "com": 13.32,
+   "delta_mediana": 6.2,
+   "delta_min": 4.64,
+   "delta_max": 7.82,
+   "deltas": [
+    4.64,
+    7.82,
+    6.2
+   ]
+  },
+  "tarefa_ms_s": {
+   "base": 42.76,
+   "com": 56.68,
+   "delta_mediana": 13.92,
+   "delta_min": 1.97,
+   "delta_max": 36.31,
+   "deltas": [
+    1.97,
+    36.31,
+    13.92
+   ]
+  },
+  "layout_ms_s": {
+   "base": 0.12,
+   "com": 0.12,
+   "delta_mediana": 0,
+   "delta_min": -0.03,
+   "delta_max": 0,
+   "deltas": [
+    -0.03,
+    0,
+    0
+   ]
+  },
+  "estilo_ms_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "script_ms_quadro": {
+   "base": 0.11,
+   "com": 0.22,
+   "delta_mediana": 0.11,
+   "delta_min": 0.08,
+   "delta_max": 0.13,
+   "deltas": [
+    0.08,
+    0.13,
+    0.11
+   ]
+  },
+  "commits_s": {
+   "base": 1,
+   "com": 1,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "msgs_recebidas_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  },
+  "msgs_enviadas_s": {
+   "base": 0,
+   "com": 7.99,
+   "delta_mediana": 7.99,
+   "delta_min": 7.99,
+   "delta_max": 7.99,
+   "deltas": [
+    7.99,
+    7.99,
+    7.99
+   ]
+  }
+ },
+ "w8c_perfil": {
+  "reps": 3,
+  "script_ms_s": {
+   "base": 5.49,
+   "com": 103.92,
+   "delta_mediana": 98.43,
+   "delta_min": 97.82,
+   "delta_max": 101.12,
+   "deltas": [
+    98.43,
+    101.12,
+    97.82
+   ]
+  },
+  "tarefa_ms_s": {
+   "base": 18.08,
+   "com": 130.26,
+   "delta_mediana": 112.18,
+   "delta_min": 106.27,
+   "delta_max": 116.94,
+   "deltas": [
+    112.18,
+    116.94,
+    106.27
+   ]
+  },
+  "layout_ms_s": {
+   "base": 0.16,
+   "com": 0.15,
+   "delta_mediana": -0.01,
+   "delta_min": -0.02,
+   "delta_max": 0,
+   "deltas": [
+    -0.01,
+    -0.02,
+    0
+   ]
+  },
+  "estilo_ms_s": {
+   "base": 0,
+   "com": 1.07,
+   "delta_mediana": 1.07,
+   "delta_min": 1.07,
+   "delta_max": 1.17,
+   "deltas": [
+    1.07,
+    1.07,
+    1.17
+   ]
+  },
+  "script_ms_quadro": {
+   "base": 0.09,
+   "com": 1.71,
+   "delta_mediana": 1.62,
+   "delta_min": 1.61,
+   "delta_max": 1.67,
+   "deltas": [
+    1.62,
+    1.67,
+    1.61
+   ]
+  },
+  "commits_s": {
+   "base": 1,
+   "com": 36.76,
+   "delta_mediana": 35.76,
+   "delta_min": 32.86,
+   "delta_max": 39.47,
+   "deltas": [
+    35.76,
+    39.47,
+    32.86
+   ]
+  },
+  "msgs_recebidas_s": {
+   "base": 0,
+   "com": 15.98,
+   "delta_mediana": 15.98,
+   "delta_min": 15.89,
+   "delta_max": 15.98,
+   "deltas": [
+    15.98,
+    15.89,
+    15.98
+   ]
+  },
+  "msgs_enviadas_s": {
+   "base": 0,
+   "com": 0,
+   "delta_mediana": 0,
+   "delta_min": 0,
+   "delta_max": 0,
+   "deltas": [
+    0,
+    0,
+    0
+   ]
+  }
+ }
+}
+
+######## contagens/s
+{
+ "w9c": {
+  "com": {
+   "querySelectorAll": 4,
+   "qsa_data_colab_path": 4,
+   "nos_devolvidos_pelo_qsa_data_colab_path": 4427.6,
+   "getAttribute": 4419.8,
+   "getComputedStyle": 271.7,
+   "getBoundingClientRect": 213.6,
+   "elementFromPoint": 0,
+   "contains": 179.8,
+   "closest": 59.9,
+   "commits_s": 1
+  },
+  "base": {
+   "querySelectorAll": 0.1,
+   "qsa_data_colab_path": 0.1,
+   "nos_devolvidos_pelo_qsa_data_colab_path": 110.7,
+   "getAttribute": 0,
+   "getComputedStyle": 0,
+   "getBoundingClientRect": 110.7,
+   "elementFromPoint": 0,
+   "contains": 0,
+   "closest": 0,
+   "commits_s": 1
+  }
+ },
+ "w8c": {
+  "com": {
+   "querySelectorAll": 56.7,
+   "qsa_data_colab_path": 56.7,
+   "nos_devolvidos_pelo_qsa_data_colab_path": 62871.5,
+   "getAttribute": 62871.5,
+   "getComputedStyle": 1000.2,
+   "getBoundingClientRect": 304.7,
+   "elementFromPoint": 78.1,
+   "contains": 134.5,
+   "closest": 0,
+   "commits_s": 37.86
+  },
+  "base": {
+   "querySelectorAll": 0,
+   "qsa_data_colab_path": 0,
+   "nos_devolvidos_pelo_qsa_data_colab_path": 0,
+   "getAttribute": 0,
+   "getComputedStyle": 0,
+   "getBoundingClientRect": 0,
+   "elementFromPoint": 0,
+   "contains": 0,
+   "closest": 0,
+   "commits_s": 1
+  }
+ }
+}
+
+######## micro
+{
+ "campos_visiveis": 9,
+ "profundidade_ancestrais_campo_ate_scope": {
+  "min": 12,
+  "mediana": 12,
+  "max": 17
+ },
+ "nos_data_colab_path": 1108,
+ "nos_do_scope": 26076,
+ "pontoDaAncora_campo_us": 656.5,
+ "pontoDaAncora_tela_us": 1.7,
+ "ancoraDoPonteiro_campo_us": 394,
+ "ancoraDoPonteiro_tela_us": 1.5,
+ "qsa_data_colab_path_us": 237.7,
+ "qsa_mais_laco_getAttribute_us": 417.8,
+ "getComputedStyle_1x_us": 0.4,
+ "subir_ancestrais_getComputedStyle_us": 5.7,
+ "getBoundingClientRect_1x_us": 0.6,
+ "elementFromPoint_1x_us": 260.5
+}

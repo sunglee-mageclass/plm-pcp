@@ -1,0 +1,14 @@
+[guarda-copia-local] OK: cliente e worker -> http://127.0.0.1:54321 (cópia local) · debugger :5199
+1:11:34 AM [vite] (ssr) Re-optimizing dependencies because vite config has changed
+Default inspector port 9229 not available, using 9230 instead
+
+Using secrets defined in ../../../../../../../../Users/sunglee/PLM + Criação/banco-local/app-teste/.dev.vars
+Using secrets defined in ../../../../../../../../Users/sunglee/PLM + Criação/banco-local/app-teste/.dev.vars
+1:11:38 AM [vite] (client) Re-optimizing dependencies because vite config has changed
+
+  VITE v7.3.5   local-copia   ready in 6407 ms
+
+  ➜  Local:   http://localhost:5199/
+  ➜  Network: use --host to expose
+  ➜  Debug:   http://localhost:5199/__debug
+[BABEL] Note: The code generator has deoptimised the styling of /Users/sunglee/PLM + Criação/debugger/.vite-cache-5199/deps/react-dom_client.js?v=a2d0f560 as it exceeds the max of 500KB.

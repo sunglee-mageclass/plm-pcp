@@ -1,0 +1,20 @@
+##### ab-1b-r2 (1b) inicio 2026-12-28 00:51:37  HEAD da worktree: eb0326cb8228e0bcb8674a4154b15f69e819374c
+--- status antes:
+servidor 5199: parado (sem PID).
+Subindo (PID 39795) worktree: /private/tmp/claude-501/s/466887887068/scratchpad/ab/wt-1b · log: /Users/sunglee/PLM + Criação/debugger/logs/vite-5199.log
+vite no ar (7s). Aquecendo /auth (1ª compilação do SSR, pode demorar) ...
+GET /auth -> 200 em 13s
+OK -> http://localhost:5199
+worktree servida: /private/tmp/claude-501/s/466887887068/scratchpad/ab/wt-1b  (esperada /private/tmp/claude-501/s/466887887068/scratchpad/ab/wt-1b)
+PROVA DO CODIGO SERVIDO: ancora-dom.ts indiceDosCampos=0 ; CursoresDoRegistro.tsx indiceDosCampos=0   (esperado: 0 e 0 na 1b; >0 e >0 na 2)
+--- aquecimento (--rapido, descartado) 00:51:58
+aquecimento exit=0 00:54:32
+vite.log linhas apos aquecimento:       14
+--- 8c completa 00:54:32
+8c exit=0 01:05:23
+--- 6c/9c (--campos) 01:05:23
+campos exit=0 01:10:43
+vite.log linhas no fim:       14 (apos aquecimento:       14)
+Servidor 5199 parado (PID 39795).
+servidor 5199: parado (sem PID).
+##### ab-1b-r2 fim 2026-12-28 01:10:44

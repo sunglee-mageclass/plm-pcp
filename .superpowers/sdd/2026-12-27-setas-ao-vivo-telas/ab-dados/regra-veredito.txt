@@ -1,0 +1,11 @@
+# escrita em 2026-12-28 00:11:55 -03
+REGRA DO VEREDITO (escrita ANTES de olhar qualquer numero do A/B; hora no cabecalho do arquivo)
+Metrica: delta do 6c (script ms/s, com - base) por repeticao; faixa = max - min das 3 repeticoes de uma rodada. Tambem ms/quadro "com" e quadros perdidos/base como controle.
+  estreita  = faixa <= 15 ms/s   (referencias: 1b antes 2,3; base antes 6,6)
+  larga     = faixa >= 40 ms/s   (referencias: tentativa 2 antes 44 e 122)
+  entre 15 e 40 = intermediaria
+Frases:
+ 1) "dispersao vem da 2": A (1b) estreita nas 2 rodadas E B (2) larga nas 2 rodadas, e as janelas altas de B NAO coincidem com CPU externa nem com base alta.
+ 2) "dispersao e do ambiente (aparece nas duas)": A larga em alguma rodada (ou faixa juntando as 6 repeticoes de A >= 40), OU as janelas altas de B coincidem com CPU externa / base alta da mesma repeticao.
+ 3) "inconclusivo": todo o resto (B larga em so 1 rodada, B nao reproduz, faixas intermediarias, rodada invalidada). Nao reproduzir NAO prova nenhuma das hipoteses.
+Tambem olhar: posicao da repeticao (a rep 2 e a unica na ordem com->base), DOM igual (26.076 nos / 1.108 paths), portoes 6/6, reotimizacao do vite dentro de janela => descarta e refaz.

@@ -1,0 +1,2233 @@
+{
+ "gerado_em": "2026-12-28T03:26:48.283Z",
+ "fonte": "ab-1b-r1-perfil-dados.json",
+ "cenarios": {
+  "w9c": {
+   "reps": {
+    "com": 3,
+    "base": 3
+   },
+   "com": {
+    "dur_s": 10.22,
+    "busy_ms_s": 58.47,
+    "idle_ms_s": 921.03,
+    "top20_self": [
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 5.62,
+      "min": 5.54,
+      "max": 5.68
+     },
+     {
+      "funcao": "(anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.87,
+      "min": 0.46,
+      "max": 1.3
+     },
+     {
+      "funcao": "getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.73,
+      "min": 0.71,
+      "max": 0.76
+     },
+     {
+      "funcao": "montarIndice (/src/lib/colab/ancora-dom.ts:39)",
+      "com_ms_s": 0.66,
+      "min": 0.57,
+      "max": 0.76
+     },
+     {
+      "funcao": "SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.6,
+      "min": 0.55,
+      "max": 0.68
+     },
+     {
+      "funcao": "batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.47,
+      "min": 0.35,
+      "max": 0.56
+     },
+     {
+      "funcao": "getAttribute (nativo)",
+      "com_ms_s": 0.39,
+      "min": 0.16,
+      "max": 0.52
+     },
+     {
+      "funcao": "getListener (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.29,
+      "min": 0.24,
+      "max": 0.38
+     },
+     {
+      "funcao": "ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91)",
+      "com_ms_s": 0.27,
+      "min": 0.25,
+      "max": 0.28
+     },
+     {
+      "funcao": "getBoundingClientRect (nativo)",
+      "com_ms_s": 0.25,
+      "min": 0.16,
+      "max": 0.34
+     },
+     {
+      "funcao": "ehCampoUnico (/src/lib/colab/ancora-dom.ts:57)",
+      "com_ms_s": 0.21,
+      "min": 0.13,
+      "max": 0.28
+     },
+     {
+      "funcao": "StoreClock (/src/components/shared/StoreClock.tsx:7)",
+      "com_ms_s": 0.2,
+      "min": 0.16,
+      "max": 0.24
+     },
+     {
+      "funcao": "requestAnimationFrame (nativo)",
+      "com_ms_s": 0.19,
+      "min": 0.11,
+      "max": 0.26
+     },
+     {
+      "funcao": "ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117)",
+      "com_ms_s": 0.19,
+      "min": 0.11,
+      "max": 0.25
+     },
+     {
+      "funcao": "dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.19,
+      "min": 0.11,
+      "max": 0.28
+     },
+     {
+      "funcao": "calcular (/src/components/shared/CursoresDoRegistro.tsx:32)",
+      "com_ms_s": 0.15,
+      "min": 0.11,
+      "max": 0.19
+     },
+     {
+      "funcao": "getEventTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.12,
+      "min": 0.1,
+      "max": 0.14
+     },
+     {
+      "funcao": "dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.11,
+      "min": 0.02,
+      "max": 0.23
+     },
+     {
+      "funcao": "aoMover (/src/components/shared/CursoresDoRegistro.tsx:44)",
+      "com_ms_s": 0.06,
+      "min": 0.01,
+      "max": 0.12
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 0.05,
+      "min": 0.03,
+      "max": 0.09
+     }
+    ],
+    "top20_total": [
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 5.62,
+      "min": 5.54,
+      "max": 5.68
+     },
+     {
+      "funcao": "calcular (/src/components/shared/CursoresDoRegistro.tsx:32)",
+      "com_ms_s": 4.59,
+      "min": 4.55,
+      "max": 4.63
+     },
+     {
+      "funcao": "ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117)",
+      "com_ms_s": 4.31,
+      "min": 4.26,
+      "max": 4.4
+     },
+     {
+      "funcao": "dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 3.6,
+      "min": 3.02,
+      "max": 4.25
+     },
+     {
+      "funcao": "ehCampoUnico (/src/lib/colab/ancora-dom.ts:57)",
+      "com_ms_s": 3.59,
+      "min": 3.57,
+      "max": 3.63
+     },
+     {
+      "funcao": "dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 3.49,
+      "min": 3,
+      "max": 4
+     },
+     {
+      "funcao": "montarIndice (/src/lib/colab/ancora-dom.ts:39)",
+      "com_ms_s": 3.37,
+      "min": 3.33,
+      "max": 3.45
+     },
+     {
+      "funcao": "loop (nativo)",
+      "com_ms_s": 3.24,
+      "min": 3.18,
+      "max": 3.34
+     },
+     {
+      "funcao": "dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 2.62,
+      "min": 2.18,
+      "max": 3.2
+     },
+     {
+      "funcao": "batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 2.43,
+      "min": 2.07,
+      "max": 3.02
+     },
+     {
+      "funcao": "(anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 1.96,
+      "min": 1.56,
+      "max": 2.45
+     },
+     {
+      "funcao": "findInstanceBlockingEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.81,
+      "min": 0.76,
+      "max": 0.87
+     },
+     {
+      "funcao": "getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.73,
+      "min": 0.71,
+      "max": 0.76
+     },
+     {
+      "funcao": "findInstanceBlockingTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.71,
+      "min": 0.69,
+      "max": 0.75
+     },
+     {
+      "funcao": "performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2)",
+      "com_ms_s": 0.68,
+      "min": 0.62,
+      "max": 0.81
+     },
+     {
+      "funcao": "performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.67,
+      "min": 0.6,
+      "max": 0.79
+     },
+     {
+      "funcao": "performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.67,
+      "min": 0.6,
+      "max": 0.79
+     },
+     {
+      "funcao": "SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.61,
+      "min": 0.55,
+      "max": 0.7
+     },
+     {
+      "funcao": "renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.58,
+      "min": 0.52,
+      "max": 0.7
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.58,
+      "min": 0.52,
+      "max": 0.69
+     }
+    ],
+    "por_arquivo_self": {
+     "ancora-dom.ts": 1.37,
+     "CursoresDoRegistro.tsx": 0.21,
+     "CursoresAoVivo.tsx": 0,
+     "useCursoresAoVivo.ts": 0.03,
+     "lib/mural (cursor.ts, ancora.ts)": 0.03,
+     "react-dom": 3.81,
+     "react (jsxDEV, hooks)": 0.08,
+     "tanstack-query": 0.07,
+     "supabase/realtime": 0.02,
+     "app (outros arquivos de src)": 0.2,
+     "outros (node_modules/chunks)": 0.08,
+     "nativo": 6.72,
+     "program": 43.37,
+     "gc": 2.48,
+     "idle": 921.03
+    },
+    "por_arquivo_total": {
+     "ancora-dom.ts": 4.32,
+     "CursoresDoRegistro.tsx": 4.82,
+     "CursoresAoVivo.tsx": 0,
+     "useCursoresAoVivo.ts": 0.12,
+     "lib/mural (cursor.ts, ancora.ts)": 0.1,
+     "react-dom": 4.29,
+     "react (jsxDEV, hooks)": 0.08,
+     "tanstack-query": 0.08,
+     "supabase/realtime": 0.03,
+     "app (outros arquivos de src)": 0.36,
+     "outros (node_modules/chunks)": 0.08
+    },
+    "nativas_self": {
+     "querySelectorAll": 5.62,
+     "querySelector": 0,
+     "getAttribute": 0.39,
+     "getComputedStyle": 0.03,
+     "getBoundingClientRect": 0.25,
+     "elementFromPoint": 0,
+     "contains": 0.04,
+     "closest": 0.04,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "nativas_total": {
+     "querySelectorAll": 5.62,
+     "querySelector": 0,
+     "getAttribute": 0.39,
+     "getComputedStyle": 0.03,
+     "getBoundingClientRect": 0.25,
+     "elementFromPoint": 0,
+     "contains": 0.04,
+     "closest": 0.04,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "urls_top_self": [
+     [
+      "(nativo)",
+      973.6
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js",
+      3.81
+     ],
+     [
+      "/src/lib/colab/ancora-dom.ts",
+      1.37
+     ],
+     [
+      "/src/components/shared/CursoresDoRegistro.tsx",
+      0.21
+     ],
+     [
+      "/src/components/shared/StoreClock.tsx",
+      0.2
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js",
+      0.08
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js",
+      0.07
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/chunk-W27D34VU.js",
+      0.06
+     ],
+     [
+      "/src/hooks/useCursoresAoVivo.ts",
+      0.03
+     ],
+     [
+      "/src/lib/mural/cursor.ts",
+      0.03
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/lucide-react.js",
+      0.02
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@supabase_supabase-js.js",
+      0.02
+     ],
+     [
+      "/@react-refresh",
+      0.01
+     ]
+    ]
+   },
+   "base": {
+    "busy_ms_s": 41.29,
+    "idle_ms_s": 927.85,
+    "top20_self": [
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 3.13,
+      "min": 3.08,
+      "max": 3.18
+     },
+     {
+      "funcao": "(anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.59,
+      "min": 0.37,
+      "max": 0.73
+     },
+     {
+      "funcao": "SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.48,
+      "min": 0.43,
+      "max": 0.52
+     },
+     {
+      "funcao": "batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.41,
+      "min": 0.2,
+      "max": 0.72
+     },
+     {
+      "funcao": "getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.34,
+      "min": 0.02,
+      "max": 0.55
+     },
+     {
+      "funcao": "findInstanceBlockingTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.28,
+      "min": 0,
+      "max": 0.85
+     },
+     {
+      "funcao": "getListener (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.27,
+      "min": 0.19,
+      "max": 0.37
+     },
+     {
+      "funcao": "StoreClock (/src/components/shared/StoreClock.tsx:7)",
+      "com_ms_s": 0.2,
+      "min": 0.19,
+      "max": 0.21
+     },
+     {
+      "funcao": "dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.19,
+      "min": 0.15,
+      "max": 0.23
+     },
+     {
+      "funcao": "requestAnimationFrame (nativo)",
+      "com_ms_s": 0.13,
+      "min": 0.12,
+      "max": 0.15
+     }
+    ]
+   },
+   "delta": {
+    "top20_self": [
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 5.62,
+      "base_ms_s": 3.13,
+      "delta_ms_s": 2.49,
+      "min": 5.54,
+      "max": 5.68
+     },
+     {
+      "funcao": "montarIndice (/src/lib/colab/ancora-dom.ts:39)",
+      "com_ms_s": 0.66,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.66,
+      "min": 0.57,
+      "max": 0.76
+     },
+     {
+      "funcao": "getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.73,
+      "base_ms_s": 0.34,
+      "delta_ms_s": 0.4,
+      "min": 0.71,
+      "max": 0.76
+     },
+     {
+      "funcao": "getAttribute (nativo)",
+      "com_ms_s": 0.39,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.39,
+      "min": 0.16,
+      "max": 0.52
+     },
+     {
+      "funcao": "(anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.87,
+      "base_ms_s": 0.59,
+      "delta_ms_s": 0.29,
+      "min": 0.46,
+      "max": 1.3
+     },
+     {
+      "funcao": "ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91)",
+      "com_ms_s": 0.27,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.27,
+      "min": 0.25,
+      "max": 0.28
+     },
+     {
+      "funcao": "ehCampoUnico (/src/lib/colab/ancora-dom.ts:57)",
+      "com_ms_s": 0.21,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.21,
+      "min": 0.13,
+      "max": 0.28
+     },
+     {
+      "funcao": "ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117)",
+      "com_ms_s": 0.19,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.19,
+      "min": 0.11,
+      "max": 0.25
+     },
+     {
+      "funcao": "calcular (/src/components/shared/CursoresDoRegistro.tsx:32)",
+      "com_ms_s": 0.15,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.15,
+      "min": 0.11,
+      "max": 0.19
+     },
+     {
+      "funcao": "getBoundingClientRect (nativo)",
+      "com_ms_s": 0.25,
+      "base_ms_s": 0.11,
+      "delta_ms_s": 0.14,
+      "min": 0.16,
+      "max": 0.34
+     },
+     {
+      "funcao": "SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.6,
+      "base_ms_s": 0.48,
+      "delta_ms_s": 0.12,
+      "min": 0.55,
+      "max": 0.68
+     },
+     {
+      "funcao": "getEventTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.12,
+      "base_ms_s": 0.05,
+      "delta_ms_s": 0.07,
+      "min": 0.1,
+      "max": 0.14
+     },
+     {
+      "funcao": "dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.11,
+      "base_ms_s": 0.04,
+      "delta_ms_s": 0.07,
+      "min": 0.02,
+      "max": 0.23
+     },
+     {
+      "funcao": "batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.47,
+      "base_ms_s": 0.41,
+      "delta_ms_s": 0.06,
+      "min": 0.35,
+      "max": 0.56
+     },
+     {
+      "funcao": "requestAnimationFrame (nativo)",
+      "com_ms_s": 0.19,
+      "base_ms_s": 0.13,
+      "delta_ms_s": 0.06,
+      "min": 0.11,
+      "max": 0.26
+     },
+     {
+      "funcao": "aoMover (/src/components/shared/CursoresDoRegistro.tsx:44)",
+      "com_ms_s": 0.06,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.06,
+      "min": 0.01,
+      "max": 0.12
+     },
+     {
+      "funcao": "closest (nativo)",
+      "com_ms_s": 0.04,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.04,
+      "min": 0.02,
+      "max": 0.08
+     },
+     {
+      "funcao": "setTimeout (nativo)",
+      "com_ms_s": 0.04,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.04,
+      "min": 0,
+      "max": 0.08
+     },
+     {
+      "funcao": "dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.04,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.04,
+      "min": 0.02,
+      "max": 0.07
+     },
+     {
+      "funcao": "contains (nativo)",
+      "com_ms_s": 0.04,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.04,
+      "min": 0.03,
+      "max": 0.05
+     }
+    ],
+    "top20_total": [
+     {
+      "funcao": "calcular (/src/components/shared/CursoresDoRegistro.tsx:32)",
+      "com_ms_s": 4.59,
+      "base_ms_s": 0,
+      "delta_ms_s": 4.59,
+      "min": 4.55,
+      "max": 4.63
+     },
+     {
+      "funcao": "ancoraDoPonteiro (/src/lib/colab/ancora-dom.ts:117)",
+      "com_ms_s": 4.31,
+      "base_ms_s": 0,
+      "delta_ms_s": 4.31,
+      "min": 4.26,
+      "max": 4.4
+     },
+     {
+      "funcao": "ehCampoUnico (/src/lib/colab/ancora-dom.ts:57)",
+      "com_ms_s": 3.59,
+      "base_ms_s": 0,
+      "delta_ms_s": 3.59,
+      "min": 3.57,
+      "max": 3.63
+     },
+     {
+      "funcao": "montarIndice (/src/lib/colab/ancora-dom.ts:39)",
+      "com_ms_s": 3.37,
+      "base_ms_s": 0,
+      "delta_ms_s": 3.37,
+      "min": 3.33,
+      "max": 3.45
+     },
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 5.62,
+      "base_ms_s": 3.13,
+      "delta_ms_s": 2.49,
+      "min": 5.54,
+      "max": 5.68
+     },
+     {
+      "funcao": "dispatchContinuousEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 3.6,
+      "base_ms_s": 2.9,
+      "delta_ms_s": 0.7,
+      "min": 3.02,
+      "max": 4.25
+     },
+     {
+      "funcao": "dispatchEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 3.49,
+      "base_ms_s": 2.85,
+      "delta_ms_s": 0.64,
+      "min": 3,
+      "max": 4
+     },
+     {
+      "funcao": "dispatchEventForPluginEventSystem (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 2.62,
+      "base_ms_s": 2.16,
+      "delta_ms_s": 0.47,
+      "min": 2.18,
+      "max": 3.2
+     },
+     {
+      "funcao": "batchedUpdates$1 (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 2.43,
+      "base_ms_s": 1.97,
+      "delta_ms_s": 0.46,
+      "min": 2.07,
+      "max": 3.02
+     },
+     {
+      "funcao": "findInstanceBlockingEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.81,
+      "base_ms_s": 0.36,
+      "delta_ms_s": 0.45,
+      "min": 0.76,
+      "max": 0.87
+     },
+     {
+      "funcao": "getClosestInstanceFromNode (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.73,
+      "base_ms_s": 0.34,
+      "delta_ms_s": 0.4,
+      "min": 0.71,
+      "max": 0.76
+     },
+     {
+      "funcao": "getAttribute (nativo)",
+      "com_ms_s": 0.39,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.39,
+      "min": 0.16,
+      "max": 0.52
+     },
+     {
+      "funcao": "(anonymous) (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 1.96,
+      "base_ms_s": 1.58,
+      "delta_ms_s": 0.38,
+      "min": 1.56,
+      "max": 2.45
+     },
+     {
+      "funcao": "ancestralInstavelNoEnvio (/src/lib/colab/ancora-dom.ts:91)",
+      "com_ms_s": 0.3,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.3,
+      "min": 0.25,
+      "max": 0.34
+     },
+     {
+      "funcao": "aoMover (/src/components/shared/CursoresDoRegistro.tsx:44)",
+      "com_ms_s": 0.23,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.23,
+      "min": 0.22,
+      "max": 0.25
+     },
+     {
+      "funcao": "getBoundingClientRect (nativo)",
+      "com_ms_s": 0.25,
+      "base_ms_s": 0.11,
+      "delta_ms_s": 0.14,
+      "min": 0.16,
+      "max": 0.34
+     },
+     {
+      "funcao": "SyntheticBaseEvent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.61,
+      "base_ms_s": 0.51,
+      "delta_ms_s": 0.1,
+      "min": 0.55,
+      "max": 0.7
+     },
+     {
+      "funcao": "findInstanceBlockingTarget (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.71,
+      "base_ms_s": 0.62,
+      "delta_ms_s": 0.1,
+      "min": 0.69,
+      "max": 0.75
+     },
+     {
+      "funcao": "(anonymous) (/src/hooks/useCursoresAoVivo.ts:132)",
+      "com_ms_s": 0.09,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.09,
+      "min": 0,
+      "max": 0.15
+     },
+     {
+      "funcao": "mover (/src/lib/mural/cursor.ts:19)",
+      "com_ms_s": 0.07,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.07,
+      "min": 0.03,
+      "max": 0.11
+     }
+    ],
+    "por_arquivo_self": {
+     "ancora-dom.ts": 1.37,
+     "CursoresDoRegistro.tsx": 0.21,
+     "CursoresAoVivo.tsx": 0,
+     "useCursoresAoVivo.ts": 0.03,
+     "lib/mural (cursor.ts, ancora.ts)": 0.03,
+     "react-dom": 0.61,
+     "react (jsxDEV, hooks)": -0.02,
+     "tanstack-query": 0.04,
+     "supabase/realtime": 0.02,
+     "app (outros arquivos de src)": -0.02,
+     "outros (node_modules/chunks)": 0.02,
+     "nativo": 3.12,
+     "program": 11.89,
+     "gc": -0.13,
+     "idle": -6.82
+    },
+    "por_arquivo_total": {
+     "ancora-dom.ts": 4.32,
+     "CursoresDoRegistro.tsx": 4.82,
+     "CursoresAoVivo.tsx": 0,
+     "useCursoresAoVivo.ts": 0.12,
+     "lib/mural (cursor.ts, ancora.ts)": 0.1,
+     "react-dom": 0.59,
+     "react (jsxDEV, hooks)": -0.02,
+     "tanstack-query": 0.05,
+     "supabase/realtime": 0.02,
+     "app (outros arquivos de src)": 0.03,
+     "outros (node_modules/chunks)": 0.02
+    },
+    "nativas_self": {
+     "querySelectorAll": 2.49,
+     "querySelector": 0,
+     "getAttribute": 0.39,
+     "getComputedStyle": 0.03,
+     "getBoundingClientRect": 0.14,
+     "elementFromPoint": 0,
+     "contains": 0.04,
+     "closest": 0.04,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "nativas_total": {
+     "querySelectorAll": 2.49,
+     "querySelector": 0,
+     "getAttribute": 0.39,
+     "getComputedStyle": 0.03,
+     "getBoundingClientRect": 0.14,
+     "elementFromPoint": 0,
+     "contains": 0.04,
+     "closest": 0.04,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    }
+   },
+   "strict_mode": {
+    "com": {
+     "pontoDaAncora_ms_s": 0,
+     "dentro_do_setIsStrictModeForDevtools_ms_s": 0,
+     "fracao": null
+    },
+    "base": {
+     "pontoDaAncora_ms_s": 0,
+     "dentro_do_setIsStrictModeForDevtools_ms_s": 0,
+     "fracao": null
+    }
+   },
+   "por_chamada": {
+    "querySelectorAll_us_por_chamada_self": 638,
+    "getAttribute_ns_por_chamada_self": 88,
+    "elementFromPoint_us_por_chamada_self": null,
+    "getComputedStyle_ns_por_chamada_self": 110,
+    "getBoundingClientRect_ns_por_chamada_self": 1361,
+    "chamadas_por_s_delta": {
+     "campoDoPath_qsa": 3.9,
+     "getAttribute": 4420,
+     "getComputedStyle": 272,
+     "getBoundingClientRect": 103,
+     "elementFromPoint": 0,
+     "contains": 179.8,
+     "closest": 59.9,
+     "commits": 0,
+     "nos_do_qsa": 4317
+    }
+   }
+  },
+  "w8c": {
+   "reps": {
+    "com": 3,
+    "base": 3
+   },
+   "com": {
+    "dur_s": 10.22,
+    "busy_ms_s": 125.82,
+    "idle_ms_s": 853.81,
+    "top20_self": [
+     {
+      "funcao": "elementFromPoint (nativo)",
+      "com_ms_s": 32.31,
+      "min": 31.22,
+      "max": 33.88
+     },
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 30.79,
+      "min": 30.55,
+      "max": 31.11
+     },
+     {
+      "funcao": "campoDoPath (/src/lib/colab/ancora-dom.ts:26)",
+      "com_ms_s": 8.97,
+      "min": 8.54,
+      "max": 9.59
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 4.24,
+      "min": 3.98,
+      "max": 4.6
+     },
+     {
+      "funcao": "getAttribute (nativo)",
+      "com_ms_s": 4.22,
+      "min": 3.37,
+      "max": 5.43
+     },
+     {
+      "funcao": "run (nativo)",
+      "com_ms_s": 2.22,
+      "min": 2.11,
+      "max": 2.4
+     },
+     {
+      "funcao": "pontoDaAncora (/src/lib/colab/ancora-dom.ts:146)",
+      "com_ms_s": 1.47,
+      "min": 1.35,
+      "max": 1.65
+     },
+     {
+      "funcao": "prepareFreshStack (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 1.26,
+      "min": 1.07,
+      "max": 1.58
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.95,
+      "min": 0.75,
+      "max": 1.05
+     },
+     {
+      "funcao": "now (nativo)",
+      "com_ms_s": 0.81,
+      "min": 0.68,
+      "max": 1.04
+     },
+     {
+      "funcao": "getBoundingClientRect (nativo)",
+      "com_ms_s": 0.71,
+      "min": 0.39,
+      "max": 0.9
+     },
+     {
+      "funcao": "useBaseQuery (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js:3345)",
+      "com_ms_s": 0.51,
+      "min": 0.36,
+      "max": 0.69
+     },
+     {
+      "funcao": "ReactElement (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:109)",
+      "com_ms_s": 0.42,
+      "min": 0.34,
+      "max": 0.46
+     },
+     {
+      "funcao": "rolado (/src/lib/colab/ancora-dom.ts:86)",
+      "com_ms_s": 0.42,
+      "min": 0,
+      "max": 0.68
+     },
+     {
+      "funcao": "beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.39,
+      "min": 0.36,
+      "max": 0.44
+     },
+     {
+      "funcao": "updatedAncestorInfoDev (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.39,
+      "min": 0.36,
+      "max": 0.44
+     },
+     {
+      "funcao": "createTask (nativo)",
+      "com_ms_s": 0.38,
+      "min": 0.37,
+      "max": 0.4
+     },
+     {
+      "funcao": "bubbleProperties (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.38,
+      "min": 0.09,
+      "max": 0.93
+     },
+     {
+      "funcao": "recortaOConteudo (/src/lib/colab/ancora-dom.ts:105)",
+      "com_ms_s": 0.36,
+      "min": 0.23,
+      "max": 0.57
+     },
+     {
+      "funcao": "propagateParentContextChanges (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.35,
+      "min": 0.23,
+      "max": 0.41
+     }
+    ],
+    "top20_total": [
+     {
+      "funcao": "performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2)",
+      "com_ms_s": 96.7,
+      "min": 95.26,
+      "max": 98.7
+     },
+     {
+      "funcao": "performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 94.73,
+      "min": 93.19,
+      "max": 96.77
+     },
+     {
+      "funcao": "performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 94.67,
+      "min": 93.16,
+      "max": 96.72
+     },
+     {
+      "funcao": "renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 92.22,
+      "min": 90.67,
+      "max": 94.16
+     },
+     {
+      "funcao": "run (nativo)",
+      "com_ms_s": 91.26,
+      "min": 90.35,
+      "max": 92.64
+     },
+     {
+      "funcao": "workLoopSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 90.63,
+      "min": 89.33,
+      "max": 92.19
+     },
+     {
+      "funcao": "performUnitOfWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 90.61,
+      "min": 89.31,
+      "max": 92.16
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 90.56,
+      "min": 89.31,
+      "max": 92.07
+     },
+     {
+      "funcao": "beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 87.51,
+      "min": 86.59,
+      "max": 89.03
+     },
+     {
+      "funcao": "updateFunctionComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 85.04,
+      "min": 84.34,
+      "max": 86.34
+     },
+     {
+      "funcao": "renderWithHooks (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 85.02,
+      "min": 84.29,
+      "max": 86.34
+     },
+     {
+      "funcao": "updateSimpleMemoComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 81,
+      "min": 80.29,
+      "max": 82.08
+     },
+     {
+      "funcao": "CursoresAoVivo2 (/src/components/shared/CursoresAoVivo.tsx:6)",
+      "com_ms_s": 80.77,
+      "min": 80.02,
+      "max": 81.91
+     },
+     {
+      "funcao": "(anonymous) (/src/components/shared/CursoresDoRegistro.tsx:110)",
+      "com_ms_s": 76.85,
+      "min": 75.91,
+      "max": 78.18
+     },
+     {
+      "funcao": "pontoDaAncora (/src/lib/colab/ancora-dom.ts:146)",
+      "com_ms_s": 76.83,
+      "min": 75.84,
+      "max": 78.14
+     },
+     {
+      "funcao": "campoDoPath (/src/lib/colab/ancora-dom.ts:26)",
+      "com_ms_s": 40.9,
+      "min": 40.27,
+      "max": 41.47
+     },
+     {
+      "funcao": "elementFromPoint (nativo)",
+      "com_ms_s": 32.31,
+      "min": 31.22,
+      "max": 33.88
+     },
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 30.79,
+      "min": 30.55,
+      "max": 31.11
+     },
+     {
+      "funcao": "setIsStrictModeForDevtools (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 21.07,
+      "min": 20.26,
+      "max": 21.76
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 5.23,
+      "min": 5.02,
+      "max": 5.62
+     }
+    ],
+    "por_arquivo_self": {
+     "ancora-dom.ts": 11.79,
+     "CursoresDoRegistro.tsx": 0.13,
+     "CursoresAoVivo.tsx": 0.13,
+     "useCursoresAoVivo.ts": 0.16,
+     "lib/mural (cursor.ts, ancora.ts)": 0.15,
+     "react-dom": 9.33,
+     "react (jsxDEV, hooks)": 4.88,
+     "tanstack-query": 1.21,
+     "supabase/realtime": 0.48,
+     "app (outros arquivos de src)": 0.63,
+     "outros (node_modules/chunks)": 0.28,
+     "nativo": 72.63,
+     "program": 18.78,
+     "gc": 5.22,
+     "idle": 853.81
+    },
+    "por_arquivo_total": {
+     "ancora-dom.ts": 76.89,
+     "CursoresDoRegistro.tsx": 80.72,
+     "CursoresAoVivo.tsx": 80.78,
+     "useCursoresAoVivo.ts": 2.32,
+     "lib/mural (cursor.ts, ancora.ts)": 0.15,
+     "react-dom": 97.54,
+     "react (jsxDEV, hooks)": 5.23,
+     "tanstack-query": 1.4,
+     "supabase/realtime": 1.1,
+     "app (outros arquivos de src)": 2.16,
+     "outros (node_modules/chunks)": 0.47
+    },
+    "nativas_self": {
+     "querySelectorAll": 30.79,
+     "querySelector": 0,
+     "getAttribute": 4.22,
+     "getComputedStyle": 0.14,
+     "getBoundingClientRect": 0.71,
+     "elementFromPoint": 32.31,
+     "contains": 0.02,
+     "closest": 0,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "nativas_total": {
+     "querySelectorAll": 30.79,
+     "querySelector": 0,
+     "getAttribute": 4.22,
+     "getComputedStyle": 0.14,
+     "getBoundingClientRect": 0.71,
+     "elementFromPoint": 32.31,
+     "contains": 0.02,
+     "closest": 0,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "urls_top_self": [
+     [
+      "(nativo)",
+      950.44
+     ],
+     [
+      "/src/lib/colab/ancora-dom.ts",
+      11.79
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js",
+      9.33
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js",
+      4.88
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js",
+      1.21
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@supabase_supabase-js.js",
+      0.48
+     ],
+     [
+      "/src/hooks/useNomesColab.ts",
+      0.27
+     ],
+     [
+      "/src/components/shared/StoreClock.tsx",
+      0.22
+     ],
+     [
+      "/src/hooks/useCursoresAoVivo.ts",
+      0.16
+     ],
+     [
+      "/src/lib/mural/cursor.ts",
+      0.15
+     ],
+     [
+      "/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/chunk-W27D34VU.js",
+      0.14
+     ],
+     [
+      "/src/components/shared/CursoresAoVivo.tsx",
+      0.13
+     ],
+     [
+      "/src/components/shared/CursoresDoRegistro.tsx",
+      0.13
+     ],
+     [
+      "/src/hooks/useEhCelular.ts",
+      0.07
+     ]
+    ]
+   },
+   "base": {
+    "busy_ms_s": 15.85,
+    "idle_ms_s": 961.77,
+    "top20_self": [
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 3.34,
+      "min": 3.22,
+      "max": 3.48
+     },
+     {
+      "funcao": "StoreClock (/src/components/shared/StoreClock.tsx:7)",
+      "com_ms_s": 0.28,
+      "min": 0.26,
+      "max": 0.32
+     },
+     {
+      "funcao": "requestAnimationFrame (nativo)",
+      "com_ms_s": 0.25,
+      "min": 0.2,
+      "max": 0.29
+     },
+     {
+      "funcao": "exports.createElement (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/chunk-W27D34VU.js:761)",
+      "com_ms_s": 0.1,
+      "min": 0.08,
+      "max": 0.12
+     },
+     {
+      "funcao": "loop (nativo)",
+      "com_ms_s": 0.1,
+      "min": 0.07,
+      "max": 0.14
+     },
+     {
+      "funcao": "run (nativo)",
+      "com_ms_s": 0.06,
+      "min": 0.03,
+      "max": 0.09
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 0.06,
+      "min": 0.02,
+      "max": 0.1
+     },
+     {
+      "funcao": "prepareFreshStack (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.04,
+      "min": 0.02,
+      "max": 0.06
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.03,
+      "min": 0,
+      "max": 0.05
+     },
+     {
+      "funcao": "useContext (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.03,
+      "min": 0,
+      "max": 0.09
+     }
+    ]
+   },
+   "delta": {
+    "top20_self": [
+     {
+      "funcao": "elementFromPoint (nativo)",
+      "com_ms_s": 32.31,
+      "base_ms_s": 0,
+      "delta_ms_s": 32.31,
+      "min": 31.22,
+      "max": 33.88
+     },
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 30.79,
+      "base_ms_s": 3.34,
+      "delta_ms_s": 27.45,
+      "min": 30.55,
+      "max": 31.11
+     },
+     {
+      "funcao": "campoDoPath (/src/lib/colab/ancora-dom.ts:26)",
+      "com_ms_s": 8.97,
+      "base_ms_s": 0,
+      "delta_ms_s": 8.97,
+      "min": 8.54,
+      "max": 9.59
+     },
+     {
+      "funcao": "getAttribute (nativo)",
+      "com_ms_s": 4.22,
+      "base_ms_s": 0,
+      "delta_ms_s": 4.22,
+      "min": 3.37,
+      "max": 5.43
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 4.24,
+      "base_ms_s": 0.06,
+      "delta_ms_s": 4.17,
+      "min": 3.98,
+      "max": 4.6
+     },
+     {
+      "funcao": "run (nativo)",
+      "com_ms_s": 2.22,
+      "base_ms_s": 0.06,
+      "delta_ms_s": 2.17,
+      "min": 2.11,
+      "max": 2.4
+     },
+     {
+      "funcao": "pontoDaAncora (/src/lib/colab/ancora-dom.ts:146)",
+      "com_ms_s": 1.47,
+      "base_ms_s": 0,
+      "delta_ms_s": 1.47,
+      "min": 1.35,
+      "max": 1.65
+     },
+     {
+      "funcao": "prepareFreshStack (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 1.26,
+      "base_ms_s": 0.04,
+      "delta_ms_s": 1.22,
+      "min": 1.07,
+      "max": 1.58
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.95,
+      "base_ms_s": 0.03,
+      "delta_ms_s": 0.92,
+      "min": 0.75,
+      "max": 1.05
+     },
+     {
+      "funcao": "now (nativo)",
+      "com_ms_s": 0.81,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.8,
+      "min": 0.68,
+      "max": 1.04
+     },
+     {
+      "funcao": "getBoundingClientRect (nativo)",
+      "com_ms_s": 0.71,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.71,
+      "min": 0.39,
+      "max": 0.9
+     },
+     {
+      "funcao": "useBaseQuery (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/@tanstack_react-query.js:3345)",
+      "com_ms_s": 0.51,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.5,
+      "min": 0.36,
+      "max": 0.69
+     },
+     {
+      "funcao": "rolado (/src/lib/colab/ancora-dom.ts:86)",
+      "com_ms_s": 0.42,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.42,
+      "min": 0,
+      "max": 0.68
+     },
+     {
+      "funcao": "ReactElement (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:109)",
+      "com_ms_s": 0.42,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.41,
+      "min": 0.34,
+      "max": 0.46
+     },
+     {
+      "funcao": "beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.39,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.38,
+      "min": 0.36,
+      "max": 0.44
+     },
+     {
+      "funcao": "createTask (nativo)",
+      "com_ms_s": 0.38,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.38,
+      "min": 0.37,
+      "max": 0.4
+     },
+     {
+      "funcao": "updatedAncestorInfoDev (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.39,
+      "base_ms_s": 0.02,
+      "delta_ms_s": 0.38,
+      "min": 0.36,
+      "max": 0.44
+     },
+     {
+      "funcao": "bubbleProperties (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 0.38,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.37,
+      "min": 0.09,
+      "max": 0.93
+     },
+     {
+      "funcao": "recortaOConteudo (/src/lib/colab/ancora-dom.ts:105)",
+      "com_ms_s": 0.36,
+      "base_ms_s": 0,
+      "delta_ms_s": 0.36,
+      "min": 0.23,
+      "max": 0.57
+     },
+     {
+      "funcao": "propagateParentContextChanges (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 0.35,
+      "base_ms_s": 0.01,
+      "delta_ms_s": 0.34,
+      "min": 0.23,
+      "max": 0.41
+     }
+    ],
+    "top20_total": [
+     {
+      "funcao": "performWorkUntilDeadline (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:2)",
+      "com_ms_s": 96.7,
+      "base_ms_s": 0.92,
+      "delta_ms_s": 95.78,
+      "min": 95.26,
+      "max": 98.7
+     },
+     {
+      "funcao": "performWorkOnRootViaSchedulerTask (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 94.73,
+      "base_ms_s": 0.89,
+      "delta_ms_s": 93.84,
+      "min": 93.19,
+      "max": 96.77
+     },
+     {
+      "funcao": "performWorkOnRoot (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 94.67,
+      "base_ms_s": 0.89,
+      "delta_ms_s": 93.79,
+      "min": 93.16,
+      "max": 96.72
+     },
+     {
+      "funcao": "renderRootSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 92.22,
+      "base_ms_s": 0.8,
+      "delta_ms_s": 91.42,
+      "min": 90.67,
+      "max": 94.16
+     },
+     {
+      "funcao": "run (nativo)",
+      "com_ms_s": 91.26,
+      "base_ms_s": 0.75,
+      "delta_ms_s": 90.51,
+      "min": 90.35,
+      "max": 92.64
+     },
+     {
+      "funcao": "workLoopSync (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 90.63,
+      "base_ms_s": 0.73,
+      "delta_ms_s": 89.89,
+      "min": 89.33,
+      "max": 92.19
+     },
+     {
+      "funcao": "performUnitOfWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 90.61,
+      "base_ms_s": 0.73,
+      "delta_ms_s": 89.87,
+      "min": 89.31,
+      "max": 92.16
+     },
+     {
+      "funcao": "runWithFiberInDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 90.56,
+      "base_ms_s": 0.74,
+      "delta_ms_s": 89.82,
+      "min": 89.31,
+      "max": 92.07
+     },
+     {
+      "funcao": "beginWork (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 87.51,
+      "base_ms_s": 0.67,
+      "delta_ms_s": 86.84,
+      "min": 86.59,
+      "max": 89.03
+     },
+     {
+      "funcao": "updateFunctionComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:6)",
+      "com_ms_s": 85.04,
+      "base_ms_s": 0.43,
+      "delta_ms_s": 84.61,
+      "min": 84.34,
+      "max": 86.34
+     },
+     {
+      "funcao": "renderWithHooks (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 85.02,
+      "base_ms_s": 0.58,
+      "delta_ms_s": 84.44,
+      "min": 84.29,
+      "max": 86.34
+     },
+     {
+      "funcao": "updateSimpleMemoComponent (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 81,
+      "base_ms_s": 0,
+      "delta_ms_s": 81,
+      "min": 80.29,
+      "max": 82.08
+     },
+     {
+      "funcao": "CursoresAoVivo2 (/src/components/shared/CursoresAoVivo.tsx:6)",
+      "com_ms_s": 80.77,
+      "base_ms_s": 0,
+      "delta_ms_s": 80.77,
+      "min": 80.02,
+      "max": 81.91
+     },
+     {
+      "funcao": "(anonymous) (/src/components/shared/CursoresDoRegistro.tsx:110)",
+      "com_ms_s": 76.85,
+      "base_ms_s": 0,
+      "delta_ms_s": 76.85,
+      "min": 75.91,
+      "max": 78.18
+     },
+     {
+      "funcao": "pontoDaAncora (/src/lib/colab/ancora-dom.ts:146)",
+      "com_ms_s": 76.83,
+      "base_ms_s": 0,
+      "delta_ms_s": 76.83,
+      "min": 75.84,
+      "max": 78.14
+     },
+     {
+      "funcao": "campoDoPath (/src/lib/colab/ancora-dom.ts:26)",
+      "com_ms_s": 40.9,
+      "base_ms_s": 0,
+      "delta_ms_s": 40.9,
+      "min": 40.27,
+      "max": 41.47
+     },
+     {
+      "funcao": "elementFromPoint (nativo)",
+      "com_ms_s": 32.31,
+      "base_ms_s": 0,
+      "delta_ms_s": 32.31,
+      "min": 31.22,
+      "max": 33.88
+     },
+     {
+      "funcao": "querySelectorAll (nativo)",
+      "com_ms_s": 30.79,
+      "base_ms_s": 3.34,
+      "delta_ms_s": 27.45,
+      "min": 30.55,
+      "max": 31.11
+     },
+     {
+      "funcao": "setIsStrictModeForDevtools (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react-dom_client.js:4)",
+      "com_ms_s": 21.07,
+      "base_ms_s": 0.16,
+      "delta_ms_s": 20.91,
+      "min": 20.26,
+      "max": 21.76
+     },
+     {
+      "funcao": "exports.jsxDEV (/@fs/Users/sunglee/PLM%20+%20Cria%C3%A7%C3%A3o/debugger/.vite-cache-5199/deps/react_jsx-dev-runtime.js:217)",
+      "com_ms_s": 5.23,
+      "base_ms_s": 0.09,
+      "delta_ms_s": 5.14,
+      "min": 5.02,
+      "max": 5.62
+     }
+    ],
+    "por_arquivo_self": {
+     "ancora-dom.ts": 11.79,
+     "CursoresDoRegistro.tsx": 0.13,
+     "CursoresAoVivo.tsx": 0.13,
+     "useCursoresAoVivo.ts": 0.16,
+     "lib/mural (cursor.ts, ancora.ts)": 0.15,
+     "react-dom": 9,
+     "react (jsxDEV, hooks)": 4.8,
+     "tanstack-query": 1.19,
+     "supabase/realtime": 0.47,
+     "app (outros arquivos de src)": 0.35,
+     "outros (node_modules/chunks)": 0.14,
+     "nativo": 68.86,
+     "program": 7.63,
+     "gc": 5.18,
+     "idle": -107.96
+    },
+    "por_arquivo_total": {
+     "ancora-dom.ts": 76.89,
+     "CursoresDoRegistro.tsx": 80.72,
+     "CursoresAoVivo.tsx": 80.78,
+     "useCursoresAoVivo.ts": 2.32,
+     "lib/mural (cursor.ts, ancora.ts)": 0.15,
+     "react-dom": 96.59,
+     "react (jsxDEV, hooks)": 5.14,
+     "tanstack-query": 1.37,
+     "supabase/realtime": 1.08,
+     "app (outros arquivos de src)": 1.72,
+     "outros (node_modules/chunks)": 0.29
+    },
+    "nativas_self": {
+     "querySelectorAll": 27.45,
+     "querySelector": 0,
+     "getAttribute": 4.22,
+     "getComputedStyle": 0.14,
+     "getBoundingClientRect": 0.71,
+     "elementFromPoint": 32.31,
+     "contains": 0.02,
+     "closest": 0,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    },
+    "nativas_total": {
+     "querySelectorAll": 27.45,
+     "querySelector": 0,
+     "getAttribute": 4.22,
+     "getComputedStyle": 0.14,
+     "getBoundingClientRect": 0.71,
+     "elementFromPoint": 32.31,
+     "contains": 0.02,
+     "closest": 0,
+     "get parentElement": 0,
+     "get scrollHeight": 0,
+     "get clientWidth": 0,
+     "get scrollTop": 0,
+     "get scrollLeft": 0,
+     "get scrollWidth": 0,
+     "get clientHeight": 0,
+     "get position": 0,
+     "get overflowX": 0,
+     "get overflowY": 0,
+     "getPropertyValue": 0
+    }
+   },
+   "strict_mode": {
+    "com": {
+     "pontoDaAncora_ms_s": 76.82,
+     "dentro_do_setIsStrictModeForDevtools_ms_s": 17.88,
+     "fracao": 0.233
+    },
+    "base": {
+     "pontoDaAncora_ms_s": 0,
+     "dentro_do_setIsStrictModeForDevtools_ms_s": 0,
+     "fracao": null
+    }
+   },
+   "por_chamada": {
+    "querySelectorAll_us_por_chamada_self": 484,
+    "getAttribute_ns_por_chamada_self": 67,
+    "elementFromPoint_us_por_chamada_self": 414,
+    "getComputedStyle_ns_por_chamada_self": 140,
+    "getBoundingClientRect_ns_por_chamada_self": 2330,
+    "chamadas_por_s_delta": {
+     "campoDoPath_qsa": 56.7,
+     "getAttribute": 62872,
+     "getComputedStyle": 1000,
+     "getBoundingClientRect": 305,
+     "elementFromPoint": 78.1,
+     "contains": 134.5,
+     "closest": 0,
+     "commits": 36.86,
+     "nos_do_qsa": 62872
+    }
+   }
+  }
+ },
+ "sem_perfil": {
+  "w9c_sem": {
+   "reps": 3,
+   "script_ms_s": {
+    "base": 15.67,
+    "com": 25.16,
+    "delta_mediana": 9.38,
+    "delta_min": 9.19,
+    "delta_max": 16.64,
+    "deltas": [
+     16.64,
+     9.19,
+     9.38
+    ]
+   },
+   "tarefa_ms_s": {
+    "base": 154.98,
+    "com": 156.37,
+    "delta_mediana": -0.79,
+    "delta_min": -2.17,
+    "delta_max": 91.55,
+    "deltas": [
+     91.55,
+     -2.17,
+     -0.79
+    ]
+   },
+   "layout_ms_s": {
+    "base": 0.15,
+    "com": 0.16,
+    "delta_mediana": 0.01,
+    "delta_min": -0.01,
+    "delta_max": 0.02,
+    "deltas": [
+     0.02,
+     -0.01,
+     0.01
+    ]
+   },
+   "estilo_ms_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "script_ms_quadro": {
+    "base": 0.26,
+    "com": 0.42,
+    "delta_mediana": 0.16,
+    "delta_min": 0.15,
+    "delta_max": 0.28,
+    "deltas": [
+     0.28,
+     0.15,
+     0.16
+    ]
+   },
+   "commits_s": {
+    "base": 1,
+    "com": 1,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "msgs_recebidas_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "msgs_enviadas_s": {
+    "base": 0,
+    "com": 7.89,
+    "delta_mediana": 7.89,
+    "delta_min": 7.88,
+    "delta_max": 7.89,
+    "deltas": [
+     7.89,
+     7.89,
+     7.88
+    ]
+   }
+  },
+  "w8c_sem": {
+   "reps": 3,
+   "script_ms_s": {
+    "base": 7.01,
+    "com": 127.87,
+    "delta_mediana": 119.37,
+    "delta_min": 115.2,
+    "delta_max": 121.66,
+    "deltas": [
+     121.66,
+     115.2,
+     119.37
+    ]
+   },
+   "tarefa_ms_s": {
+    "base": 23.69,
+    "com": 151.96,
+    "delta_mediana": 129.09,
+    "delta_min": 126.98,
+    "delta_max": 133.01,
+    "deltas": [
+     133.01,
+     129.09,
+     126.98
+    ]
+   },
+   "layout_ms_s": {
+    "base": 0.17,
+    "com": 0.15,
+    "delta_mediana": -0.02,
+    "delta_min": -0.05,
+    "delta_max": 0.01,
+    "deltas": [
+     -0.02,
+     -0.05,
+     0.01
+    ]
+   },
+   "estilo_ms_s": {
+    "base": 0,
+    "com": 1.08,
+    "delta_mediana": 1.08,
+    "delta_min": 1.05,
+    "delta_max": 1.11,
+    "deltas": [
+     1.11,
+     1.08,
+     1.05
+    ]
+   },
+   "script_ms_quadro": {
+    "base": 0.12,
+    "com": 2.13,
+    "delta_mediana": 1.98,
+    "delta_min": 1.91,
+    "delta_max": 2.03,
+    "deltas": [
+     2.03,
+     1.91,
+     1.98
+    ]
+   },
+   "commits_s": {
+    "base": 1,
+    "com": 38.72,
+    "delta_mediana": 37.72,
+    "delta_min": 36.77,
+    "delta_max": 38.25,
+    "deltas": [
+     37.72,
+     38.25,
+     36.77
+    ]
+   },
+   "msgs_recebidas_s": {
+    "base": 0,
+    "com": 15.78,
+    "delta_mediana": 15.78,
+    "delta_min": 15.77,
+    "delta_max": 15.79,
+    "deltas": [
+     15.77,
+     15.78,
+     15.79
+    ]
+   },
+   "msgs_enviadas_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  "w9c_perfil": {
+   "reps": 3,
+   "script_ms_s": {
+    "base": 6.91,
+    "com": 13.32,
+    "delta_mediana": 6.2,
+    "delta_min": 4.64,
+    "delta_max": 7.82,
+    "deltas": [
+     4.64,
+     7.82,
+     6.2
+    ]
+   },
+   "tarefa_ms_s": {
+    "base": 42.76,
+    "com": 56.68,
+    "delta_mediana": 13.92,
+    "delta_min": 1.97,
+    "delta_max": 36.31,
+    "deltas": [
+     1.97,
+     36.31,
+     13.92
+    ]
+   },
+   "layout_ms_s": {
+    "base": 0.12,
+    "com": 0.12,
+    "delta_mediana": 0,
+    "delta_min": -0.03,
+    "delta_max": 0,
+    "deltas": [
+     -0.03,
+     0,
+     0
+    ]
+   },
+   "estilo_ms_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "script_ms_quadro": {
+    "base": 0.11,
+    "com": 0.22,
+    "delta_mediana": 0.11,
+    "delta_min": 0.08,
+    "delta_max": 0.13,
+    "deltas": [
+     0.08,
+     0.13,
+     0.11
+    ]
+   },
+   "commits_s": {
+    "base": 1,
+    "com": 1,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "msgs_recebidas_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   },
+   "msgs_enviadas_s": {
+    "base": 0,
+    "com": 7.99,
+    "delta_mediana": 7.99,
+    "delta_min": 7.99,
+    "delta_max": 7.99,
+    "deltas": [
+     7.99,
+     7.99,
+     7.99
+    ]
+   }
+  },
+  "w8c_perfil": {
+   "reps": 3,
+   "script_ms_s": {
+    "base": 5.49,
+    "com": 103.92,
+    "delta_mediana": 98.43,
+    "delta_min": 97.82,
+    "delta_max": 101.12,
+    "deltas": [
+     98.43,
+     101.12,
+     97.82
+    ]
+   },
+   "tarefa_ms_s": {
+    "base": 18.08,
+    "com": 130.26,
+    "delta_mediana": 112.18,
+    "delta_min": 106.27,
+    "delta_max": 116.94,
+    "deltas": [
+     112.18,
+     116.94,
+     106.27
+    ]
+   },
+   "layout_ms_s": {
+    "base": 0.16,
+    "com": 0.15,
+    "delta_mediana": -0.01,
+    "delta_min": -0.02,
+    "delta_max": 0,
+    "deltas": [
+     -0.01,
+     -0.02,
+     0
+    ]
+   },
+   "estilo_ms_s": {
+    "base": 0,
+    "com": 1.07,
+    "delta_mediana": 1.07,
+    "delta_min": 1.07,
+    "delta_max": 1.17,
+    "deltas": [
+     1.07,
+     1.07,
+     1.17
+    ]
+   },
+   "script_ms_quadro": {
+    "base": 0.09,
+    "com": 1.71,
+    "delta_mediana": 1.62,
+    "delta_min": 1.61,
+    "delta_max": 1.67,
+    "deltas": [
+     1.62,
+     1.67,
+     1.61
+    ]
+   },
+   "commits_s": {
+    "base": 1,
+    "com": 36.76,
+    "delta_mediana": 35.76,
+    "delta_min": 32.86,
+    "delta_max": 39.47,
+    "deltas": [
+     35.76,
+     39.47,
+     32.86
+    ]
+   },
+   "msgs_recebidas_s": {
+    "base": 0,
+    "com": 15.98,
+    "delta_mediana": 15.98,
+    "delta_min": 15.89,
+    "delta_max": 15.98,
+    "deltas": [
+     15.98,
+     15.89,
+     15.98
+    ]
+   },
+   "msgs_enviadas_s": {
+    "base": 0,
+    "com": 0,
+    "delta_mediana": 0,
+    "delta_min": 0,
+    "delta_max": 0,
+    "deltas": [
+     0,
+     0,
+     0
+    ]
+   }
+  }
+ },
+ "contagens_por_s": {
+  "w9c": {
+   "com": {
+    "querySelectorAll": 4,
+    "qsa_data_colab_path": 4,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 4427.6,
+    "getAttribute": 4419.8,
+    "getComputedStyle": 271.7,
+    "getBoundingClientRect": 213.6,
+    "elementFromPoint": 0,
+    "contains": 179.8,
+    "closest": 59.9,
+    "commits_s": 1
+   },
+   "base": {
+    "querySelectorAll": 0.1,
+    "qsa_data_colab_path": 0.1,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 110.7,
+    "getAttribute": 0,
+    "getComputedStyle": 0,
+    "getBoundingClientRect": 110.7,
+    "elementFromPoint": 0,
+    "contains": 0,
+    "closest": 0,
+    "commits_s": 1
+   }
+  },
+  "w8c": {
+   "com": {
+    "querySelectorAll": 56.7,
+    "qsa_data_colab_path": 56.7,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 62871.5,
+    "getAttribute": 62871.5,
+    "getComputedStyle": 1000.2,
+    "getBoundingClientRect": 304.7,
+    "elementFromPoint": 78.1,
+    "contains": 134.5,
+    "closest": 0,
+    "commits_s": 37.86
+   },
+   "base": {
+    "querySelectorAll": 0,
+    "qsa_data_colab_path": 0,
+    "nos_devolvidos_pelo_qsa_data_colab_path": 0,
+    "getAttribute": 0,
+    "getComputedStyle": 0,
+    "getBoundingClientRect": 0,
+    "elementFromPoint": 0,
+    "contains": 0,
+    "closest": 0,
+    "commits_s": 1
+   }
+  }
+ },
+ "micro": {
+  "campos_visiveis": 9,
+  "profundidade_ancestrais_campo_ate_scope": {
+   "min": 12,
+   "mediana": 12,
+   "max": 17
+  },
+  "nos_data_colab_path": 1108,
+  "nos_do_scope": 26076,
+  "pontoDaAncora_campo_us": 656.5,
+  "pontoDaAncora_tela_us": 1.7,
+  "ancoraDoPonteiro_campo_us": 394,
+  "ancoraDoPonteiro_tela_us": 1.5,
+  "qsa_data_colab_path_us": 237.7,
+  "qsa_mais_laco_getAttribute_us": 417.8,
+  "getComputedStyle_1x_us": 0.4,
+  "subir_ancestrais_getComputedStyle_us": 5.7,
+  "getBoundingClientRect_1x_us": 0.6,
+  "elementFromPoint_1x_us": 260.5
+ },
+ "micro_conteiner": null
+}

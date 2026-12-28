@@ -1,0 +1,1798 @@
+{
+ "gerado_em": "2026-12-28T04:34:07.490Z",
+ "rapido": false,
+ "dur_janela_s": 10,
+ "reps": 3,
+ "headless": true,
+ "viewport": "1440x900",
+ "loja": "Loja Debugger 20261227-2101",
+ "colecao_medida": "eafc2c60-0cbf-4dbe-bc26-e64d95c276d2",
+ "colecao_estacionamento": "fa77ff30-f964-4476-ad3f-636582202d8f",
+ "navegador": "149.0.7827.55",
+ "janelas": [
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "base",
+   "rep": 1,
+   "dur_s": 4,
+   "script_ms_s": 8.33,
+   "tarefa_ms_s": 43.68,
+   "layout_ms_s": 0.14,
+   "estilo_ms_s": 0,
+   "quadros": 241,
+   "script_ms_quadro": 0.14,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 1,
+    "quedas_por_s": 0.25,
+    "queda_mb_s": 0.27,
+    "cresc_mb_s": 0.08,
+    "media_queda_kb": 1075,
+    "heap_ini_mb": 186.2,
+    "heap_fim_mb": 185.5
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "base",
+   "rep": 1,
+   "dur_s": 10.01,
+   "script_ms_s": 16.37,
+   "tarefa_ms_s": 154.61,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 601,
+   "script_ms_quadro": 0.27,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 32,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 599,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 196,
+    "quedas": 5,
+    "quedas_por_s": 0.5,
+    "queda_mb_s": 0.37,
+    "cresc_mb_s": 0.38,
+    "media_queda_kb": 742,
+    "heap_ini_mb": 185.7,
+    "heap_fim_mb": 185.8
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "base",
+   "rep": 1,
+   "dur_s": 10.05,
+   "script_ms_s": 10.26,
+   "tarefa_ms_s": 78.36,
+   "layout_ms_s": 0.14,
+   "estilo_ms_s": 0,
+   "quadros": 604,
+   "script_ms_quadro": 0.17,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 32,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 301,
+    "B": 601,
+    "C": 601
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 2,
+      "rec": 1
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 22
+      },
+      "rec": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 23
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 23
+      },
+      "rec": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 22
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 199,
+    "quedas": 2,
+    "quedas_por_s": 0.2,
+    "queda_mb_s": 0.15,
+    "cresc_mb_s": 0.12,
+    "media_queda_kb": 747,
+    "heap_ini_mb": 185.9,
+    "heap_fim_mb": 185.7
+   }
+  },
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "com",
+   "rep": 1,
+   "dur_s": 4,
+   "script_ms_s": 9.34,
+   "tarefa_ms_s": 26.91,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 241,
+   "script_ms_quadro": 0.16,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 0,
+    "quedas_por_s": 0,
+    "queda_mb_s": 0,
+    "cresc_mb_s": 0.08,
+    "media_queda_kb": 0,
+    "heap_ini_mb": 182.1,
+    "heap_fim_mb": 182.4
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "com",
+   "rep": 1,
+   "dur_s": 10.02,
+   "script_ms_s": 27.37,
+   "tarefa_ms_s": 161.76,
+   "layout_ms_s": 0.15,
+   "estilo_ms_s": 0,
+   "quadros": 602,
+   "script_ms_quadro": 0.46,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 33,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 598,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 22
+      },
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 22
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 22
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 196,
+    "quedas": 8,
+    "quedas_por_s": 0.8,
+    "queda_mb_s": 0.55,
+    "cresc_mb_s": 0.55,
+    "media_queda_kb": 692,
+    "heap_ini_mb": 182.7,
+    "heap_fim_mb": 182.6
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "com",
+   "rep": 1,
+   "dur_s": 10.02,
+   "script_ms_s": 210.94,
+   "tarefa_ms_s": 343.36,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 3.29,
+   "quadros": 603,
+   "script_ms_quadro": 3.51,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 40,
+   "setas_max": 2,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 280,
+    "B": 599,
+    "C": 598
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_tela": 1,
+       "cursor_sai": 1
+      },
+      "rec": {
+       "cursor_pos_campo": 116,
+       "cursor_pos_tela": 42
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 21
+      },
+      "rec": {
+       "cursor_pos_tela": 22,
+       "cursor_pos_campo": 58,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 21
+      },
+      "rec": {
+       "cursor_pos_tela": 22,
+       "cursor_pos_campo": 58,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 198,
+    "quedas": 53,
+    "quedas_por_s": 5.29,
+    "queda_mb_s": 6.81,
+    "cresc_mb_s": 7.17,
+    "media_queda_kb": 1288,
+    "heap_ini_mb": 183,
+    "heap_fim_mb": 186.6
+   }
+  },
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "com",
+   "rep": 2,
+   "dur_s": 4,
+   "script_ms_s": 9.43,
+   "tarefa_ms_s": 27.88,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 242,
+   "script_ms_quadro": 0.16,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 0,
+    "quedas_por_s": 0,
+    "queda_mb_s": 0,
+    "cresc_mb_s": 0.07,
+    "media_queda_kb": 0,
+    "heap_ini_mb": 182.9,
+    "heap_fim_mb": 183.2
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "com",
+   "rep": 2,
+   "dur_s": 10.02,
+   "script_ms_s": 26.95,
+   "tarefa_ms_s": 162.54,
+   "layout_ms_s": 0.17,
+   "estilo_ms_s": 0,
+   "quadros": 603,
+   "script_ms_quadro": 0.45,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 601,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 21
+      },
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 2,
+      "rec": 1
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 21
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 21
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 198,
+    "quedas": 8,
+    "quedas_por_s": 0.8,
+    "queda_mb_s": 0.58,
+    "cresc_mb_s": 0.57,
+    "media_queda_kb": 721,
+    "heap_ini_mb": 183.5,
+    "heap_fim_mb": 183.5
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "com",
+   "rep": 2,
+   "dur_s": 10.04,
+   "script_ms_s": 215.35,
+   "tarefa_ms_s": 347.24,
+   "layout_ms_s": 0.18,
+   "estilo_ms_s": 3.41,
+   "quadros": 603,
+   "script_ms_quadro": 3.59,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 32,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 40,
+   "setas_max": 2,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 277,
+    "B": 598,
+    "C": 597
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_tela": 1,
+       "cursor_sai": 1
+      },
+      "rec": {
+       "cursor_pos_campo": 118,
+       "cursor_pos_tela": 41
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 21
+      },
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 21,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 20
+      },
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 22,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 199,
+    "quedas": 61,
+    "quedas_por_s": 6.08,
+    "queda_mb_s": 7.39,
+    "cresc_mb_s": 7.62,
+    "media_queda_kb": 1217,
+    "heap_ini_mb": 183.5,
+    "heap_fim_mb": 185.8
+   }
+  },
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "base",
+   "rep": 2,
+   "dur_s": 4,
+   "script_ms_s": 9.31,
+   "tarefa_ms_s": 27.54,
+   "layout_ms_s": 0.17,
+   "estilo_ms_s": 0,
+   "quadros": 241,
+   "script_ms_quadro": 0.15,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 0,
+    "quedas_por_s": 0,
+    "queda_mb_s": 0,
+    "cresc_mb_s": 0.07,
+    "media_queda_kb": 0,
+    "heap_ini_mb": 183.9,
+    "heap_fim_mb": 184.2
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "base",
+   "rep": 2,
+   "dur_s": 10.02,
+   "script_ms_s": 16.3,
+   "tarefa_ms_s": 154.29,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 603,
+   "script_ms_quadro": 0.27,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 592,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 195,
+    "quedas": 5,
+    "quedas_por_s": 0.5,
+    "queda_mb_s": 0.37,
+    "cresc_mb_s": 0.37,
+    "media_queda_kb": 742,
+    "heap_ini_mb": 184.5,
+    "heap_fim_mb": 184.5
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "base",
+   "rep": 2,
+   "dur_s": 10.05,
+   "script_ms_s": 9.93,
+   "tarefa_ms_s": 79.55,
+   "layout_ms_s": 0.14,
+   "estilo_ms_s": 0,
+   "quadros": 604,
+   "script_ms_quadro": 0.17,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 33,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 301,
+    "B": 601,
+    "C": 601
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 22
+      },
+      "rec": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 23
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 23
+      },
+      "rec": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 22
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 199,
+    "quedas": 2,
+    "quedas_por_s": 0.2,
+    "queda_mb_s": 0.15,
+    "cresc_mb_s": 0.13,
+    "media_queda_kb": 742,
+    "heap_ini_mb": 184.6,
+    "heap_fim_mb": 184.4
+   }
+  },
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "base",
+   "rep": 3,
+   "dur_s": 4,
+   "script_ms_s": 9,
+   "tarefa_ms_s": 26.08,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 241,
+   "script_ms_quadro": 0.15,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 1,
+    "quedas_por_s": 0.25,
+    "queda_mb_s": 0.17,
+    "cresc_mb_s": 0.06,
+    "media_queda_kb": 684,
+    "heap_ini_mb": 184.6,
+    "heap_fim_mb": 184.1
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "base",
+   "rep": 3,
+   "dur_s": 10.02,
+   "script_ms_s": 16.82,
+   "tarefa_ms_s": 154.25,
+   "layout_ms_s": 0.17,
+   "estilo_ms_s": 0,
+   "quadros": 602,
+   "script_ms_quadro": 0.28,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 595,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 197,
+    "quedas": 5,
+    "quedas_por_s": 0.5,
+    "queda_mb_s": 0.37,
+    "cresc_mb_s": 0.37,
+    "media_queda_kb": 744,
+    "heap_ini_mb": 184.4,
+    "heap_fim_mb": 184.4
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "base",
+   "rep": 3,
+   "dur_s": 10.04,
+   "script_ms_s": 10.17,
+   "tarefa_ms_s": 75.54,
+   "layout_ms_s": 0.14,
+   "estilo_ms_s": 0,
+   "quadros": 604,
+   "script_ms_quadro": 0.17,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 301,
+    "B": 600,
+    "C": 600
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 55,
+       "cursor_pos_tela": 24
+      },
+      "rec": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 22
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 57,
+       "cursor_pos_tela": 22
+      },
+      "rec": {
+       "cursor_pos_campo": 55,
+       "cursor_pos_tela": 24
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 198,
+    "quedas": 2,
+    "quedas_por_s": 0.2,
+    "queda_mb_s": 0.13,
+    "cresc_mb_s": 0.11,
+    "media_queda_kb": 673,
+    "heap_ini_mb": 184.6,
+    "heap_fim_mb": 184.4
+   }
+  },
+  {
+   "medida": "aquecimento_descartar",
+   "cond": "com",
+   "rep": 3,
+   "dur_s": 4,
+   "script_ms_s": 9.58,
+   "tarefa_ms_s": 28.28,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 241,
+   "script_ms_quadro": 0.16,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 16,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 1
+     }
+    }
+   },
+   "heap": {
+    "amostras": 77,
+    "quedas": 0,
+    "quedas_por_s": 0,
+    "queda_mb_s": 0,
+    "cresc_mb_s": 0.07,
+    "media_queda_kb": 0,
+    "heap_ini_mb": 185.5,
+    "heap_fim_mb": 185.8
+   }
+  },
+  {
+   "medida": "w9c_grade_campos",
+   "cond": "com",
+   "rep": 3,
+   "dur_s": 10.01,
+   "script_ms_s": 26.83,
+   "tarefa_ms_s": 157.6,
+   "layout_ms_s": 0.16,
+   "estilo_ms_s": 0,
+   "quadros": 601,
+   "script_ms_quadro": 0.45,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 1,
+   "intervalo_max_ms": 33,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 0,
+   "setas_max": 0,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 596,
+    "B": 0,
+    "C": 0
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 20
+      },
+      "rec": {}
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 2,
+      "rec": 1
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 20
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {},
+      "rec": {
+       "cursor_pos_campo": 59,
+       "cursor_pos_tela": 20
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 1,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 196,
+    "quedas": 8,
+    "quedas_por_s": 0.8,
+    "queda_mb_s": 0.56,
+    "cresc_mb_s": 0.55,
+    "media_queda_kb": 703,
+    "heap_ini_mb": 186,
+    "heap_fim_mb": 185.9
+   }
+  },
+  {
+   "medida": "w6c_rolar_campos",
+   "cond": "com",
+   "rep": 3,
+   "dur_s": 10.02,
+   "script_ms_s": 219.92,
+   "tarefa_ms_s": 352.83,
+   "layout_ms_s": 0.15,
+   "estilo_ms_s": 3.53,
+   "quadros": 603,
+   "script_ms_quadro": 3.66,
+   "tarefas_longas": {
+    "n": 0,
+    "max_ms": 0,
+    "lista": []
+   },
+   "quadros_perdidos": 0,
+   "intervalo_max_ms": 19,
+   "setas_amostras": 40,
+   "setas_amostras_com_seta": 40,
+   "setas_max": 2,
+   "dom": {
+    "nos_do_scope": 26076,
+    "data_colab_path_do_scope": 1108,
+    "scrollHeight": 42210,
+    "clientWidth": 1439
+   },
+   "eventos_de_mouse_ou_roda": {
+    "A": 273,
+    "B": 600,
+    "C": 598
+   },
+   "ws": {
+    "A": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_tela": 1,
+       "cursor_sai": 1
+      },
+      "rec": {
+       "cursor_pos_campo": 116,
+       "cursor_pos_tela": 43
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "B": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 22
+      },
+      "rec": {
+       "cursor_pos_tela": 22,
+       "cursor_pos_campo": 58,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    },
+    "C": {
+     "cursor_topico_da_colecao": {
+      "env": {
+       "cursor_pos_campo": 58,
+       "cursor_pos_tela": 21
+      },
+      "rec": {
+       "cursor_pos_tela": 23,
+       "cursor_pos_campo": 58,
+       "cursor_sai": 1
+      }
+     },
+     "outro_topico_cursor": {
+      "env": {},
+      "rec": {}
+     },
+     "fora_do_cursor": {
+      "env": 0,
+      "rec": 0
+     }
+    }
+   },
+   "heap": {
+    "amostras": 198,
+    "quedas": 56,
+    "quedas_por_s": 5.59,
+    "queda_mb_s": 7.57,
+    "cresc_mb_s": 7.82,
+    "media_queda_kb": 1355,
+    "heap_ini_mb": 186,
+    "heap_fim_mb": 188.4
+   }
+  }
+ ],
+ "gates": [
+  {
+   "rep": 1,
+   "cond": "base",
+   "setas_desenhadas_em_A": 0,
+   "campo_de_B": "pt-prop:7c84be9d-79c4-46e1-ba35-2f2b80671723:36|PP",
+   "ok": true
+  },
+  {
+   "rep": 1,
+   "cond": "com",
+   "setas_desenhadas_em_A": 1,
+   "campo_de_B": "pt-prop:734fad21-cc86-47f9-b7e3-8be9f7d90fac:36|PP",
+   "ok": true
+  },
+  {
+   "rep": 2,
+   "cond": "com",
+   "setas_desenhadas_em_A": 1,
+   "campo_de_B": "pt-prop:734fad21-cc86-47f9-b7e3-8be9f7d90fac:36|PP",
+   "ok": true
+  },
+  {
+   "rep": 2,
+   "cond": "base",
+   "setas_desenhadas_em_A": 0,
+   "campo_de_B": "pt-prop:7c84be9d-79c4-46e1-ba35-2f2b80671723:36|PP",
+   "ok": true
+  },
+  {
+   "rep": 3,
+   "cond": "base",
+   "setas_desenhadas_em_A": 0,
+   "campo_de_B": "pt-prop:7c84be9d-79c4-46e1-ba35-2f2b80671723:36|PP",
+   "ok": true
+  },
+  {
+   "rep": 3,
+   "cond": "com",
+   "setas_desenhadas_em_A": 1,
+   "campo_de_B": "pt-prop:734fad21-cc86-47f9-b7e3-8be9f7d90fac:36|PP",
+   "ok": true
+  }
+ ],
+ "erros": {
+  "A": {
+   "console": 2,
+   "pageerror": 0,
+   "rede4xx5xx": 0,
+   "falhas": [
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB"
+   ],
+   "pageerror_txt": [],
+   "rede_txt": []
+  },
+  "B": {
+   "console": 12,
+   "pageerror": 0,
+   "rede4xx5xx": 0,
+   "falhas": [
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB"
+   ],
+   "pageerror_txt": [],
+   "rede_txt": []
+  },
+  "C": {
+   "console": 12,
+   "pageerror": 0,
+   "rede4xx5xx": 0,
+   "falhas": [
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB",
+    "http://127.0.0.1:54321/storage/v1/object/public/system-identity/logo-1787070204358.png net::ERR_BLOCKED_BY_ORB"
+   ],
+   "pageerror_txt": [],
+   "rede_txt": []
+  }
+ },
+ "fracao_do_laco_original_sobre_campo_marcado": {
+  "pontos": 3600,
+  "sobre_o_scope": 3600,
+  "sobre_campo_marcado": 120,
+  "fracao_campo": 0.033
+ },
+ "terminou": true
+}
