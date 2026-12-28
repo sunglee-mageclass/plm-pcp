@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva, isolaLinhasQueMudariamABaixa, voltaLossgDepoisDe } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -94,19 +94,25 @@ async function aplicaOuErro(c: Client, rel: string): Promise<{ code?: string; me
 }
 /** Estado "DEPOIS": a 440000 viva (no-op se o gancho LOSSG_TXN=1 ou a cópia já a trouxe). */
 async function estadoDepois(c: Client): Promise<void> {
+  // A cópia tem 2 linhas da Loja Debugger 64-A (aviamento de CAD cortado com 0/vazio e planejada > 0) que fazem a ida (`lossg_baixa_mudaria`) e o `_down` recusarem e sujam as contagens de "na cópia": isoladas NA txn do teste (nada é apagado da cópia).
+  await isolaLinhasQueMudariamABaixa(c);
   if (!(await blocoViva(c, REG))) {
     const e = await aplicaOuErro(c, A.mig);
     if (e) throw new Error(`a ida da 440000 recusou: ${e.message}`);
   }
+  // estado "DEPOIS" = a 440000 por cima e nada mais: a 450000 (chave LIGADA, no ar na cópia) e as sucessoras saem antes (LIFO) — os casos do `_down` partem da chave DESLIGADA
+  await voltaLossgDepoisDe(c, "440000");
   for (const s of SIGS) expect(await md5Fn(c, s), `${s} devia estar no DEPOIS`).toBe(DEPOIS(s));
 }
 /** Estado "ANTES": a 440000 desfeita (a confirmação da volta é do teste — a cópia não tem linha que mude a baixa). */
 async function estadoAntes(c: Client): Promise<void> {
+  await isolaLinhasQueMudariamABaixa(c); // idem `estadoDepois`: os testes que partem daqui aplicam a ida e ela recusa (`lossg_baixa_mudaria`) com as 2 linhas da Loja Debugger 64-A da cópia
   const algumaDepois = async () => {
     for (const s of SIGS) if ((await md5Fn(c, s)) === DEPOIS(s)) return true;
     return false;
   };
   if (await algumaDepois()) {
+    await voltaLossgDepoisDe(c, "440000"); // LIFO: a 450000 (chave LIGADA, no ar na cópia) e as sucessoras saem antes — o `_down` da 440000 recusa com elas por cima (lossg440_down)
     await c.query("SELECT set_config($1, 'sim', true)", [GUC_VOLTA]);
     const e = await aplicaOuErro(c, A.down);
     await c.query("SELECT set_config($1, '', true)", [GUC_VOLTA]);
