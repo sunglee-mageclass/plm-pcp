@@ -25,3 +25,4 @@
 - Ruling: teto 128 KB (medido: real ~11 KB, máx plausível ~100 KB).
 - Ruling: prova dinâmica do I-B com 3 sessões entra na Task 5 (teste de corrida), salvo a revisão bloquear.
 - Revisão Opus da Task 1 despachada → task-1-review.md.
+- DONO respondeu A (chat, 28/dez ~16h): Confirmar SEM nenhuma medida é RECUSADO (CONFIRMAR_SEM_MEDIDA = recusado; aviso "Preencha pelo menos uma medida antes de confirmar"; erro cq_pcp_sem_medida). T6 destravada; T8/T16 sem pendência do dono.
