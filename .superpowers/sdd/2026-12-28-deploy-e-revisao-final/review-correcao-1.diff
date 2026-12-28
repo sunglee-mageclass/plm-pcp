@@ -1,0 +1,793 @@
+8d8fd00b test(deploy-e): titulo do freio_com_999600_viva_volta diz que o _down da 999500 recusa com a 999700 viva
+23fbaf07 fix(deploy-e): frase do Manual do card comprado sem cadastro do produto diz so o que esta provado (sem o remedio 'salve so o preco'); saida do caso fica como item aberto
+5dd6124f fix(deploy-e): comentario da contagem de colunas da Config da Loja (35/37) e frase do Manual do card comprado sem cadastro do produto (M3 das telas)
+33b3311d fix(deploy-e): teste I-1 da parte c liga o produto pelo caminho real (criar_produto_no_card, authenticated) (M-5)
+208188f2 fix(deploy-e): obrig-portas volta a ficar verde com a grade E2 e o produto que nasce depois (M-1)
+d959ae09 fix(deploy-e): soltar o freio geral anda ate o fim com a 999700 no ar (I-1) e o teste do _down da 999500 espera a recusa LIFO (M-2)
+ docs/regras/campos-obrigatorios.md                 |  2 +-
+ docs/regras/deploys-e-volta.md                     |  2 +-
+ docs/regras/planejamento-sheet.md                  |  2 +-
+ docs/regras/seguranca.md                           |  2 +-
+ src/lib/config-loja-colab.ts                       |  4 +--
+ src/lib/manual/conteudo/criacao.ts                 |  2 +-
+ .../20261231999500_obrig_inicio_kanban.sql         | 37 ++++++++++++++--------
+ .../integration/card-nasce-desenvolvimento.test.ts | 23 +++++++++-----
+ tests/integration/obrig-campos-integracao.test.ts  | 28 +++++++++++++---
+ tests/integration/obrig-helpers.ts                 | 13 ++++++--
+ tests/integration/obrig-inicio-kanban.test.ts      | 37 ++++++++++++++++++++++
+ tests/integration/obrig-portas.test.ts             | 17 ++++++----
+ 12 files changed, 128 insertions(+), 41 deletions(-)
+diff --git a/docs/regras/campos-obrigatorios.md b/docs/regras/campos-obrigatorios.md
+index c74891ef..24261415 100644
+--- a/docs/regras/campos-obrigatorios.md
++++ b/docs/regras/campos-obrigatorios.md
+@@ -20,21 +20,21 @@
+ - **Criação.** O marcador `modelos.obrig_criacao_ate/por` (gatilhos BEFORE; só o servidor escreve; vale 10 minutos e só para quem criou) libera as portas `salvar_modelo_servico_mo_inicial`, `salvar_grade_revenda_inicial` e `salvar_card_planejamento_inicial`; sem marcador válido a porta confere como a irmã. A do **Duplicar** é estreita e de uso único (só `_bom` com ≥ 1 linha e `_etiquetas`, só fabricado) e liga a GUC `app.obrig_criacao` = id do card (de transação; só a porta a escreve; o conferente de antes ignora o card nela). Criar card não passa pela trava (C13).
+ - **D9 (o card não sai da coluna).** Teto = 1ª coluna do fluxo com exigido vazio; limite = a mais adiantada entre o teto e a coluna atual; card não passa do limite, não recua, volta e Reprovado são livres. Arraste: `kanban_mover` devolve `acao = 'bloquear_obrigatorio'` com os campos; "soltar" vai até o limite; chave desligada = `UPDATE` direto recusado pelo gatilho (exceção à regra P-234 do modo manual). Motor automático: teto silencioso, nunca erro. **R6:** limite em coluna MANUAL → o motor para na última coluna automática antes dela, sem fixar o card, e ele volta a andar ao preencher. Saída do Reprovado decidida só por `_obrig_destino_ok`. `kanban_restaurar` e a prévia dele (`_kanban_restaurar_destinos`) respeitam o teto. Não entra em `kanban_requisitos`. As 3 chamadas de 7.7: chave desligada também vale no banco; mudar a coluna não move ninguém na hora; saindo do Reprovado vai até o teto.
+ - **Envio (D6/R1/R4/R5).** Com `obrig_exige_envio` ligado: `enviar_modelo_para_cad` confere os campos do card e, SEMPRE (com ou sem o interruptor), os 2 valores que recebe (Obs. Técnicas e Ficha de Medida) contra os do card; `salvar_explosao` confere no 1º envio e, em produto já enviado, SÓ com a marca `app.obrig_botao_pcp`, ligada só por `enviar_explosao_pcp` (INVOKER, o sinal do botão Enviar/Reenviar para PCP); `baixar_estoque_tecido_corte`, a outra porta do 1º envio, confere se o produto ainda não foi enviado e passa quando só refaz a baixa. O Salvar que refaz a baixa NÃO confere (R5). `cad.enviado_corte` false → true só pelas 2 portas (`pcp_primeiro_envio_so_duas_portas`); RPC nova que o marque chama `_obrig_exigir_envio` antes do `_core`. Card em Reprovado não vai ao PCP. Desligado, o envio ainda é impedido quando a coluna exigida vem antes da coluna do envio.
+ - **Tela.** `src/lib/obrigatorios/`: `catalogo`, `regra` (veredito), `saida` e `saida-kanban` (teto, `destinoDropComObrig`), `gate` (`posicaoParaObrig`/`posicaoEnvioParaObrig`), `erro`, `config-tela`, `previa-produto`/`previa-massa`, e a leitura fresca (`leitura-fresca-card`, `quadro-fresco`, `ler-massa`: nunca recusar com dado velho; falhou a leitura = o servidor decide). Regra 12: a prévia nunca recusa o que o banco aceitaria. O corvo só consome essas funções, sem conta própria.
+ - **Como acrescentar um campo:** chave no catálogo SQL + `OBRIG_CAMPOS` + unidade nos dois mapas (retrato SQL e TS) + fixture do teste. **Tela nova que grava dado do card:** a RPC chama `_obrig_antes`/`_obrig_depois` e entra na lista fechada; a tela mostra o aviso antes do Salvar.
+ - **Testes:** `tests/integration/obrig-*.test.ts` e `tests/unit/obrigatorios-*.test.ts`; anti-drift `obrig-anti-drift.test.ts`.
+ 
+ ## Para o kit (a ordem é a desta lista; os md5 saem dos cabeçalhos das migrations; este texto é só a lista que o coordenador copia)
+ 
+ **17 migrations, ida:** `993000 → 994000 → 995000 → 995500 → 995700 → 996000 → 997000 → 997500 → 998000 → 998500 → 998600 → 998700 → 998800 → 998900 → 999000 → 999500 → 999600 → SITE` (prefixo `20261231`; banco ANTES do site; fora de transação: `psql -v ON_ERROR_STOP=1 -f`). **Volta (LIFO; cada uma pelo arquivo que existe em `supabase/rollback/`):** SITE → `999600_down → 999500_down → 999000_down_drop → 998900_down_drop → 998800_down → 998700_down → 998600_down → 998500_down → 998000_down → 997500_down → 997000_down → 996000_down → 995700_down → 995500_down → 995000_down → 994000_down → 993000_down`. A 998900 e a 999000 só têm `_down_drop` (criam 2 funções e não redefinem nada); 995500, 997500, 998500–998800 e 999500 só têm `_down`; a 999600 também (`_down` só: redefine 5 funções (inclui `_obrig_veredito`) e apaga as 3 novas, que não guardam dado). **A 999600 sai ANTES da 999500** (o `_down` da 999500 recusa o texto de `_obrig_colunas_efetivas` que ela troca) **e a 999500 sai ANTES de tudo: o `_down` da 998600 e o da 993000 recusam com ela viva** (fixam o md5 que ela troca). Depois, opcionais e em horário calmo, os `_down_drop` em LIFO: `998000 → 997000 → 996000 → 995700 → 995000 → 994000 → 993000` (as guardas da 994000 e da 993000 usam lista explícita de nomes, para a ordem LIFO não travar; a da 993000 pede `app.confirmo_apagar_obrig_config='sim'` na mesma sessão). A 998700 sai antes da 998000 e antes do `_down` de `20261103147000_bk_p0002_ascii`; a 998800 sai antes do `991000_down` e do `993000_down_drop`; nenhum `_down_drop` roda enquanto outra função citar o que ele apaga.
+-**Freio sem voltar tudo, em 2 degraus.** (1) Uma loja, banco e tela, sem deploy: o super admin esvazia a lista de campos permitidos daquela loja (Config da Loja › "Campos obrigatórios da loja" › desmarcar tudo › Salvar lista; `obrig_definir_permitidos(loja, '{}')`; repetir em cada loja; a tela solta no próximo carregamento). (2) Todas as lojas, só o banco: `994000_down` (`_obrig_ativo` passa a devolver `false`); a tela continua avisando e bloqueando até a lista ser esvaziada ou o site voltar. **Soltar o degrau 2** = reaplicar a `994000` E DEPOIS a `998600` E DEPOIS a `999500` E DEPOIS a `999600`, EM SEQUÊNCIA, sem intervalo (entre a 994000 e a 999600 a loja com REF / SKU marcada a exige desde o `inicio`, `_obrig_unidades` fica sem as 4 e o veredito volta a contar as 2 derivadas no Salvar: são segundos, mas não deixe a sequência pela metade), SEM desfazer a 999600 antes (testado em `obrig-campos-integracao`: `freio_sequencia_real`; a conferência de cobertura do `$pos$` da 994000 ignora as 4 chaves da 999600, que confere a cobertura completa ao refazer as unidades; a ida da 994000 aceita o texto da 999600 em `_obrig_unidades`; a ida da 994000 aceita o texto da 999500 só em `_obrig_cfg`, que o freio não toca; a ida da 999500 recusa o NEUTRO). O `994000_down` aceita o texto da 999500 em `_obrig_ativo` e `_obrig_colunas_efetivas` e o da 999600 em `_obrig_colunas_efetivas`. O `_down` da 999600 aceita o NEUTRO de `_obrig_colunas_efetivas` e de `_obrig_veredito` (freio ligado) e NÃO o desliga: as funções seguem neutras (o `994000_down` aceita o texto da 999600 em `_obrig_veredito`). (Só a 994000 deixa o `_obrig_colunas_efetivas` sem o `MATERIALIZED`, e o Editar em massa de 300 cards volta a ~6 s, perto do limite de 8 s.) **O que o freio NÃO solta:** o bloqueio de card em Reprovado no envio ao PCP (`card_reprovado_pcp`) NÃO é campo obrigatório: vale em TODAS as lojas desde o minuto da ida do banco (não depende de `_obrig_ativo` nem da lista do super admin), nenhum dos 2 degraus o solta; só o `998700_down` o tira, e esse `_down` também tira o teto do `kanban_restaurar`.
++**Freio sem voltar tudo, em 2 degraus.** (1) Uma loja, banco e tela, sem deploy: o super admin esvazia a lista de campos permitidos daquela loja (Config da Loja › "Campos obrigatórios da loja" › desmarcar tudo › Salvar lista; `obrig_definir_permitidos(loja, '{}')`; repetir em cada loja; a tela solta no próximo carregamento). (2) Todas as lojas, só o banco: `994000_down` (`_obrig_ativo` passa a devolver `false`); a tela continua avisando e bloqueando até a lista ser esvaziada ou o site voltar. **Soltar o degrau 2** = reaplicar a `994000` E DEPOIS a `998600` E DEPOIS a `999500` E DEPOIS a `999600`, EM SEQUÊNCIA, sem intervalo (entre a 994000 e a 999600 a loja com REF / SKU marcada a exige desde o `inicio`, `_obrig_unidades` fica sem as 4 e o veredito volta a contar as 2 derivadas no Salvar: são segundos, mas não deixe a sequência pela metade), SEM desfazer a 999600 antes (testado em `obrig-campos-integracao`: `freio_sequencia_real`; a conferência de cobertura do `$pos$` da 994000 ignora as 4 chaves da 999600, que confere a cobertura completa ao refazer as unidades; a ida da 994000 aceita o texto da 999600 em `_obrig_unidades`; a ida da 994000 aceita o texto da 999500 só em `_obrig_cfg`, que o freio não toca; a ida da 999500 recusa o NEUTRO; **com a 999700 da parte (c) no ar a sequência é a mesma**: a ida da 999500 aceita o texto que a 999700 deixou em `salvar_config_loja` (`e7133f6e…`) e NÃO o redefine, e o `_down` da 999500 segue recusando esse texto, porque a 999700 sai antes: `deploys-e-volta.md`, provas em `obrig-inicio-kanban` › `sucessor_999700`). O `994000_down` aceita o texto da 999500 em `_obrig_ativo` e `_obrig_colunas_efetivas` e o da 999600 em `_obrig_colunas_efetivas`. O `_down` da 999600 aceita o NEUTRO de `_obrig_colunas_efetivas` e de `_obrig_veredito` (freio ligado) e NÃO o desliga: as funções seguem neutras (o `994000_down` aceita o texto da 999600 em `_obrig_veredito`). (Só a 994000 deixa o `_obrig_colunas_efetivas` sem o `MATERIALIZED`, e o Editar em massa de 300 cards volta a ~6 s, perto do limite de 8 s.) **O que o freio NÃO solta:** o bloqueio de card em Reprovado no envio ao PCP (`card_reprovado_pcp`) NÃO é campo obrigatório: vale em TODAS as lojas desde o minuto da ida do banco (não depende de `_obrig_ativo` nem da lista do super admin), nenhum dos 2 degraus o solta; só o `998700_down` o tira, e esse `_down` também tira o teto do `kanban_restaurar`.
+ **4 regras do kit.** (1) A 995700 só vai ao ar junto do site com a Task 9: o site antigo chama `salvar_modelo_servico_mo` (que sempre confere) logo depois de criar o card, e só o site novo chama as portas `*_inicial` na janela de 10 minutos do marcador. Banco e site na mesma janela (idem 996000, 998000, 998500 e 998700: o site antigo mostra erro cru ou não conhece `bloquear_obrigatorio`); a conferência do kit cria um card numa coluna exigida pelo site novo. (2) A ida pede horário calmo: a 995700 (`ADD COLUMN` + `CREATE TRIGGER`) e a 996000 (9 gatilhos em 4 tabelas) travam `modelos`; as duas usam `lock_timeout` curto e nova tentativa (`55P03` = nada mudou, rodar de novo). (3) Antes do kit, rodar `seg-s3c*.test.ts` e `seg-s3d*.test.ts` numa cópia LIMPA (banco restaurado, sem resto de ensaio). (4) A volta roda em LIFO, sem pular nenhuma; o ensaio completo roda na cópia limpa antes do kit (os 15 `_down` e os 2 `_down_drop` da volta e depois os 7 `_down_drop` opcionais, conferindo que nenhuma guarda recusa e que não sobra `_obrig_*`/`obrig_*` em `public`; depois a reaplicação das 17 e os testes `obrig-*`). Quem redefinir qualquer função abaixo parte do texto DEPOIS da migration do Deploy E que a define, não do de produção.
+ 
+ **md5 por passo (8 primeiros caracteres; o valor inteiro está no bloco ACCEPTED-MD5 de cada cabeçalho, e é ele que vale; ANTES = o que a `_down` devolve).** 23 funções que já existem no ar são redefinidas (a contagem que vale é a dos blocos; a 999500 só troca de novo `salvar_config_loja`, já contada na 993000); a tabela traz também 7 helpers `_obrig_*` da própria frente que migrations posteriores redefinem; as demais linhas dos blocos, sem ANTES, são funções NOVAS.
+ 
+ | Migration | Função (ANTES → DEPOIS) |
+ |---|---|
+ | 993000 | `salvar_config_loja` 75dc8381 → c7bedf2d |
+ | 995000 | `salvar_card_planejamento` f00b92ca → c62fcd83 |
+ | 995500 | `salvar_produto_acabado`(3 args) b5c221a6 → 7bcc5588; (4) 0c49981e → d7ddc947; `salvar_produto_importado`(4) 6fa4c5ee → 75c7c369; (5) 22232a0b → 4508a208; `salvar_grade_revenda` c994305f → 2172a08c; `_obrig_depois` c9a772b1 → baabe990 |
+ | 995700 | `salvar_modelo_servico_mo` 3afb7fd7 → 156375dc; `salvar_modelo_bom` 42d05bcf → ecd24d9a; `salvar_colaboradores_iniciais` b4c4971b → 53749b77; `salvar_insumos_iniciais` fc4bfee5 → ec246b78 |
+diff --git a/docs/regras/deploys-e-volta.md b/docs/regras/deploys-e-volta.md
+index b77ac359..7ea64f3a 100644
+--- a/docs/regras/deploys-e-volta.md
++++ b/docs/regras/deploys-e-volta.md
+@@ -108,21 +108,21 @@ Migration única, SEM backfill e sem apagar dado (reescreve os 14 wrappers `mura
+ - **Efeito imediato:** o Mural nasce FECHADO: só o admin da loja e o super admin o veem e usam até concederem o Ver e as opções (a linha antiga `criacao_planejamento:aprovar_troca_lancamento` deixa de valer). Avisar o dono antes da ida.
+ - **Volta:** `SITE → 992000_down` (devolve os 14 wrappers ao texto EXATO do 68º e as 6 policies ao `USING (tenant_id = get_user_tenant_id())`; nenhum dado muda; mesmas travas do `ALTER POLICY`: HORÁRIO CALMO). **A volta REABRE o Mural a quem VÊ o Planejamento** (volta a valer `criacao_planejamento`: abrir exige ver; mexer, editar o Planejamento); as linhas `criacao_mural*` em `user_permissions`/`papel_permissoes` ficam sem leitura, e a linha antiga de aprovar troca que o Salvar do site novo apagou (de pessoa ou de papel) não volta.
+ - **LIFO:** com a 992000 viva, os `_down` das 940000, 950000, 960000, 970000 e 990000 RECUSAM (fixam o md5 de wrappers que ela troca); os da 980000 e da 991000 rodam (o `991000_down` roda mesmo com a 992000 viva). **Desfazer o 68º (Mural) exige ANTES o `992000_down`.**
+ 
+ ## Deploy E (em construção) — campos obrigatórios em 2 níveis: as 17 migrations `20261231993000…999600`
+ 
+ > **Um deploy só (dono, 26/dez):** o kit do Deploy E sai no FIM da frente, com as partes (a) campos obrigatórios, (c) card nasce no Desenvolvimento (`20261231999700`), (d) grade PA/PI ↔ card em mão dupla, (b) revisão de segurança e (e) setas ao vivo, nesta ordem de construção. As migrations de (c), (d), (b) e (e) vão DEPOIS da `999600` na ida e saem ANTES dela na volta; o número 17 abaixo é só a parte (a). A parte (c) acrescenta a 18ª migration (`20261231999700_card_nasce_desenvolvimento.sql`: redefine `salvar_config_loja` `3ec8cdbd → e7133f6e`, cria 3 colunas booleanas `nasce_dev_pp/pa/pi` em `tenant_config` e 2 gatilhos/funções `fn_modelo_nasce_desenvolvimento` `71514351` / neutra `3a055122` e `fn_grade_programada_nasce_dev` `af7be622` / neutra `528fb74a`; volta LIFO: `999700_down` sai ANTES da `999600_down` e da `999500_down`; `_down_drop` opcional em horário calmo com `SET app.confirmo_apagar_nasce_dev='sim'`).
+ 
+ > **Task 16 (999600 também redefine `_auditoria_dados_mascarados` e `_corvo_mapa_permissao`; kit continua com 17 migrations).** Volta LIFO: com a 999600 viva (a) o `_down` da **650000** RECUSA (guarda de md5 de `_auditoria_dados_mascarados`; `audg650_down_texto`), (b) o `_down` da **910000** RECUSA (mapa do corvo e avaliador do kanban) e (c) o `_down_drop` da **993000** recusa (o texto novo da máscara cita `obrig_colunas`). Aceito: o `_down` da 999600 sai SEMPRE primeiro; ele devolve os 7 textos de ANTES (`_auditoria_dados_mascarados` `178a44ac…`, `_corvo_mapa_permissao` `a87d9ea9…`) e apaga as 3 funções novas. No harness: `sem999600` (obrig-helpers) é chamado por `voltaObrigAuditoriaSePreciso` (mural-helpers) e por `voltar840SeViva` (corvo-quem-pode).
+ 
+-Regras, ordem de ida e de volta (LIFO, pelo arquivo que existe em `supabase/rollback/`), freio em 2 degraus, as 4 regras do kit e os md5: `campos-obrigatorios.md` › "Para o kit". Ida: `993000 → … → 998500 → 998600 → 998700 → 998800 → 998900 → 999000 → 999500 → 999600 → SITE` (ao religar o freio, a `994000`, a `998600`, a `999500` e a `999600` vão EM SEQUÊNCIA, sem intervalo: no meio da sequência a loja com REF / SKU marcada a exige desde o `inicio`; a `999600` também refaz `_obrig_veredito`, que tira REF / SKU e Preço de custo do Salvar) (banco ANTES do site, numa janela só com o site novo). Volta (LIFO): SITE → `999600_down → 999500_down → 999000_down_drop → 998900_down_drop → 998800_down → … → 993000_down`; depois, opcionais, os `_down_drop` das 7 que os têm. **A 999500 (ponto de partida padrão por kanban, `inicio`) sai PRIMEIRO:** com ela viva, o `_down` da 998600 e o da 993000 RECUSAM (fixam o md5 de função que ela troca); ela só tem `_down` (nada novo é criado) e o `inicio` já gravado fica inerte em `obrig_colunas`. O `_down` da 994000 (freio geral) aceita o texto dela; soltar o freio = 994000, 998600, 999500 e depois 999600 (a 999600 = as 4 condições da Integração; só tem `_down`, que sai ANTES da 999500, aceita o NEUTRO de `_obrig_colunas_efetivas` sem desligar o freio e apaga as 3 funções `_obrig_cond_*`). **Nota do kit:** o gatilho adiado `trg_zz_obrig_zz_posicao_fim` deixa "pending trigger events" em `modelos`; `ALTER TABLE modelos` na MESMA transação de um `UPDATE` em `modelos` falha sem `SET CONSTRAINTS ALL IMMEDIATE` antes (cada migration tem `BEGIN…COMMIT` próprio: um `UPDATE` e um `ALTER TABLE modelos` na MESMA migration, ou numa conferência do kit, caem no caso). **Os `_down_drop` da 998900 e da 999000 esbarram na guarda da S3a:** os 2 wrappers novos (`salvar_card_comprado_com_preco` e `salvar_produto_acabado_com_preco`; o `_core` não casa nenhuma guarda) citam `_seg_exige_pagina` e `_pode_editar_preco`, então o `_down_drop` da S3a (`20261101100000`) e o `_down` de `20261211100000` recusam enquanto elas existirem; na volta os dois `_down_drop` do Deploy E saem antes.
++Regras, ordem de ida e de volta (LIFO, pelo arquivo que existe em `supabase/rollback/`), freio em 2 degraus, as 4 regras do kit e os md5: `campos-obrigatorios.md` › "Para o kit". Ida: `993000 → … → 998500 → 998600 → 998700 → 998800 → 998900 → 999000 → 999500 → 999600 → SITE` (ao religar o freio, a `994000`, a `998600`, a `999500` e a `999600` vão EM SEQUÊNCIA, sem intervalo: no meio da sequência a loja com REF / SKU marcada a exige desde o `inicio`; a `999600` também refaz `_obrig_veredito`, que tira REF / SKU e Preço de custo do Salvar) (banco ANTES do site, numa janela só com o site novo). Volta (LIFO): SITE → `999600_down → 999500_down → 999000_down_drop → 998900_down_drop → 998800_down → … → 993000_down`; depois, opcionais, os `_down_drop` das 7 que os têm. **A 999500 (ponto de partida padrão por kanban, `inicio`) sai PRIMEIRO:** com ela viva, o `_down` da 998600 e o da 993000 RECUSAM (fixam o md5 de função que ela troca); ela só tem `_down` (nada novo é criado) e o `inicio` já gravado fica inerte em `obrig_colunas`. O `_down` da 994000 (freio geral) aceita o texto dela; soltar o freio = 994000, 998600, 999500 e depois 999600 (a 999600 = as 4 condições da Integração; só tem `_down`, que sai ANTES da 999500, aceita o NEUTRO de `_obrig_colunas_efetivas` sem desligar o freio e apaga as 3 funções `_obrig_cond_*`). **Com a 999700 (parte c) no ar a sequência é a MESMA, sem desfazer nada:** a guarda da 999500 aceita o texto que a 999700 deixou em `salvar_config_loja` (`e7133f6e…`) e NÃO o redefine (a 999700 contém a 999500 inteira; redefini-la tiraria as chaves `nasce_dev_*`), enquanto as outras 3 funções dela seguem normais; a 999600 não tem esse problema (nada a redefine por cima). O `_down` da 999500 NÃO ganha o desvio: com a 999700 viva ele RECUSA (`obrig9995_down`), e na VOLTA a 999700 sai antes (LIFO). Provas: `obrig-campos-integracao` (`freio_sequencia_real`, `freio_com_999600_viva_volta`) e `obrig-inicio-kanban` (`sucessor_999700`). **Nota do kit:** o gatilho adiado `trg_zz_obrig_zz_posicao_fim` deixa "pending trigger events" em `modelos`; `ALTER TABLE modelos` na MESMA transação de um `UPDATE` em `modelos` falha sem `SET CONSTRAINTS ALL IMMEDIATE` antes (cada migration tem `BEGIN…COMMIT` próprio: um `UPDATE` e um `ALTER TABLE modelos` na MESMA migration, ou numa conferência do kit, caem no caso). **Os `_down_drop` da 998900 e da 999000 esbarram na guarda da S3a:** os 2 wrappers novos (`salvar_card_comprado_com_preco` e `salvar_produto_acabado_com_preco`; o `_core` não casa nenhuma guarda) citam `_seg_exige_pagina` e `_pode_editar_preco`, então o `_down_drop` da S3a (`20261101100000`) e o `_down` de `20261211100000` recusam enquanto elas existirem; na volta os dois `_down_drop` do Deploy E saem antes.
+ 
+ ## Deploy E (em construção) — `20261231998800` Auditoria dos campos obrigatórios (Task 8B)
+ 
+ Só troca o texto de `_auditoria_numjson_ok` (a Auditoria mostra `obrig_colunas` e `campos` a quem não vê custo; `docs/regras/auditoria.md`). Ida: aplicar DEPOIS da 991000 do Mural e da 993000; fora de transação (`psql -v ON_ERROR_STOP=1 -f`); sem trava de tabela; banco ANTES do site. Guarda por md5 (ANTES `af1eb242…`, DEPOIS `9f2df315…`; outro texto = PARE). Volta LIFO: SITE → `998800_down` (devolve o texto da 991000; nenhum dado muda) → os `_down` anteriores do Deploy E. **O `_down` da 991000 e o `_down_drop` da 993000 RECUSAM com a 998800 viva:** o texto novo cita a tabela e as colunas dos campos obrigatórios. Fila dos testes: `OBRIG_FILA` (`id: "998800"`).
+ 
+ ## Deploy E (em construção) — `20261231998900` Preço do comprado + card numa transação (Task 9B)
+ 
+ Cria 2 funções NOVAS (nada existente é redefinido): `salvar_card_comprado_com_preco` (wrapper de 12 argumentos = os 11 do núcleo + `_preco jsonb`; EXECUTE só `authenticated`) e `_salvar_card_comprado_com_preco_core` (sem EXECUTE a ninguém). Com `_preco` vazio é o núcleo `salvar_card_planejamento`; com preço, grava o preço pelos `_core` de hoje e o card na MESMA transação (o preço entra antes do núcleo julgar os obrigatórios; se o núcleo recusa, nada fica). Ida: DEPOIS da 998800; fora de transação (`psql -v ON_ERROR_STOP=1 -f`); sem trava de tabela; banco ANTES do site (nada chama a função antes do site novo). Guardas: as 7 funções que ela chama existem; a pós-condição compara os md5 delas antes/depois da própria migration (não há literal que recuse por comentário). Volta LIFO: SITE → `998900_down_drop` (só DROP das 2; recusa enquanto outra função as citar; **não há `_down`**, nada foi redefinido). **Ordem de travas:** card (advisory) → CAD do card → linha do card → linha do produto; `salvar_produto_acabado/_importado` pegam produto → card, então em ordem oposta o banco desfaz UMA com 40P01 (provado em `obrig-preco-comprado-corrida.test.ts`). **O `_down` de `20261211100000` (gate do preço) RECUSA com a 998900 viva:** a função nova cita `_pode_editar_preco`. Lacuna herdada, não fechada: esvaziar um preço EXIGIDO por `_preco` passa se não há outra mudança no mesmo Salvar (igual aos 3 gravadores de preço; estacionada para a revisão de segurança). Fila dos testes: `OBRIG_FILA` (`id: "998900"`, só `drop`).
+ 
+ ## Deploy E (em construção) — `20261231999000` Preço do Produto Acabado + produto numa transação (Task 10A)
+diff --git a/docs/regras/planejamento-sheet.md b/docs/regras/planejamento-sheet.md
+index 5d7ac8be..b8e1873c 100644
+--- a/docs/regras/planejamento-sheet.md
++++ b/docs/regras/planejamento-sheet.md
+@@ -208,19 +208,19 @@ diálogo "OC vinculada" do Plan. Tecido e a foto de reserva por cor do painel "V
+ OCs de PA/PI e Integração (teste `tests/unit/manual-foto-hierarquia.test.ts`). **Mudança visível:** o card do Planejamento/Desenvolvimento, o cabeçalho do Sheet e a Foto por cor passaram de "modelo > desenho > croqui" para "modelo > croqui > desenho > referência".
+ **Deploy:** só SITE (nenhuma migration; nada no Passo 0, nada na ordem da ida/volta; a volta é a volta do site do kit). **Backlog (nada disto está feito):** T4-M1 (PI legado sem espelho vira placeholder na OC de PI — depende de contagem em produção); T5-M3..M5; mover os objetos legados de `produto-acabado/`/`produto-importado/` para o bucket `modelos`. T5-M1 FEITO na T6b (17/dez): o backfill cobre croqui, desenho técnico e referência, e o upload novo dessas fontes já gera a irmã.
+ 
+ **Data planejada acompanha o DESTINO (Task 21, Deploy do Mural; TELA, SEM migration; dono 23/dez: "a data deve mudar sozinha"):** no Sheet, trocar a Coleção, a Subcoleção OU o Lançamento (os 3 Selects de `ColecaoCampos` com OTB, nunca o texto livre → `criarAoTrocarDestino` em `planejamento-detail/dataAoTrocarDestino.ts`; só a troca, nunca efeito sobre o rascunho; vale também no Dialog "Novo Modelo") refaz a `data_lancamento` do RASCUNHO pela data do destino INTEIRO (coleção + subcoleção + lançamento; nada grava antes do Salvar) — a ordem das trocas não importa (A/2 → B vira B/2). No "Definir em massa" (`BulkEditDialog`, quando o diálogo troca Coleção, Subcoleção e/ou Lançamento e sem "Aplicar data de lançamento (planejada)"; 1 UPDATE por data, `gravarPlano`) a data de cada card segue o destino FINAL dele (o do diálogo ou, no que ele não troca, o do card), igual ao Sheet; card que já está nesse destino ou sem lançamento no destino não tem a data mexida. A regra é a MESMA da aprovação do Mural (`src/lib/data-do-lancamento.ts` = espelho de `_mural_data_lancamento` + `coalesce`): sem data no destino = fica a que tinha + aviso; sem lançamento no card = a data não se mexe; a digitada à mão depois vale; no Definir em massa card que já está no MESMO destino, coleção só em texto ou data travada por `planBloqueado` = não muda. A LEGENDA do bloco do Mural (`organizar.ts` `dataDoLancamento`) usa o MESMO helper (`colecaoDoMural`; a leitura do Orçamento não leva `datas_semanas`). Paridade com o SQL: `tests/integration/data-do-lancamento-paridade.test.ts` (helper e legenda × função do banco) e `tests/unit/mural-data-legenda-paridade.test.ts`; mexeu em `_mural_data_lancamento` ou no `coalesce` da decisão: mexa no helper junto. FORA do pedido (a data NÃO acompanha ainda): grade/Excel de Produtos (`produto-grade/salvar.ts`), Importar de cards (`modelo.descriptor.ts`) e o painel antigo do Dev (`ModeloInfoSection`, oculto desde a R7); telas de Produto Acabado/Importado: a conferir.
+ 
+ **Preço do card COMPRADO no Salvar do Sheet (Deploy E, Task 9B, turno 2; TELA; a função é a `20261231998900`):** o card comprado EXISTENTE com preço a gravar chama `salvar_card_comprado_com_preco` NO LUGAR de `salvar_card_planejamento` (`ficha/persistir-bom.ts` `salvarCardPlanejamento({ preco })`: os 11 argumentos do núcleo + `_preco`), preço e card na MESMA transação — o preço fica gravado ANTES de o banco julgar os obrigatórios (o preço pode ser um deles) e uma recusa do núcleo (outro obrigatório vazio, P0409 de verdade) desfaz o preço junto. O montador é `montarPrecoComprado` (`usePlanejamentoSave.ts`; PURO e síncrono, roda no ponto que congelou `d`/`revCongelado`, antes da prévia): só o que MUDOU vs a base congelada, canal não fechado nem travado pela Integração, com a chave de preço (varejo e atacado, cada um pela sua); `tocar_*: true` leva SEMPRE o valor junto (`null` explícito ao esvaziar — sem a chave o banco esvazia por engano); importado só leva preço fixo (nunca markup), revenda leva markups (os 2 canais) e fixo no mesmo objeto. Sem preço a gravar = o núcleo, como antes. A prévia dos obrigatórios conta o canal que vai no `_preco` como cumprido (`precoNoSalvar`), SEM virar mudança de dado; se o `_preco` ESVAZIA um canal (`tocar_*` com o valor `null`), a prévia não decide (`precoEsvaziaCanal`, `src/lib/obrigatorios/preco-esvazia.ts`) e o banco julga (revisão final N6). O importado relê `preco_venda`/`preco_atacado` depois (o recompute pode devolver outro valor). O card NOVO (`!isEdit`) segue pelo passo separado das RPCs de preço (`gravarPrecoSeparado`, depois do INSERT e da auto-criação do Produto): ali não há núcleo nem a função nova. Retry do P0409: reentra e manda tudo de novo, numa chamada só (nada gravou antes). A falha da chamada única leva `etapaFalha: "nucleo"`; textos em `erro-mensagem.ts` (`mensagemPrecoComprado`; "Produto não encontrado" só pela via do preço = "Troque a loja ativa…", super admin com outra loja ativa). Testes: `tests/unit/preco-comprado-no-nucleo-hook.test.ts`, `erro-mensagem-preco-comprado.test.ts`; banco: `tests/integration/obrig-preco-comprado*.test.ts`.
+ 
+ ## Campos obrigatórios no Sheet, no card comprado e em "Editar/Definir em massa" (Deploy E, em construção; regras em `campos-obrigatorios.md`)
+ 
+ - **Salvar do Sheet** (`salvar_card_planejamento`, núcleo atômico): julga o estado DEPOIS da gravação contra a posição de ANTES; faltando obrigatório, recusa a gravação inteira com `obrigatorios_faltando`, e só passa quem só mexe em campo obrigatório (D8/R3). Com exigido vazio, o Sheet manda SÓ as chaves de cabeçalho que mudaram em relação ao carregado (um valor regravado já normalizado não vira "outra mudança"). A tela calcula o que falta antes de enviar e mostra o aviso no lugar do Salvar, com a lista; a prévia nunca recusa o que o banco aceitaria. O corvo mostra "Preencher: <campo>" (`corvo.md`). Criar card, Duplicar e o passo de criação passam pelas portas de criação (`salvar_card_planejamento_inicial` etc.).
+-- **Card comprado:** o Salvar grava preço + card numa transação (`salvar_card_comprado_com_preco`); card importado/revenda ainda sem cadastro do produto volta ao jeito antigo (núcleo sem preço, preço depois); a revenda manda só o canal que mudou. Se o card ainda não tem cadastro do produto e o Preço é obrigatório, salve o preço primeiro. Coleção, Subcoleção e Lançamento do comprado só se preenchem por este Sheet.
++- **Card comprado:** o Salvar grava preço + card numa transação (`salvar_card_comprado_com_preco`); card importado/revenda ainda sem cadastro do produto volta ao jeito antigo (núcleo sem preço, preço depois); a revenda manda só o canal que mudou. Sem cadastro do produto, a tela refaz sozinha no mesmo Salvar (núcleo sem `_preco`, auto-criação do produto com a categoria preenchida, preço pelo passo separado). Com o Preço obrigatório na etapa, o núcleo do caminho de volta julga com o preço ainda vazio (a prévia NÃO é refeita: `tests/unit/preco-comprado-no-nucleo-hook.test.ts`, "decisão: NÃO refaz a prévia"): Salvar que mexe em outra coisa junto volta com "Para salvar, preencha: Preço" e nada é salvo (é o que o Manual diz). ⚠️ A SAÍDA desse caso (Preço obrigatório + card sem cadastro do produto + categoria vazia) NÃO está provada de ponta a ponta: a auto-criação precisa de categoria e grupo (`usePlanejamentoSave.ts:938-940`), e um Salvar que grava a categoria junto também volta pedindo o Preço; por isso o Manual não promete "salve só o preço". Item aberto (relatório da correção 1, §7). A tradução de `card_sem_produto_comprado` (`erro-mensagem.ts`) só aparece se a recusa escapar do caminho de volta (hoje não escapa: só o Sheet chama a função). Coleção, Subcoleção e Lançamento do comprado só se preenchem por este Sheet.
+ - **Editar em massa / Definir em massa** (`BulkEditDialog`): UMA RPC, `editar_cards_em_massa` (tudo ou nada, até 300 cards por vez); a prévia (`previa-massa.ts`, `ler-massa.ts`) mostra quais cards e campos bloqueiam e nada é gravado. Card Lacrado: a grade fica intacta.
+ 
+ ## Excluir card com produto em pedido de compra (Deploy E, parte (b) segurança, em construção; banco: `lacrado.md`)
+ 
+ - **Frase (dono, 27/dez):** "Este card tem produto em pedido de compra (OC nº <n>). Para excluir o card, tire antes o produto da OC." (`textoCardComOc`, `src/lib/lacrado-excluir.ts`; sem número, a mesma frase sem o parêntese). Vale OC encomendada e recebida. Aparece no "i" (`InfoHover`) do Excluir desabilitado do Sheet, na lista, no Excluir em lote e no "Limpar slot" do Plan. Tecido (`ModelCard`); a recusa `card_com_oc` do banco volta pela mesma frase (`mensagemErro` lê o DETAIL).
+ - **Ordem dos motivos e lote:** só leitura → Integração → Lacrado → OC. No lote (`dividirParaExcluir`/`excluirCardsEmLote`) cada card conta uma vez e lacrado + OC conta só como fechado; os textos dizem "N com produto em pedido de compra (tire antes o produto da OC)". O banco recusa o comando inteiro se um card do lote tiver OC, por isso a tela separa ANTES do DELETE.
+ - **Leitura `cards_com_oc`** (`useCardsComOc`, `src/hooks/`): blocos de 1.000 ids (o banco aceita 2.000, mas o PostgREST corta a resposta em 1.000 linhas SEM erro); bloco com erro, ou resposta que não é lista, LANÇA. O Excluir e o botão do lote só habilitam com a leitura em dia ("Conferindo os pedidos de compra…"); com erro: "Não foi possível conferir os pedidos de compra." e "Tentar de novo". O mesmo vale para o "Limpar slot" de um card do Plan. Tecido (T18): carregando ou com erro ele fica em cinza, com o motivo no "i" (e o "Tentar de novo" em linha própria no menu, no erro, só quando é a leitura o motivo que vale: com lacre, lançado, integrado ou OC já lida o botão não aparece); a vaga sem card não depende da leitura. A barra de ações do lote no celular quebra linha (`flex-wrap`) para caber em 360 px. O Plan. Tecido faz UMA leitura no `PlanTecidoSheet` e passa o resultado por prop ao `ModelCard` (nada de 1 consulta por card). Mutações de OC não invalidam `["cards-com-oc"]`: foco da janela, remontagem e toda recusa `card_com_oc` a renovam.
+ - **Manual:** Planejamento › Ações › "Excluir"; `tests/unit/manual-seguranca-b.test.ts`.
+diff --git a/docs/regras/seguranca.md b/docs/regras/seguranca.md
+index 9fe68a32..4278fec2 100644
+--- a/docs/regras/seguranca.md
++++ b/docs/regras/seguranca.md
+@@ -113,15 +113,15 @@
+ - Toda `_obrig_*` e todo `_core` novo têm `REVOKE EXECUTE … FROM PUBLIC, anon, authenticated` (invariante 9). **A ÚNICA `_obrig_*` concedida a `authenticated` é `_obrig_conferir_direto`**: o gatilho das gravações diretas é INVOKER (roda como quem gravou) e a chama; sem esse GRANT o gatilho não funcionaria. Por isso ela é a mais defensiva: DEFINER com `search_path = public`, sem login devolve `false` sem olhar nada, só julga card da loja de `get_user_tenant_id()` (qualquer loja, se super admin) e lê a loja da conta de `modelos.tenant_id` no banco, nunca do JSON. O gatilho em si não tem cópia da regra.
+ - Ninguém passa por cima da trava, nem super admin (C14). A lista de campos que a loja pode exigir só o super admin grava (`obrig_definir_permitidos`; tabela sem policy de escrita). Revogar escrita direta (`modelo_etiquetas`) fica com o dono; o gatilho fecha o furo sem tirar acesso.
+ 
+ ## Revisão de segurança, parte (b) (Deploy E, em construção; migrations `20261231999800…999890`)
+ 
+ > Ida, volta e o que cada `_down` recusa: `deploys-e-volta.md`. Telas e textos: as áreas citadas em cada item.
+ 
+ - **Admin lendo `audit_log` direto NÃO é furo:** é o mesmo dado que a RPC entrega a ele (o admin já vê custo; a RPC não lhe nega nada). Ver `auditoria.md`.
+ - **Tabela de backup nasce com RLS e sem grants (999800).** Toda `_bkp_%` de `public` tem RLS ligada, sem policy, e `REVOKE ALL … FROM PUBLIC, anon, authenticated` (a RLS sozinha deixa o TRUNCATE passar). A ida ABORTA (`segb800_bkp_com_grant`) se sobrar grant. Migration que cria tabela de backup já a cria assim. O DROP das `_bkp_*` é da faxina. Anti-drift: `seg-b-rls-todas` (toda tabela de `public` tem RLS). **Passo 0 de todo kit lista tabela de `public` sem RLS** e toda `_bkp_%` com dono e grants.
+ - **Toda FK de card/produto para cadastro tem checagem de loja (999801).** 6 tabelas (`modelos`, `produtos_acabados`, `produtos_importados`, as 2 de variantes e `categorias_produto`), 40 pares coluna → cadastro, 12 gatilhos (`fn_seg_loja_fk`, `trg_aab_loja_fk_ins/upd`). Id de outra loja e id que não existe dão a MESMA recusa (`P0001 loja_diferente: <coluna>`, sem oráculo), para qualquer chamador. As 3 colunas que já tinham gatilho próprio (modelo, categoria do tecido, material do aviamento) seguem com ele. **FK nova de card/produto para cadastro entra no gatilho** (a catraca `seg-b-loja-fk-drift.test.ts` falha senão); a lista congelada `seg-b-loja-fk-pendentes.ts` (230 FKs) é dívida da faxina, não permissão. As 3 funções que LIAM cadastro por id sem filtro de loja (`fn_modelo_markup_congela`, `fn_modelo_ref_auto`, `_ref_montar_sigla`) passaram a filtrar a loja (999802).
+-- **Vínculo produto ↔ card só por RPC.** Produto novo nasce ligado por `criar_produto_no_card` (999804). A chave `20261231999890` tira de `authenticated` o UPDATE direto de `modelo_id` em `produtos_acabados`/`produtos_importados` (o de `mix_id` fica) e NÃO tem `_down_drop`. O gatilho de vínculo segue como 2ª barreira. **A ordem (último passo da ida, primeiro da volta), a recusa do `_down` da S5 e da ida/volta da S3d com a chave viva e o risco da aba antiga do site ficam SÓ em `deploys-e-volta.md`** (bullet da guarda `segb804_chave_viva`; texto único, para não divergir). Detalhe do vínculo: `produto-acabado-importado.md`.
++- **Vínculo produto ↔ card só por RPC.** Produto novo nasce ligado por `criar_produto_no_card` (999804). A chave `20261231999890` tira de `authenticated` o UPDATE direto de `modelo_id` em `produtos_acabados`/`produtos_importados` (o de `mix_id` fica) e NÃO tem `_down_drop`. O gatilho de vínculo segue como 2ª barreira. **Comentário velho que fica:** o do ramo `produtos_*` de `_obrig_conferir_direto` (996000, DENTRO do corpo da função) ainda diz que `authenticated` tem UPDATE em `mix_id` e `modelo_id`; desde a 999890 é só `mix_id`. Não se corrige: mexer no corpo muda o md5 que outras guardas conferem. Sai na faxina, junto da próxima regeração da função. **A ordem (último passo da ida, primeiro da volta), a recusa do `_down` da S5 e da ida/volta da S3d com a chave viva e o risco da aba antiga do site ficam SÓ em `deploys-e-volta.md`** (bullet da guarda `segb804_chave_viva`; texto único, para não divergir). Detalhe do vínculo: `produto-acabado-importado.md`.
+ - **`cards_com_oc(uuid[])` (999803)** não tem portão de página nem de módulo: devolve só o nº da OC dos cards DA LOJA de quem chama (login obrigatório: sem login `42501 nao_autenticado`; no máximo 2.000 ids). A trava de excluir card com produto em OC é o gatilho dela: `lacrado.md`.
+ - **Canais do Realtime só pelo montador de tópico, com presença privada (999805).** Só `src/lib/realtime/topico.ts` monta o nome do canal (`t:<loja>:<canal>`; `t:global:<canal>` só super admin); a PRESENÇA é privada, por policy de `realtime.messages` (formato errado, loja de outra pessoa ou sem login = recusado). Os canais de DADOS ficam PÚBLICOS de propósito (`CANAL_DADOS_PRIVADO = false`: só `postgres_changes`, e a RLS da tabela filtra o evento, EXCETO o DELETE, que chega só com tabela, hora e id: resíduo (2) abaixo). **"Allow public access" do Realtime tem de ficar LIGADO**: desligar derruba o aviso de mudança alheia, sem sinal na tela (P8 não provado). O nome mostrado na presença vem do banco, nunca do payload. Mecânica e provas: `colaboracao-e-carga.md`.
+ - **Resíduos aceitos (decisão do coordenador; avisar o dono):** (1) dentro da MESMA loja, colega logado mexendo por fora das telas pode aparecer na presença com o nome de outro (só exibição; fechar = presença anunciada pelo banco, frente futura); (2) o evento DELETE do `postgres_changes` não passa pela RLS: outra loja pode receber tabela + hora + id (limitação do Realtime; canal privado não resolve); (3) custo/preço digitado ao vivo chega a colega da MESMA loja sem permissão de custo (coberto por D1 A).
+ - **O que não se exclui (999803, 999807):** card com produto em pedido de compra e produto com grade real. O super admin também não fura: só passam sem JWT (kit, migration) e o reset e a exclusão de loja (`reset_loja`, `excluir_loja`, só super admin), que apagam com `session_replication_role = replica` e por isso nem disparam o gatilho, de propósito. Regras em `lacrado.md`, `planejamento-sheet.md` e `produto-acabado-importado.md`.
+diff --git a/src/lib/config-loja-colab.ts b/src/lib/config-loja-colab.ts
+index 5e0747e1..68836f44 100644
+--- a/src/lib/config-loja-colab.ts
++++ b/src/lib/config-loja-colab.ts
+@@ -20,23 +20,23 @@ import { KANBAN_COLS, diffKanban, jsonCanonico, pickKanban, type KanbanCol, type
+ import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
+ import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } from "./obrigatorios/config-tela";
+ 
+ /**
+  * As 19 colunas GERAIS da página (21 da lista branca da RPC menos `tab_labels`/`campos_editaveis`
+  * — essas 2 são da janela "Nomenclaturas", com upsert e RPC PRÓPRIOS, T5). As 5 colunas de kanban
+  * (dentro dessas 18) NÃO entram no diff genérico — ver `montarMudancas` abaixo. A 17ª, `insumos_padrao`
+  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
+  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
+  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
+- * Contagem ATUAL = 32 (a lista branca da RPC tem 34): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
++ * Contagem ATUAL = 35 (a lista branca da RPC tem 37; o teste `tests/unit/config-loja-colab.test.ts` fixa o 35): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
+  * `direcionamento_regras` + `direcionamento_leitura`, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao`, no Corvo (fase 2, `20261231460000`),
+- * `kanban_transicoes` + `revenda_kanban_transicoes` e, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio`.
++ * `kanban_transicoes` + `revenda_kanban_transicoes`, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio` e, no card que nasce no Desenvolvimento (Deploy E, parte c, `20261231999700`), `nasce_dev_pp` + `nasce_dev_pa` + `nasce_dev_pi`.
+  */
+ export const COLUNAS_PAGINA = [
+   "timezone",
+   "modo_baixa_estoque",
+   "modo_oc_rolo",
+   "explosao_envio_status",
+   "ref_exibir_status",
+   "markup_analise_faixa",
+   "leadtime",
+   "pcp_etapas",
+diff --git a/src/lib/manual/conteudo/criacao.ts b/src/lib/manual/conteudo/criacao.ts
+index bcc55c59..5393a7e1 100644
+--- a/src/lib/manual/conteudo/criacao.ts
++++ b/src/lib/manual/conteudo/criacao.ts
+@@ -508,21 +508,21 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
+         ] },
+         p("NÃO trava: o Salvar da Explosão sem enviar, o PCP, o CQ, Lançar e desfazer o lançamento, o preço de venda na lista do Planejamento, o Exportar dados, o OTB e o Produto relacionado (conjunto)."),
+       ] },
+       { campo: "obrig_envio", rotulo: "Envio à Explosão e ao PCP", ajuda: [
+         p("Com o interruptor de envio ligado no card “Campos obrigatórios” (ele vem ligado), “Enviar à Explosão” e, na Explosão, “Enviar para PCP” e “Reenviar para PCP” exigem os obrigatórios que o card já alcançou, e a tela mostra a lista do que falta. O botão Salvar da Explosão NÃO confere, nem quando refaz a baixa de um produto que já foi enviado: só os botões de enviar conferem. Um card em Reprovado não vai ao PCP."),
+         p("Com o interruptor desligado, o envio deixa de conferir os obrigatórios. Mesmo assim ele continua impedido quando a coluna exigida vem antes da coluna do envio, porque nesse caso o card ainda não chegou lá."),
+       ] },
+       { campo: "obrig_produtos", rotulo: "Produto Acabado, Produto Importado e card comprado", ajuda: [
+         p("O Salvar de cada produto confere o card como ele está agora. O aviso mostra o produto e os campos que faltam, acima dos botões, e os outros produtos do lote seguem salvando. Na mão de obra dos cartões, o aviso diz “preencha no card do produto”."),
+         p("No Produto Acabado, o preço e o produto salvam numa gravação só: se algo falta, aparece “Nada foi salvo” e nada fica gravado. Um canal de preço fechado, com preço alterado, recusa o Salvar inteiro. Se você esvaziar um preço exigido, a tela não barra: quem decide é o servidor."),
+-        p("No card comprado (Produto Acabado ou Importado vindo do Sheet), o Salvar grava o preço e o card juntos. Se o card ainda não tem cadastro do produto e o Preço é obrigatório, salve o preço primeiro."),
++        p("No card comprado (Produto Acabado ou Importado vindo do Sheet), o Salvar grava o preço e o card juntos. Se o card ainda não tem cadastro do produto, o Salvar salva o card, cria o cadastro do produto (precisa da categoria preenchida) e grava o preço logo em seguida, tudo de uma vez. Se o Preço é obrigatório nessa etapa, o preço só entra depois que o cadastro nasce; então um Salvar que muda outra coisa junto volta pedindo o Preço e nada é salvo."),
+         p("Coleção, Subcoleção e Lançamento (e, no Importado, a Categoria e as Subcategorias) se preenchem pelo Sheet do card. Mexer neles pela tela do produto, com obrigatório vazio, não salva."),
+       ] },
+       { campo: "obrig_corvo_isentas", rotulo: "O corvo e os campos que nunca são julgados", ajuda: [
+         p("O corvo mostra “Preencher: <campo>” para cada obrigatório que falta, e leva você até o campo. Veja a seção “O corvo”."),
+         p("Só aparecem para escolher os campos do produto. Não entram: ações com botão (fechar, lacrar, enviar a Ordem, lançar), aprovações de outra pessoa, a REF e os SKUs gerados pelo sistema. Outros campos são digitados mas nunca julgados: REF digitada à mão, markup, custo simulado, status do Planejamento, modelo base, motivo do cancelamento, Lacrado e proporções."),
+       ] },
+       { campo: "obrig_recusou", rotulo: "O que fazer quando o Salvar recusar", ajuda: [
+         { tipo: "lista", itens: [
+           "Leia o aviso: ele diz o produto e o campo que falta. Preencha esse campo (ou só os obrigatórios) e salve de novo.",
+           "Campo exigido travado pela Integração: destrave na Integração (quem administra o sistema desfaz a integração).",
+diff --git a/supabase/migrations/20261231999500_obrig_inicio_kanban.sql b/supabase/migrations/20261231999500_obrig_inicio_kanban.sql
+index 51ab25a2..6deab2a1 100644
+--- a/supabase/migrations/20261231999500_obrig_inicio_kanban.sql
++++ b/supabase/migrations/20261231999500_obrig_inicio_kanban.sql
+@@ -3,72 +3,75 @@
+ --   Redefine 4 funcoes, cada uma com o corpo de hoje + o minimo:
+ --   (1) _obrig_cfg(uuid): devolve tambem 'inicio' = {proprio: texto|null, comprado: texto|null}. Valor que nao e texto ou e vazio vira null; chave estranha e `inicio` que nao e objeto sao ignorados (a coluna aceita
+ --       gravacao crua do admin da loja: o leitor re-filtra, nunca levanta erro).
+ --   (2) _obrig_colunas_efetivas(uuid,boolean,text[]): a coluna de cada campo permitido = coalesce(coluna PROPRIA do campo, `inicio` do fluxo), ANTES de filtrar pelo fluxo do kanban: coluna propria que sumiu do quadro
+ --       continua sem efeito (nunca cai para o `inicio`), como hoje. Mantem o MATERIALIZED da 998600 e o filtro do comprado (as condicoes de _obrig_na_comprado() continuam fora).
+ --   (3) _obrig_ativo(uuid): verdadeiro tambem quando ha `inicio` e algum campo permitido se aplica ao fluxo dele (no comprado, fora as de _obrig_na_comprado()). Lista de campos vazia = falso, com ou sem `inicio` (o freio do degrau 1).
+ --       Invariante: se _obrig_colunas_efetivas e nao vazia em algum fluxo, _obrig_ativo e verdadeiro.
+ --   (4) salvar_config_loja(uuid,jsonb,jsonb,boolean): o ramo de obrig_colunas aceita a chave `inicio` (objeto so com proprio/comprado, cada valor um texto nao vazio); fora disso P0001 'obrigatorios_config_invalida: inicio'.
+ -- NADA AO CRIAR OU APAGAR: a coluna escolhida que nao esta no fluxo (desligada ou renomeada) deixa o ponto de partida sem efeito, sem travar ninguem. Cada kanban tem NO MAXIMO um ponto de partida (e um texto, nao uma lista).
+ -- JANELA DO DEPLOY: qualquer horario (so CREATE OR REPLACE; sem trava de tabela). Vai DEPOIS da 999000 na ordem da frente (993000 -> ... -> 999000 -> 999500 -> SITE); banco ANTES do site (o site novo grava o `inicio`).
+--- DEPENDE DE: 993000 (salvar_config_loja, as colunas), 994000 (as 3 funcoes) e 998600 (_obrig_colunas_efetivas). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa). O texto NEUTRO do
++-- DEPENDE DE: 993000 (salvar_config_loja, as colunas), 994000 (as 3 funcoes) e 998600 (_obrig_colunas_efetivas). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa). EXCECAO, so em salvar_config_loja:
++--   aceita tambem o texto da 999700 (SUCESSOR e7133f6e..., que ja contem esta migration inteira mais as chaves nasce_dev_*) e, nesse caso, NAO a redefine (redefini-la devolveria o texto da 999500 e tiraria as chaves nasce_dev_*); as outras 3 funcoes seguem
++--   normais. E o que deixa a religada do freio geral (994000 -> 998600 -> 999500 -> 999600) andar ate o fim com a 999700 no ar. O _down desta migration NAO ganha essa excecao: segue RECUSANDO o texto da 999700 (LIFO: o _down da 999700 sai antes). O texto NEUTRO do
+ --   _down da 994000 (freio geral ligado) e RECUSADO em _obrig_ativo e _obrig_colunas_efetivas: aplicar esta migration por cima dele DESLIGARIA o freio em silencio. Para soltar o freio: 994000, 998600 e depois esta.
+ -- VOLTA: supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql (devolve as 4 ao texto de ANTES; nenhum dado muda: o `inicio` ja gravado fica em obrig_colunas, inerte). Nao ha _down_drop: nada novo e criado.
+ --   LIFO: com esta viva, o _down da 998600 e o da 993000 RECUSAM (fixam o md5 de funcao que esta troca): desfaca esta antes. O _down da 994000 (o freio geral) aceita o texto DEPOIS desta.
+ -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
+ -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
+ --   public._obrig_cfg(uuid)
+ --       ANTES  df5ae05718ffca52be1d7ab08ddea6fc   (= DEPOIS da 994000)
+ --       DEPOIS 2aaea989fa7f3dcfd18a8c2ef64ef9f5
+ --   public._obrig_ativo(uuid)
+ --       ANTES  19efe57fbce83f6544594026159d8f62   (= DEPOIS da 994000)
+ --       DEPOIS d9bdd76ed49fd2ccd74444f69e5ba456
+ --       NEUTRO 12afee7f227ea0580d529229b48c3385   (so do _down da 994000; esta migration o recusa)
+ --   public._obrig_colunas_efetivas(uuid,boolean,text[])
+ --       ANTES  243ee44cbcdb73f1c9856c6763d76061   (= DEPOIS da 998600)
+ --       DEPOIS 58cb369a1e737cc06bd27a8431dbd018
+ --       NEUTRO ad46371ef69e69903aad4763288274fa   (so do _down da 994000; esta migration o recusa)
+ --   public.salvar_config_loja(uuid,jsonb,jsonb,boolean)
+ --       ANTES  c7bedf2d79ae66c10e31e1add7189397   (= DEPOIS da 993000)
+ --       DEPOIS 3ec8cdbdc0cd3e57e639d77d9ee472d4
++--       SUCESSOR e7133f6e7e2ae345b50598ba56ace974   (so da 999700, com ela viva: a guarda aceita e NAO redefine a funcao)
+ -- =============================================================================================================================
+ SET client_encoding = 'UTF8';
+ BEGIN;
+ SET LOCAL lock_timeout = '1500ms';
+ SET LOCAL transaction_timeout = '30s';
+ 
+ DO $guarda$
+ DECLARE
+   r record;
+   v text;
+ BEGIN
+   IF to_regprocedure('public._obrig_catalogo()') IS NULL OR to_regprocedure('public._obrig_na_comprado()') IS NULL
+      OR to_regprocedure('public._kanban_norm(text)') IS NULL OR to_regprocedure('public._kanban_fluxo(jsonb,boolean)') IS NULL THEN
+     RAISE EXCEPTION 'obrig9995_dep: a 993000 e a 994000 precisam estar aplicadas antes (faltam o catalogo ou as funcoes da regua)' USING ERRCODE = 'P0001';
+   END IF;
+   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.tenant_config'::regclass AND attname = 'obrig_colunas' AND NOT attisdropped) THEN
+     RAISE EXCEPTION 'obrig9995_dep: a coluna tenant_config.obrig_colunas nao existe (993000 nao aplicada)' USING ERRCODE = 'P0001';
+   END IF;
+-  FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
++  FOR r IN SELECT x.sig, x.antes, x.depois, x.sucessor FROM (VALUES
+       ('public._obrig_cfg(uuid)', 'df5ae05718ffca52be1d7ab08ddea6fc', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text),
+       ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text),
+       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '243ee44cbcdb73f1c9856c6763d76061', '58cb369a1e737cc06bd27a8431dbd018', NULL::text),
+-      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', 'c7bedf2d79ae66c10e31e1add7189397', '3ec8cdbdc0cd3e57e639d77d9ee472d4', NULL::text)
+-    ) AS x(sig, antes, depois, neutro) LOOP
++      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', 'c7bedf2d79ae66c10e31e1add7189397', '3ec8cdbdc0cd3e57e639d77d9ee472d4', 'e7133f6e7e2ae345b50598ba56ace974')
++    ) AS x(sig, antes, depois, sucessor) LOOP
+     IF to_regprocedure(r.sig) IS NULL THEN
+       RAISE EXCEPTION 'obrig9995_dep: % nao existe - aplique antes a migration que a cria', r.sig USING ERRCODE = 'P0001';
+     END IF;
+     IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = split_part(split_part(r.sig, '.', 2), '(', 1)) <> 1 THEN
+       RAISE EXCEPTION 'obrig9995_fn: ha sobrecarga estranha de % - confira antes de aplicar', r.sig USING ERRCODE = 'P0001';
+     END IF;
+     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
+-    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
++    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.sucessor THEN
+       RAISE EXCEPTION 'obrig9995_fn: % com texto inesperado (md5 %) - o freio geral da 994000 esta ligado ou ha outra mudanca por cima; nada foi alterado', r.sig, v USING ERRCODE = 'P0001';
+     END IF;
+   END LOOP;
+   -- o ACL de hoje, para conferir que nao mudou
+   PERFORM set_config('app.obrig9995_acl', coalesce((SELECT string_agg(p.proname || ':' || coalesce(p.proacl::text, ''), ';' ORDER BY p.proname)
+                        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_cfg', '_obrig_ativo', '_obrig_colunas_efetivas', 'salvar_config_loja'])), ''), true);
+ END
+ $guarda$;
+ 
+ -- public._obrig_cfg(uuid)
+@@ -146,21 +149,25 @@ AS $function$
+   SELECT coalesce(jsonb_object_agg(k.k, to_jsonb(public._kanban_norm(e.v))), '{}'::jsonb)
+     FROM cfg, fl, unnest(public._obrig_catalogo()) AS k(k),
+          LATERAL (SELECT coalesce(cfg.j -> 'colunas' -> CASE WHEN coalesce(_comprado, false) THEN 'comprado' ELSE 'proprio' END ->> k.k,
+                                   cfg.j -> 'inicio' ->> CASE WHEN coalesce(_comprado, false) THEN 'comprado' ELSE 'proprio' END) AS v) e
+    WHERE (cfg.j -> 'permitidos') ? k.k
+      AND e.v IS NOT NULL
+      AND (NOT coalesce(_comprado, false) OR k.k <> ALL (public._obrig_na_comprado()))
+      AND public._kanban_norm(e.v) = ANY (fl.f);
+ $function$;
+ 
+--- public.salvar_config_loja(uuid,jsonb,jsonb,boolean)
++-- public.salvar_config_loja(uuid,jsonb,jsonb,boolean): so e redefinida se NAO estiver no texto da 999700 (que ja a contem por inteiro, mais as chaves nasce_dev_*)
++DO $scl$
++BEGIN
++  IF md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) IS DISTINCT FROM 'e7133f6e7e2ae345b50598ba56ace974' THEN
++    EXECUTE $sql$
+ CREATE OR REPLACE FUNCTION public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean DEFAULT NULL::boolean)
+  RETURNS jsonb
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO 'public'
+ AS $function$
+ DECLARE
+   c_nil constant uuid := '00000000-0000-0000-0000-000000000000';
+   c_permitidas constant text[] := ARRAY[
+     'timezone', 'modo_baixa_estoque', 'modo_oc_rolo', 'explosao_envio_status', 'ref_exibir_status',
+@@ -647,34 +654,38 @@ BEGIN
+       FROM public._ref_revelar_candidatos(v_tenant, v_new ->> 'ref_exibir_status') c
+      WHERE c.travada;
+   END IF;
+ 
+   -- 8. Retorno: valores pós-gatilhos SÓ das colunas gravadas (+ quantas REFs o 7b revelou / deixou travadas)
+   SELECT jsonb_object_agg(k, v_new -> k) INTO v_valores FROM unnest(v_gravadas) AS u(k);
+   RETURN jsonb_build_object('gravadas', to_jsonb(v_gravadas), 'valores', coalesce(v_valores, '{}'::jsonb),
+                             'refs_reveladas', v_reveladas, 'refs_travadas_integracao', v_travadas);
+ END
+ $function$;
++$sql$;
++  END IF;
++END
++$scl$;
+ 
+ DO $pos$
+ DECLARE
+   r record;
+   v text;
+ BEGIN
+-  FOR r IN SELECT x.sig, x.depois FROM (VALUES
+-      ('public._obrig_cfg(uuid)', '2aaea989fa7f3dcfd18a8c2ef64ef9f5'),
+-      ('public._obrig_ativo(uuid)', 'd9bdd76ed49fd2ccd74444f69e5ba456'),
+-      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018'),
+-      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', '3ec8cdbdc0cd3e57e639d77d9ee472d4')
+-    ) AS x(sig, depois) LOOP
++  FOR r IN SELECT x.sig, x.depois, x.sucessor FROM (VALUES
++      ('public._obrig_cfg(uuid)', '2aaea989fa7f3dcfd18a8c2ef64ef9f5', NULL::text),
++      ('public._obrig_ativo(uuid)', 'd9bdd76ed49fd2ccd74444f69e5ba456', NULL::text),
++      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', NULL::text),
++      ('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)', '3ec8cdbdc0cd3e57e639d77d9ee472d4', 'e7133f6e7e2ae345b50598ba56ace974')
++    ) AS x(sig, depois, sucessor) LOOP
+     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
+-    IF v IS DISTINCT FROM r.depois THEN
++    IF v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.sucessor THEN
+       RAISE EXCEPTION 'obrig9995_pos: % nao ficou no texto esperado (md5 %)', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
+     END IF;
+   END LOOP;
+   IF coalesce((SELECT string_agg(p.proname || ':' || coalesce(p.proacl::text, ''), ';' ORDER BY p.proname)
+                  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_cfg', '_obrig_ativo', '_obrig_colunas_efetivas', 'salvar_config_loja'])), '')
+      IS DISTINCT FROM current_setting('app.obrig9995_acl', true) THEN
+     RAISE EXCEPTION 'obrig9995_pos: o ACL de alguma das 4 funcoes mudou' USING ERRCODE = 'P0001';
+   END IF;
+   IF has_function_privilege('authenticated', 'public._obrig_cfg(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_cfg(uuid)', 'EXECUTE')
+      OR has_function_privilege('authenticated', 'public._obrig_ativo(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_ativo(uuid)', 'EXECUTE')
+diff --git a/tests/integration/card-nasce-desenvolvimento.test.ts b/tests/integration/card-nasce-desenvolvimento.test.ts
+index 4d03b357..079139f1 100644
+--- a/tests/integration/card-nasce-desenvolvimento.test.ts
++++ b/tests/integration/card-nasce-desenvolvimento.test.ts
+@@ -425,42 +425,49 @@ const proximoN = async (c: Client) => {
+   await comoUsuario(c, U);
+   return um<{ n: string }>(c, "SELECT public.ref_proximo_numero(NULL)::text AS n");
+ };
+ const idDe = (r: any): string => (typeof r === "string" ? r : r?.modelo_id ?? r?.id ?? r?.[0]?.modelo_id ?? r?.[0]?.id ?? r?.[0]);
+ 
+ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — correcao 1: REF do produto = REF do card (I-1) e as portas de criacao (M-6)", () => {
+   it("I-1: card PA/PI nascido no Dev + criar o produto como o botao faz (mandando a REF do card) = REF igual nas duas pontas e UM numero gasto (o lado do banco do que a tela manda; a tela: tests/unit/ref-do-card-produto.test.ts)", async () => {
+     await withTx(async (c) => {
+       const { tax } = await preparaPortas(c);
+       await chaves(c, false, true, true);
+-      for (const [origem, rpc, tabela] of [
+-        ["revenda", "salvar_produto_acabado", "produtos_acabados"],
+-        ["importado", "salvar_produto_importado", "produtos_importados"],
++      for (const [origem, familia, tabela] of [
++        ["revenda", "pa", "produtos_acabados"],
++        ["importado", "pi", "produtos_importados"],
+       ] as const) {
+         await comoUsuario(c, U);
+         // o card nasce no Desenvolvimento ja com a REF (tem Categoria): gasta 1 numero
+         const antes = await proximoN(c);
+         const card = await um<{ id: string; ref: string }>(
+           c,
+           "INSERT INTO public.modelos (tenant_id, nome, origem, categoria_principal_id) VALUES ($1, $2, $3, $4) RETURNING id, ref",
+           [T, `I1 ${origem}`, origem, tax.cat_id],
+         );
+         expect(card.ref).toMatch(/[0-9]+$/);
+         const apos = await proximoN(c);
+         expect(Number(apos.n)).toBe(Number(antes.n) + 1);
+ 
+-        // o botao (agora): lê a REF do card e a manda em `_dados.ref`
++        // o botao (agora): lê a REF do card e a manda em `_dados.ref`, e cria o produto JÁ LIGADO ao card pela RPC que a tela usa (`criar_produto_no_card`, 999804), como `authenticated`
++        // com as claims do JWT (o caminho real: o UPDATE direto de `modelo_id` foi fechado pela 999890, e a conexão do teste, no papel do dono do banco, o deixaria passar sem provar nada)
+         const dados = JSON.stringify({ nome: `I1 ${origem}`, ref: card.ref, grupo_id: tax.grupo_id, categoria_id: tax.cat_id });
+-        const extra = origem === "importado" ? ", '[]'::jsonb, NULL::int" : "";
+-        const pid = (await um<{ id: string }>(c, `SELECT public.${rpc}(NULL, $1::jsonb, '[]'::jsonb${extra}) AS id`, [dados])).id;
+-        await c.query(`UPDATE public.${tabela} SET modelo_id = $2 WHERE id = $1`, [pid, card.id]);
+-        const prod = await um<{ ref: string }>(c, `SELECT ref FROM public.${tabela} WHERE id = $1`, [pid]);
++        await comoUsuario(c, U);
++        await c.query("SET LOCAL ROLE authenticated");
++        let pid: string;
++        try {
++          pid = (await um<{ id: string }>(c, "SELECT public.criar_produto_no_card($1, $2::uuid, $3::jsonb) AS id", [familia, card.id, dados])).id;
++        } finally {
++          await c.query("RESET ROLE");
++        }
++        const prod = await um<{ ref: string; modelo_id: string }>(c, `SELECT ref, modelo_id FROM public.${tabela} WHERE id = $1`, [pid]);
++        expect(prod.modelo_id, "a RPC ligou o produto ao card").toBe(card.id);
+         const depois = await proximoN(c);
+         expect(prod.ref).toBe(card.ref);
+         expect((await lerCard(c, card.id)).ref).toBe(card.ref);
+         expect(Number(depois.n)).toBe(Number(apos.n)); // o produto NAO gastou outro numero
+         await entraComo(c, null);
+       }
+     });
+   });
+ 
+   it("portas PP: Plan. Tecido criar card e Replicar do Plan. Tecido — ligado nasce com Ordem, na 1a coluna, REF/ref_auto certa (Replicar nao gasta numero); desligado = como hoje", async () => {
+diff --git a/tests/integration/obrig-campos-integracao.test.ts b/tests/integration/obrig-campos-integracao.test.ts
+index 672bc8ac..8d000ed5 100644
+--- a/tests/integration/obrig-campos-integracao.test.ts
++++ b/tests/integration/obrig-campos-integracao.test.ts
+@@ -12,20 +12,22 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+ import { FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, entraComo, dropObrigSePreciso, obrigViva, prepararLoja, produtoDoCard, salvarNucleo, sem999500, sem999600, vencerMarcador } from "./obrig-helpers";
+ import { OBRIG_CAMPOS } from "../../src/lib/obrigatorios/catalogo";
+ 
+ const MIG = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
+ const DOWN = "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql";
+ const MIG994 = "supabase/migrations/20261231994000_obrig_regua_veredito.sql";
+ const DOWN994 = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql";
+ const MIG998600 = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
+ const MIG999500 = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
+ const DOWN999500 = "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql";
++const SCL = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
++const SCL_999700 = "e7133f6e7e2ae345b50598ba56ace974"; // o texto que a 999700 (parte c, card nasce no Desenvolvimento) deixa; ela contem a 999500 inteira
+ const NEUTRO_CE = "ad46371ef69e69903aad4763288274fa";
+ const NEUTRO_VER = "5f5df9b1948b347bdc75b36f5031e89e";
+ const RODA = hasDb && ehBancoLocal();
+ 
+ const QUATRO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"] as const;
+ const NOVAS = ["public._obrig_cond_ref_sku(uuid)", "public._obrig_cond_preco_custo(uuid)", "public._obrig_cond_cor(uuid,boolean)"] as const;
+ const SIGS = {
+   cat: "public._obrig_catalogo()",
+   uni: "public._obrig_unidades()",
+   ce: "public._obrig_colunas_efetivas(uuid,boolean,text[])",
+@@ -394,52 +396,68 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
+       expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
+     });
+     await withTx(async (c) => {
+       await garante(c);
+       expect(await md5(c, SIGS.ce)).toBe(DEPOIS.ce);
+       await aplicarArquivo(c, DOWN994); // o freio geral com a 999500 e a 999600 vivas: a guarda do `_down` aceita os dois textos da `_obrig_colunas_efetivas`
+       expect(await md5(c, SIGS.ce)).not.toBe(DEPOIS.ce);
+     });
+   });
+ 
+-  it("freio_sequencia_real: da fila VIVA (com a 999600), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer a 999600 antes, voltam tudo ao md5 DEPOIS e a trava funciona", async () => {
++  it("freio_sequencia_real: da fila VIVA (com a 999600 e com a 999700 da parte c), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer nada antes, voltam tudo ao md5 DEPOIS (salvar_config_loja segue no texto da 999700, com as chaves nasce_dev_*) e a trava funciona", async () => {
+     await withTx(async (c) => {
+       await garante(c);
+-      const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", ...NOVAS];
++      const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", SCL, ...NOVAS];
+       const viva = Object.fromEntries(await Promise.all(sigs.map(async (s) => [s, await md5(c, s)])));
++      expect(viva[SCL], "a cópia local tem o Deploy E inteiro: a 999700 (parte c) está no ar e deixou este texto em salvar_config_loja").toBe(SCL_999700);
+       await aplicarArquivo(c, DOWN994); // o freio geral: a régua fica neutra para TODAS as lojas (a 999600 segue viva)
+       expect(await md5(c, SIGS.ce), "o freio neutralizou a régua").toBe(NEUTRO_CE);
+       expect(await md5(c, SIGS.ver), "e o veredito (a 999600 o refez: a guarda do `_down` da 994000 aceita o texto dela)").toBe(NEUTRO_VER);
+       await prepararLoja(c, { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: FLUXO[0] } });
+       expect(await efetivas(c), "com o freio ligado nada é exigido").toEqual({});
+-      for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600
++      for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600 nem a 999700 (a 999500 aceita o texto da 999700 e NÃO redefine salvar_config_loja)
+       for (const s of sigs) expect(await md5(c, s), `${s} voltou ao md5 de antes do freio`).toBe(viva[s]);
++      expect(await md5(c, SCL), "a religada não devolveu salvar_config_loja ao texto da 999500 (as chaves nasce_dev_* seguem)").toBe(SCL_999700);
++      expect((await um<{ n: boolean }>(c, "SELECT position('nasce_dev_pp' in pg_get_functiondef(to_regprocedure($1))) > 0 AS n", [SCL])).n, "e a função ainda grava as chaves da parte c").toBe(true);
+       await prepararLoja(c, { permitidos: ["ncm_preenchido", "cor_base_definida"], colunas: { ncm_preenchido: FLUXO[0], cor_base_definida: FLUXO[0] } });
+       expect(await efetivas(c), "a trava voltou a exigir (as 4 da Integração incluídas)").toEqual({ ncm_preenchido: "desenho_tecnico", cor_base_definida: "desenho_tecnico" });
+       expect((await um<{ a: boolean }>(c, "SELECT public._obrig_ativo($1) AS a", [T])).a, "régua ativa").toBe(true);
+     });
+   });
+ 
+-  it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 e a religada seguem", async () => {
++  it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 RECUSA com a 999700 viva (LIFO) e, desfeita a 999700, a religada segue", async () => {
+     await withTx(async (c) => {
+       await garante(c);
+       await aplicarArquivo(c, DOWN994);
+       await aplicarArquivo(c, DOWN); // a guarda aceita o NEUTRO e a restauração não o desliga
+       expect(await md5(c, SIGS.ce), "o freio continua ligado").toBe(NEUTRO_CE);
+       expect(await md5(c, SIGS.ver), "o veredito segue neutro (a volta da 999600 não solta o freio)").toBe(NEUTRO_VER);
+       expect(await md5(c, SIGS.cat)).toBe(ANTES.cat);
+       expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
+       expect(await md5(c, SIGS.av)).toBe(ANTES.av);
+       for (const s of NOVAS) expect(await md5(c, s), `${s} apagada`).toBeNull();
+       await aplicarArquivo(c, DOWN); // idempotente com o freio ligado
+       expect(await md5(c, SIGS.ver)).toBe(NEUTRO_VER);
+-      await aplicarArquivo(c, DOWN999500); // o degrau de baixo também aceita a régua neutra
++      // LIFO: com a 999700 (parte c) viva o `_down` da 999500 RECUSA o texto dela em salvar_config_loja e nada muda; a 999700 sai antes
++      const antesRecusa = { ...(await md5s(c)), scl: await md5(c, SCL) };
++      expect(antesRecusa.scl, "a 999700 está viva").toBe(SCL_999700);
++      let recusa: string | null = null;
++      try {
++        await aplicarArquivo(c, DOWN999500);
++      } catch (e: any) {
++        recusa = String(e.message);
++      }
++      expect(recusa, "o `_down` da 999500 recusa com a 999700 viva (ordem LIFO certa)").toContain("obrig9995_down");
++      expect({ ...(await md5s(c)), scl: await md5(c, SCL) }, "a recusa não mudou nada").toEqual(antesRecusa);
++      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "999500")); // desfaz a 999700 (e o que vem depois dela) e então a 999500, em LIFO; o degrau de baixo também aceita a régua neutra
++      expect(await md5(c, SCL), "salvar_config_loja voltou ao texto de antes da 999500").not.toBe(SCL_999700);
++      expect(await md5(c, SIGS.ce), "o freio segue ligado").toBe(NEUTRO_CE);
+       await aplicarArquivo(c, MIG994);
+       await aplicarArquivo(c, MIG998600);
+       await aplicarArquivo(c, MIG999500);
+       await aplicarArquivo(c, MIG);
+       expect(await md5s(c)).toEqual(DEPOIS);
+     });
+   });
+ });
+ 
+ 
+diff --git a/tests/integration/obrig-helpers.ts b/tests/integration/obrig-helpers.ts
+index 62e1698a..9c4308bb 100644
+--- a/tests/integration/obrig-helpers.ts
++++ b/tests/integration/obrig-helpers.ts
+@@ -416,25 +416,34 @@ export async function criarCategoriaComGrupo(c: Client, rotulo: string): Promise
+   const sub2 = await id("INSERT INTO public.subcategorias2_produto (tenant_id, nome, categoria_id) VALUES ($1, $2, $3) RETURNING id", [T, `ITEST OBR sub2 ${rotulo}`, cat]);
+   return { grupo, cat, sub1, sub2 };
+ }
+ 
+ export type OrigemComprada = "revenda" | "importado";
+ export const tabelaProduto = (o: OrigemComprada): string => (o === "revenda" ? "produtos_acabados" : "produtos_importados");
+ 
+ /** Card COMPRADO (revenda = Produto Acabado, importado = Produto Importado) com o produto ligado, ainda sem grupo, categoria nem subcategorias. */
+ export async function criarCardComprado(c: Client, origem: OrigemComprada, campos: Record<string, unknown> = {}, autor?: string | null): Promise<string> {
+   const id = await criarCard(c, { origem, campos, autor });
+-  await entraComo(c, null);
+-  await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, id]);
++  await ligarProdutoAoCard(c, origem, id);
+   return id;
+ }
+ 
++/**
++ * Liga um produto (sem cor, sem variante) ao card comprado. No app real o produto nasce DEPOIS da grade inicial e das outras portas de criação (`usePlanejamentoSave`: `salvar_grade_revenda_inicial` roda
++ * com o card ainda sem produto; `criarProdutoNoCard` vem em seguida): os testes das portas que provam a grade inicial de um card comprado criam o card com `criarCard({ origem })`, rodam a porta e só então chamam isto.
++ * (Com o produto JÁ ligado e sem cor, a grade v1 esbarra em `grade_cor_sem_variante`, trava da 999730: `_grade_comprado_card_para_produto`.)
++ */
++export async function ligarProdutoAoCard(c: Client, origem: OrigemComprada, idCard: string): Promise<void> {
++  await entraComo(c, null);
++  await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, idCard]);
++}
++
+ /** Grupo, categoria e subcategorias do PRODUTO ligado ao card. */
+ export async function lerProduto(c: Client, origem: OrigemComprada, idCard: string): Promise<{ grupo_id: string | null; categoria_id: string | null; s1: string | null; s2: string | null }> {
+   return (await c.query(`SELECT grupo_id, categoria_id, subcategoria1_id AS s1, subcategoria2_id AS s2 FROM public.${tabelaProduto(origem)} WHERE modelo_id = $1`, [idCard])).rows[0];
+ }
+ 
+ export interface BlocosNucleo {
+   header?: Record<string, unknown>;
+   bom?: unknown;
+   etiquetas?: unknown;
+   colaboradores?: unknown;
+diff --git a/tests/integration/obrig-inicio-kanban.test.ts b/tests/integration/obrig-inicio-kanban.test.ts
+index 6799edf2..faf6ab41 100644
+--- a/tests/integration/obrig-inicio-kanban.test.ts
++++ b/tests/integration/obrig-inicio-kanban.test.ts
+@@ -171,20 +171,57 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
+       try {
+         await aplica(c, DOWN);
+       } catch (e) {
+         erro = e;
+       }
+       expect(String(erro?.message), "volta recusa o texto estranho").toContain("obrig9995_down");
+       expect(await md5Vivo(c, SIG.ativo)).toBe(estranho);
+     });
+   });
+ 
++  it("sucessor_999700: com salvar_config_loja no texto da 999700 (e7133f6e, parte c) a ida ACEITA e NÃO a redefine (o texto fica byte a byte o da 999700, 2× também) e redefine as outras 3; o `_down` da 999500 RECUSA esse texto (obrig9995_down) e nada muda; texto estranho em salvar_config_loja segue recusado", async () => {
++    await withTx(async (c) => {
++      const E7133 = "e7133f6e7e2ae345b50598ba56ace974";
++      const def999700 = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d;
++      expect(await md5Vivo(c, SIG.scl), "a cópia local tem a 999700 (parte c) no ar: este é o texto que ela deixa").toBe(E7133);
++      await montaAntes(c); // tudo no texto de antes da 999500 (a 999700 sai junto, em LIFO)
++      expect((await md5s(c)).scl).toBe(ANTES.scl);
++      await c.query(def999700); // salvar_config_loja volta ao texto da 999700; as outras 3 seguem no ANTES (o estado de quem soltou o freio geral)
++      expect(await md5s(c)).toEqual({ ...ANTES, scl: E7133 });
++      await aplica(c, MIG);
++      expect(await md5s(c), "as 3 da régua foram ao DEPOIS e salvar_config_loja NÃO foi tocada").toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
++      expect((await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG.scl])).d, "o texto inteiro, não só o md5").toBe(def999700);
++      await aplica(c, MIG); // 2× = no-op
++      expect(await md5s(c)).toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
++      // o `_down` NÃO ganha o desvio: com a 999700 viva ele recusa (a 999700 sai antes) e nada muda
++      let erro: any = null;
++      try {
++        await aplica(c, DOWN);
++      } catch (e) {
++        erro = e;
++      }
++      expect(String(erro?.message), "o `_down` da 999500 recusa o texto da 999700").toContain("obrig9995_down");
++      expect(await md5s(c), "a recusa não mudou nada").toEqual({ cfg: CAB.cfg.depois, ativo: CAB.ativo.depois, ce: CAB.ce.depois, scl: E7133 });
++      // só o texto da 999700 é aceito além de ANTES e DEPOIS: outro texto em salvar_config_loja recusa a ida
++      await c.query(`CREATE OR REPLACE FUNCTION public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean DEFAULT NULL::boolean) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT '{}'::jsonb $f$`);
++      const estranho = await md5Vivo(c, SIG.scl);
++      erro = null;
++      try {
++        await aplica(c, MIG);
++      } catch (e) {
++        erro = e;
++      }
++      expect(String(erro?.message), "texto estranho recusa a ida").toContain("obrig9995_fn");
++      expect(await md5Vivo(c, SIG.scl)).toBe(estranho);
++    });
++  });
++
+   it("OBRIG_FILA: a 999500 é a PENÚLTIMA (a 999600 fica por cima), só tem `down`, está viva no DEPOIS; qualquer lista de ids própria também a desfaz primeiro (sem ela a 998600_down recusaria)", async () => {
+     const ids = OBRIG_FILA.map((e) => e.id);
+     expect(ids[ids.length - 1]).toBe("999600");
+     expect(ids[ids.length - 2]).toBe("999500");
+     const e = OBRIG_FILA[ids.length - 2];
+     expect(e.down).toBe(DOWN);
+     expect(e.drop).toBeUndefined();
+     await withTx(async (c) => {
+       await montaDepois(c);
+       expect(await obrigViva(c, e)).toBe(true);
+diff --git a/tests/integration/obrig-portas.test.ts b/tests/integration/obrig-portas.test.ts
+index 20f29810..9629c9b3 100644
+--- a/tests/integration/obrig-portas.test.ts
++++ b/tests/integration/obrig-portas.test.ts
+@@ -8,25 +8,26 @@
+  *
+  * Tudo em BEGIN…ROLLBACK (`withTx`), SÓ na cópia local. As RPCs rodam como `authenticated`, com JWT de um usuário COMUM da Loja Teste (ou do super admin, onde o caso é o C14).
+  */
+ import { describe, it, expect } from "vitest";
+ import type { Client } from "pg";
+ import { readFileSync } from "node:fs";
+ import { fileURLToPath } from "node:url";
+ import { hasDb, withTx, um, ehBancoLocal } from "./db";
+ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+ import {
+-  OBRIG_FILA, T, U_COMUM, U_SUPER, bom, criarCadastros, criarCard as criarCardBase, criarCardComprado as criarCompradoBase, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados,
++  OBRIG_FILA, T, U_COMUM, U_SUPER, bom, criarCadastros, criarCard as criarCardBase, criarCardComprado as criarCompradoBase, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, ligarProdutoAoCard,
+   obrigViva, portaDuplicar, prepararLoja, salvarBom, salvarEquipe, salvarGradeRevendaInicial, salvarInsumosIniciais, salvarMo, salvarMoInicial, salvarNucleo, vencerMarcador, type Cadastros,
+ } from "./obrig-helpers";
+ import { OBRIG_5700_MD5, md5OuSucessorS3c, s3cViva, voltaObrig5700SePreciso } from "./seg-s3c-helpers";
+ import { S3C_MD5 } from "./seg-s3c-dados";
++import { desfazE2SePreciso } from "./e2-grade-helpers";
+ 
+ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+ const MIG_995 = "supabase/migrations/20261231995000_obrig_trava_rpcs.sql";
+ const MIG_5500 = "supabase/migrations/20261231995500_obrig_trava_pa_pi.sql";
+ const MIG = "supabase/migrations/20261231995700_obrig_portas_criacao.sql";
+ const DOWN = "supabase/rollback/20261231995700_obrig_portas_criacao_down.sql";
+ const DROP = "supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql";
+ const RODA = hasDb && ehBancoLocal();
+ const E5500 = OBRIG_FILA.find((e) => e.id === "995500")!;
+ const E5700 = OBRIG_FILA.find((e) => e.id === "995700")!;
+@@ -241,25 +242,26 @@ describe.skipIf(!RODA)("obrig-portas — criação em coluna exigida (C13: criar
+       const cad = await criarCadastros(c);
+       const serv = await criarServico(c);
+       // interno: BOM, equipe, insumos e M.O.
+       const interno = await criarCard(c);
+       await salvarBom(c, interno, { aviamentos: [AV(cad)], grades: [GR()] });
+       await salvarEquipe(c, interno, EQUIPE(cad));
+       expect(await salvarInsumosIniciais(c, interno, [{ etiqueta_id: cad.etq, consumo: 1 }])).toBe(1);
+       await salvarMoInicial(c, interno, MO(serv));
+       expect([await n(c, "modelo_aviamentos", interno), await n(c, "modelo_colaboradores", interno), await n(c, "modelo_etiquetas", interno), await n(c, "modelo_servico_mo", interno)]).toEqual([1, 1, 1, 1]);
+       await esperaRecusa(salvarNucleo(c, interno, { header: { nome: "Outro nome" } }), interno, ["ncm_preenchido"]);
+-      // comprado (Produto Acabado): equipe, M.O. e grade
+-      const comprado = await criarCardComprado(c, "revenda");
++      // comprado (Produto Acabado): equipe, M.O. e grade. Como no app, a grade inicial roda ANTES de o produto existir (o produto nasce ligado ao card depois); a grade do card sobrevive à ligação
++      const comprado = await criarCard(c, { origem: "revenda" });
+       await salvarEquipe(c, comprado, EQUIPE(cad));
+       await salvarMoInicial(c, comprado, MO(serv));
+       await salvarGradeRevendaInicial(c, comprado, GRADE_UN);
++      await ligarProdutoAoCard(c, "revenda", comprado);
+       expect([await n(c, "modelo_colaboradores", comprado), await n(c, "modelo_servico_mo", comprado), await n(c, "modelo_grades", comprado)]).toEqual([1, 1, 1]);
+       await esperaRecusa(salvarNucleo(c, comprado, { header: { nome: "Outro nome" } }), comprado, ["ncm_preenchido"]);
+     });
+   });
+ 
+   it("mo_inicial_so_sem_mo: a 1ª M.O. do card grava sem conferir; a 2ª chamada recusa com mo_inicial_ja_existe e a M.O. fica como estava", async () => {
+     await withTx(async (c) => {
+       await prepara(c);
+       const card = await criarCard(c);
+       const serv = await criarServico(c);
+@@ -280,21 +282,21 @@ describe.skipIf(!RODA)("obrig-portas — criação em coluna exigida (C13: criar
+       await darVerCustos(c);
+       await entraComo(c, null);
+       await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": false}'::jsonb WHERE tenant_id = $1", [T]);
+       await expect(salvarMoInicial(c, card, MO(serv))).rejects.toMatchObject({ code: "42501" });
+     });
+   });
+ 
+   it("grade_inicial_so_sem_grade: a 1ª grade da revenda grava sem conferir; a 2ª chamada recusa com grade_inicial_ja_existe; card interno não é de revenda", async () => {
+     await withTx(async (c) => {
+       await prepara(c);
+-      const card = await criarCardComprado(c, "revenda");
++      const card = await criarCard(c, { origem: "revenda" }); // sem produto: a grade inicial roda antes de ele existir (como no app)
+       await salvarGradeRevendaInicial(c, card, GRADE_UN);
+       expect(await n(c, "modelo_grades", card)).toBe(1);
+       await recusa(salvarGradeRevendaInicial(c, card, [{ variante_numero: 1, grades: { UN: 9 }, grade_total: 9 }]), "grade_inicial_ja_existe");
+       expect(Number((await um<{ v: string }>(c, "SELECT grade_total AS v FROM public.modelo_grades WHERE modelo_id = $1", [card])).v)).toBe(5);
+       const interno = await criarCard(c);
+       await expect(salvarGradeRevendaInicial(c, interno, GRADE_UN)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("Revenda") });
+     });
+   });
+ 
+   it("iniciais_outra_loja: as 3 portas recusam card de OUTRA loja com nao_encontrado: modelo (P0002) e nada grava", async () => {
+@@ -457,21 +459,21 @@ describe.skipIf(!RODA)("obrig-portas — marcador de criação escrito só pelo
+       expect(await msgDe(salvarMoInicial(c, mo, MO(serv)))).toBe(await msgDe(salvarMo(c, mo, MO(serv))));
+       expect(await n(c, "modelo_servico_mo", mo)).toBe(0);
+       // BOM sem linhas, equipe sem linhas e insumos
+       const eq = await criarCard(c);
+       await vencerMarcador(c, eq);
+       await esperaRecusa(salvarBom(c, eq, { aviamentos: [AV(cad)] }), eq, ["ncm_preenchido"]);
+       await esperaRecusa(salvarEquipe(c, eq, EQUIPE(cad)), eq, ["ncm_preenchido"]);
+       await esperaRecusa(salvarInsumosIniciais(c, eq, [{ etiqueta_id: cad.etq, consumo: 1 }]), eq, ["ncm_preenchido"]);
+       expect([await n(c, "modelo_aviamentos", eq), await n(c, "modelo_colaboradores", eq), await n(c, "modelo_etiquetas", eq)]).toEqual([0, 0, 0]);
+       // grade da revenda (Produto Acabado)
+-      const pa = await criarCardComprado(c, "revenda");
++      const pa = await criarCard(c, { origem: "revenda" }); // sem produto (a grade inicial roda antes de ele existir)
+       await vencerMarcador(c, pa);
+       await esperaRecusa(salvarGradeRevendaInicial(c, pa, GRADE_UN), pa, ["ncm_preenchido"]);
+       expect(await n(c, "modelo_grades", pa)).toBe(0);
+       // Duplicar: sem o marcador a GUC fica vazia e o Salvar do Sheet confere o card como qualquer outro
+       const dup = await criarCard(c);
+       await vencerMarcador(c, dup);
+       await esperaRecusa(portaDuplicar(c, dup, { header: {}, bom: BOM_COMPLETO(cad) }), dup, ["ncm_preenchido"]);
+       await semBom(c, dup);
+       expect(await guc(c)).toBeFalsy();
+     });
+@@ -486,21 +488,21 @@ describe.skipIf(!RODA)("obrig-portas — marcador de criação escrito só pelo
+       await vencerMarcador(c, ok);
+       await salvarMoInicial(c, ok, MO(serv));
+       await salvarBom(c, ok, { aviamentos: [AV(cad)] });
+       await salvarEquipe(c, ok, EQUIPE(cad));
+       expect(await salvarInsumosIniciais(c, ok, [{ etiqueta_id: cad.etq, consumo: 1 }])).toBe(1);
+       expect([await n(c, "modelo_servico_mo", ok), await n(c, "modelo_aviamentos", ok), await n(c, "modelo_colaboradores", ok), await n(c, "modelo_etiquetas", ok)]).toEqual([1, 1, 1, 1]);
+       const dup = await criarCard(c, { campos: { ncm: NCM1 } });
+       await vencerMarcador(c, dup);
+       await portaDuplicar(c, dup, { header: {}, bom: BOM_COMPLETO(cad), etiquetas: [INSUMO(cad)] });
+       expect([await n(c, "modelo_tecidos", dup), await n(c, "modelo_etiquetas", dup)]).toEqual([1, 1]);
+-      const pa = await criarCardComprado(c, "revenda", { ncm: NCM1 });
++      const pa = await criarCard(c, { origem: "revenda", campos: { ncm: NCM1 } }); // sem produto (a grade inicial roda antes de ele existir)
+       await vencerMarcador(c, pa);
+       await salvarGradeRevendaInicial(c, pa, GRADE_UN);
+       expect(await n(c, "modelo_grades", pa)).toBe(1);
+       // loja sem a regra: o card antigo com NCM vazio também grava (a conferência devolve vazio)
+       await prepararLoja(c, SEM_REGRA);
+       await darVerCustos(c);
+       const livre = await criarCard(c);
+       await vencerMarcador(c, livre);
+       await salvarMoInicial(c, livre, MO(serv));
+       await salvarBom(c, livre, { aviamentos: [AV(cad)] });
+@@ -715,38 +717,40 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
+         for (const nome of NOMES) if (comentarios.includes(nome)) expect(codigo, `${sig}: o comentário cita ${nome}, que o texto não chama`).toContain(nome + "(");
+       }
+     });
+   });
+ });
+ 
+ // ───────────────────────── 6) migration, _down e _down_drop ─────────────────────────
+ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
+   it("registro: o cabeçalho ACCEPTED-MD5 bate com o texto vivo dos 4 wrappers, das 3 portas e da função dos gatilhos, e com OBRIG_5700_MD5 (o pino da S3c)", async () => {
+     await withTx(async (c) => {
++      await desfazE2SePreciso(c); // o cabeçalho descreve o texto da 995700: a 999720/999730 (grade E2) redefinem `salvar_modelo_bom` e `salvar_grade_revenda_inicial` por cima (4º elo, pinado nas suítes e2-grade)
+       await garante(c);
+       const cab = ler(MIG).slice(0, ler(MIG).indexOf("SET client_encoding"));
+       const linhas = cab.split("\n");
+       for (const sig of [...QUATRO, ...PORTAS, SIG_TRG]) {
+         const nome = sig.replace(/\(.*$/, "").replace("public.", "");
+         const i = linhas.findIndex((l) => l.includes(`public.${nome}(`));
+         const depois = linhas.slice(i + 1, i + 4).find((l) => /DEPOIS [0-9a-f]{32}/.test(l));
+         expect(depois, sig).toBeDefined();
+         const md5 = /DEPOIS ([0-9a-f]{32})/.exec(depois!)![1];
+         expect(md5, sig).toBe(await md5Vivo(c, sig));
+         if (OBRIG_5700_MD5[sig]) expect(OBRIG_5700_MD5[sig], sig).toBe(md5);
+         if (ANTES[sig]) expect(new RegExp(`ANTES\\s+${ANTES[sig]}`).test(linhas.slice(i + 1, i + 4).join("\n")), sig).toBe(true);
+       }
+     });
+   });
+ 
+   it("ida 2× é idempotente; a volta (_down) devolve os 4 textos de antes (md5 literais), deixa as 3 portas recusando com porta_inicial_indisponivel e a função dos gatilhos NEUTRA; 2× é no-op; a ida sobre a volta volta ao DEPOIS; o ACL fica", async () => {
+     await withTx(async (c) => {
++      await desfazE2SePreciso(c); // a ida e o `_down` da 995700 só aceitam o texto da própria época: a grade E2 (999720/999730) sai antes (LIFO)
+       await garante(c);
+       const depois = Object.fromEntries(await Promise.all([...QUATRO, ...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
+       const acl = async () => (await c.query("SELECT proname AS n, proacl::text AS a FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1) ORDER BY 1", [["salvar_modelo_servico_mo", "salvar_modelo_bom", "salvar_colaboradores_iniciais", "salvar_insumos_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", "salvar_card_planejamento_inicial", "fn_modelo_obrig_criacao"]])).rows;
+       const acl0 = await acl();
+       await aplica(c, MIG);
+       for (const s of [...QUATRO, ...PORTAS, SIG_TRG]) expect(await md5Vivo(c, s), s).toBe(depois[s]);
+       await aplica(c, DOWN);
+       for (const s of QUATRO) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+       expect(await md5Vivo(c, SIG_TRG)).toBe(NEUTRO_TRG());
+       expect(await acl()).toEqual(acl0);
+@@ -872,20 +876,21 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
+       await dropObrigSePreciso(c);
+       expect(await obrigViva(c, E5700)).toBe(false);
+       for (const s of PORTAS) expect(await existe(c, s), s).toBe(false);
+       for (const s of QUATRO) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+       await dropObrigSePreciso(c); // 2× = no-op
+     });
+   });
+ 
+   it("elo_s3c: o pino da S3c reconhece a 995700 como o 3º elo (s3cViva, md5OuSucessorS3c) e voltaObrig5700SePreciso devolve exatamente o DEPOIS da S3c nas 2 RPCs dela; 2× = no-op", async () => {
+     await withTx(async (c) => {
++      await desfazE2SePreciso(c); // com a 999730 viva o `salvar_modelo_bom` está no 4º elo (52dea1d7), fora desta cadeia de 3
+       await garante(c);
+       expect(await s3cViva(c)).toBe(true); // com a 995700 por cima, a sentinela (salvar_modelo_servico_mo) segue reconhecendo a S3c
+       for (const sig of [SIG_MO, SIG_BOM]) {
+         const cadeia = md5OuSucessorS3c(sig, S3C_MD5[sig].antes);
+         expect(cadeia, sig).toEqual([S3C_MD5[sig].antes, S3C_MD5[sig].depois, OBRIG_5700_MD5[sig]]);
+         expect(cadeia, sig).toContain(await md5Vivo(c, sig));
+       }
+       await voltaObrig5700SePreciso(c);
+       expect(await existe(c, SIG_MO_INI)).toBe(false);
+       for (const sig of [SIG_MO, SIG_BOM]) expect(await md5Vivo(c, sig), sig).toBe(S3C_MD5[sig].depois);
