@@ -1,0 +1,5 @@
+gate: setas em A = 1
+rep1: 10.03 s, qsa 383 (38.2/s), qsa[data-colab-path] 382 (38.1/s), nos devolvidos 423256 (42220/s), elementFromPoint 0/s, movimentos 594, campos 8
+rep2: 10.01 s, qsa 388 (38.75/s), qsa[data-colab-path] 387 (38.65/s), nos devolvidos 428796 (42820/s), elementFromPoint 0/s, movimentos 601, campos 8
+rep3: 10.01 s, qsa 386 (38.55/s), qsa[data-colab-path] 385 (38.45/s), nos devolvidos 426580 (42607/s), elementFromPoint 0/s, movimentos 599, campos 8
+fim; dados em /Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/deploy-e/.superpowers/sdd/2026-12-27-setas-ao-vivo-telas/tentativa-1-conta-qsa.json
