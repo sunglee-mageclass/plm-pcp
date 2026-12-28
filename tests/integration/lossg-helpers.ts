@@ -505,6 +505,33 @@ export async function aplicaLossg(
   for (const b of bs.filter((x) => x.id > LOSSG_ATE_PADRAO)) await aplicaBloco(b); // 2º tempo (450000: liga a chave), depois do "site"
 }
 
+/**
+ * A confirmação que o `_down` da 450000 e o da 440000 PEDEM, de propósito, quando a cópia tem linha de aviamento de CAD já cortado com 0 digitado e planejada > 0 (hoje: 2 linhas da "Loja Debugger 64-A",
+ * REF ROVMI10000003 e ROVMI10000005; `supabase/consultas/lossg_passo0_linhas.sql`): sem ela o `_down` PARA (P0001 `lossg450_down` / `lossg440_down`) e a volta do harness morria nessas 2 linhas, em ≈100 casos das suítes
+ * lossg. Na produção a pessoa decide (a baixa volta a ser a planejada, ou corrige os dados); no teste a txn é desfeita no fim, então o harness a dá SÓ em volta do `_down` do bloco que a pede. Os testes que provam a
+ * PARADA aplicam o arquivo direto (`aplicarArquivo(c, A450.down)`), sem passar por aqui. Nada é apagado da cópia.
+ */
+const GUC_CONFIRMA_BAIXA_VOLTAR: Partial<Record<LossgId, string>> = {
+  "450000": "app.confirmo_baixa_voltar_450000",
+  "440000": "app.confirmo_baixa_voltar_440000",
+};
+
+/**
+ * Aplica o `_down` do bloco NESTA txn. Nos 2 blocos acima, dá a confirmação com `set_config(…, true)` (vale só nesta txn; o `aplicarArquivo` tira o BEGIN/COMMIT do arquivo, então o valor chega à guarda) e devolve
+ * o valor de antes. Sem `finally` para restaurar de propósito: se o `_down` falhar a txn do teste está abortada e um `set_config` ali lançaria 25P02, escondendo o erro de verdade.
+ */
+async function aplicaDownDoBloco(c: Client, b: LossgBlocoNoDisco): Promise<void> {
+  const guc = GUC_CONFIRMA_BAIXA_VOLTAR[b.id];
+  const antes = guc ? ((await c.query("SELECT current_setting($1, true) AS v", [guc])).rows[0].v as string | null) : null;
+  if (guc) await c.query("SELECT set_config($1, 'sim', true)", [guc]);
+  try {
+    await aplicarArquivo(c, b.arq.down);
+  } finally {
+    await zeraTravas(c);
+  }
+  if (guc) await c.query("SELECT set_config($1, $2, true)", [guc, antes ?? ""]);
+}
+
 /** Desfaz NESTA txn, em ordem inversa (LIFO), os blocos que têm alguma função no DEPOIS. No-op se nenhum. Colunas/chaves que o `_down` deixa inertes FICAM. */
 export async function voltaLossgSePreciso(c: Client): Promise<void> {
   await voltaSucessorasSePreciso(c); // LIFO: a(s) sucessora(s) por cima (ex.: o corvo, 460000) saem ANTES — o `_down` de cada bloco só aceita o texto do próprio DEPOIS
@@ -512,11 +539,7 @@ export async function voltaLossgSePreciso(c: Client): Promise<void> {
   for (const b of bs) {
     if (!(await blocoAlgumaViva(c, b.reg))) continue;
     exigeBancoLocal();
-    try {
-      await aplicarArquivo(c, b.arq.down);
-    } finally {
-      await zeraTravas(c);
-    }
+    await aplicaDownDoBloco(c, b);
   }
 }
 
@@ -532,11 +555,7 @@ export async function voltaLossgDepoisDe(c: Client, id: LossgId): Promise<void> 
   for (const b of bs.slice(i + 1).reverse()) {
     if (!(await blocoAlgumaViva(c, b.reg))) continue;
     exigeBancoLocal();
-    try {
-      await aplicarArquivo(c, b.arq.down);
-    } finally {
-      await zeraTravas(c);
-    }
+    await aplicaDownDoBloco(c, b);
   }
 }
 
