@@ -77,7 +77,7 @@ ab-medida-campos.mjs -> t3-medida-campos.mjs  (= medida-setas.mjs --campos, so a
 - A ordem B C B C e a repetição das medidas em duas rodadas por versão são o que protege contra deriva de ambiente; a 2 reproduziu o A/B (ver acima). A rodada 2 da 3 deu menos que a rodada 1 (ver observação do veredito), sem que o `loadavg` ou o "outros" expliquem.
 
 ## Limites e anomalias
-1. Modo dev (`vite dev`, StrictMode), headless, 2 setas, uma subcoleção, ponteiro varrendo campos (pior caso). **Produção não medida.** O ganho em dev exagera o de produção (a 2 passadas do StrictMode a 3 acha o `Map` cheio); o construtor estima −73 % em dev e −40 % em produção nos cálculos de `pontoDaAncora`.
+1. Modo dev (`vite dev`, StrictMode), headless, 2 setas, uma subcoleção, ponteiro varrendo campos (pior caso). **Produção não medida.** O ganho em dev exagera o de produção (na 2ª passada do StrictMode a 3 acha o `Map` cheio); o construtor estimou −70 % em dev (79 → ~24/s) e −40 % em produção (~39,6 → ~23,8/s) nos cálculos de `pontoDaAncora`; medi −73 % em dev (78,9 → 21,2/s).
 2. O critério (a) passou por 2,0 ms/s no pior ponto (ver o veredito). Com 6 repetições por versão e ruído de ±10 ms/s, não é uma separação folgada; a mediana, sim, é 14 ms/s melhor (para comparar: a 2 ganhou 22 ms/s da 1b no A/B).
 3. `pontoDaAncora`/s é proxy (ver acima).
 4. Os absolutos desta rodada servem só para a comparação lado a lado e com o A/B de 1h antes; não comparam com os de ontem (+85,78 da 2). A "escala de ontem" é estimativa.
