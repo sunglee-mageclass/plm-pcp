@@ -189,6 +189,7 @@ function resumirTudo() {
     }
   }
   resumo.micro = dados.micro ?? null;
+  resumo.micro_conteiner = dados.micro_conteiner ?? null;
   fs.writeFileSync(RESUMO, JSON.stringify(resumo, null, 1));
   // saida legivel
   const L = [];
@@ -226,6 +227,8 @@ const URL_PARK = `/criacao/plan-tecido?colecao=${COL_PARK}&sub=${sub(COL_PARK)}`
 const BASE = "http://localhost:5199";
 fs.mkdirSync(PASTA, { recursive: true });
 const dados = { gerado_em: new Date().toISOString(), rapido: RAPIDO, dur_janela_s: DUR, reps: REPS, headless: true, viewport: "1440x900", sampling_us: 100, loja: sql(`select nome from tenants where id='${LOJA}'`), colecao_medida: COL_MAIN, colecao_estacionamento: COL_PARK, navegador: null, janelas: [], gates: [], micro: null, erros: {} };
+const MICRO_SO = process.argv.includes("--micro");   // so refaz a micro-medida das ancoras de conteiner (A sozinho); recarrega e preserva o resto de perfil-dados.json
+if (MICRO_SO) Object.assign(dados, JSON.parse(fs.readFileSync(SAIDA, "utf8")));
 const salvar = () => fs.writeFileSync(SAIDA, JSON.stringify(dados, null, 1));
 
 // frames de WebSocket (so a contagem do tópico de setas, para msgs/s): mesmo decodificador binario da medida-setas.mjs
@@ -307,6 +310,28 @@ const MICRO = `(async () => {
   r.subir_ancestrais_getComputedStyle_us = T((i) => { let s = 0; for (let e = campos[i % n].el.parentElement; e && e !== scope; e = e.parentElement) { const st = getComputedStyle(e); s += st.overflowX.length + st.overflowY.length + st.position.length; } return s; }, 400);
   r.getBoundingClientRect_1x_us = T((i) => campos[i % n].el.getBoundingClientRect(), 4000);
   r.elementFromPoint_1x_us = T((i) => document.elementFromPoint(campos[i % n].x, campos[i % n].y), 4000);
+  return r; })()`;
+
+// micro-medida das ancoras de CONTEINER (sem campo marcado), com alvos reais dentro da caixa visivel: ancoraDoPonteiro (envio) e pontoDaAncora (recebimento) sobre a ancora que o envio gerou
+const MICRO2 = `(async () => {
+  const mod = await import('/src/lib/colab/ancora-dom.ts');
+  const scope = [...document.querySelectorAll('main')].find((m) => m.className.includes('p-3') && m.className.includes('overflow-y-auto'));
+  const cx = scope.getBoundingClientRect(); const cands = [];
+  for (let gy = 0; gy < 14; gy++) for (let gx = 0; gx < 20; gx++) {
+    const x = cx.left + 10 + (gx + 0.5) * ((cx.width - 20) / 20), y = cx.top + 10 + (gy + 0.5) * ((cx.height - 20) / 14);
+    const el = document.elementFromPoint(x, y);
+    if (el && el !== scope && scope.contains(el) && !el.closest('[data-colab-path]')) cands.push({ el, x, y });
+  }
+  const profundidade = (el) => { let d = 0; for (let e = el; e && e !== scope; e = e.parentElement) d++; return d; };
+  const validos = []; for (const c of cands) { const a = mod.ancoraDoPonteiro(scope, c.el, c.x, c.y); if (a && a.chave.startsWith('tela:')) validos.push({ ...c, a }); }
+  const res = []; for (const v of validos) { const q = mod.pontoDaAncora(scope, v.a); if (q) res.push(v); }
+  const T = (fn, reps) => { for (let i = 0; i < 40; i++) fn(i); const t0 = performance.now(); for (let i = 0; i < reps; i++) fn(i); return +(((performance.now() - t0) / reps) * 1000).toFixed(1); };
+  const ds = validos.map((v) => profundidade(v.el)).sort((a, b) => a - b);
+  const r = { pontos_testados: 280, alvos_fora_de_campo: cands.length, ancoras_de_conteiner_validas: validos.length, resolvem_no_recebimento: res.length, profundidade_alvo_ate_scope: ds.length ? { min: ds[0], mediana: ds[Math.floor(ds.length / 2)], max: ds[ds.length - 1] } : null };
+  if (validos.length) {
+    r.ancoraDoPonteiro_conteiner_us = T((i) => { const v = validos[i % validos.length]; return mod.ancoraDoPonteiro(scope, v.el, v.x, v.y); }, 400);
+    if (res.length) r.pontoDaAncora_conteiner_us = T((i) => mod.pontoDaAncora(scope, res[i % res.length].a), 400);
+  }
   return r; })()`;
 
 // ═════════════ atividades ═════════════
@@ -391,10 +416,15 @@ async function fase(cond, rep, A, B, C) {
 
 let A, B, C;
 try {
-  const p = await abrirUsuarios(["dbg-editor-a", "dbg-editor-b", "dbg-leitor"], { viewport: { width: 1440, height: 900 } });
+  const p = await abrirUsuarios(MICRO_SO ? ["dbg-editor-a"] : ["dbg-editor-a", "dbg-editor-b", "dbg-leitor"], { viewport: { width: 1440, height: 900 } });
   dados.navegador = p["dbg-editor-a"].context().browser().version();
-  A = await preparar(p["dbg-editor-a"]); B = await preparar(p["dbg-editor-b"]); C = await preparar(p["dbg-leitor"]);
+  A = await preparar(p["dbg-editor-a"]); if (!MICRO_SO) { B = await preparar(p["dbg-editor-b"]); C = await preparar(p["dbg-leitor"]); }
   await p["dbg-editor-a"].context().addInitScript(HOOK_REACT);   // so conta commits; vale para as navegacoes seguintes de A
+  if (MICRO_SO) {
+    await entrar(A, URL_MAIN); await sleep(4000);
+    dados.micro_conteiner = await A.page.evaluate(MICRO2); salvar();
+    console.log("micro conteiner:", JSON.stringify(dados.micro_conteiner)); throw new Error("micro-so: fim normal");
+  }
   await entrar(A, URL_MAIN); await sleep(4000);
   dados.hook_react_ativo = await A.page.evaluate(() => typeof window.__perfCommits === "number");
   dados.micro = await A.page.evaluate(MICRO); salvar();
@@ -403,6 +433,6 @@ try {
   for (let r = 1; r <= REPS; r++) for (const cond of ordem[r - 1]) { console.log(`== rep ${r}: fase ${cond} ==`); await fase(cond, r, A, B, C); }
   dados.erros = Object.fromEntries(Object.entries({ A, B, C }).map(([k, v]) => { const e = errosDe(v.page, { fase: "uso" }); return [k, { console: e.console.length, pageerror: e.pageerror.length, rede4xx5xx: e.rede.length, pageerror_txt: e.pageerror.map((x) => x.texto.slice(0, 200)), rede_txt: e.rede.map((x) => x.status + " " + x.url.slice(0, 120)) }]; }));
   dados.terminou = true;
-} catch (e) { dados.falha = String(e?.stack ?? e).slice(0, 2000); console.error("FALHOU:", e); }
+} catch (e) { if (!/micro-so: fim normal/.test(String(e))) { dados.falha = String(e?.stack ?? e).slice(0, 2000); console.error("FALHOU:", e); } }
 finally { salvar(); await fechar(); console.log("fim; dados em", SAIDA); }
-if (dados.terminou) resumirTudo();
+if (dados.terminou && !MICRO_SO) resumirTudo();

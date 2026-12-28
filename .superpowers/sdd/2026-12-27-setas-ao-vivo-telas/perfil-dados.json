@@ -2176,5 +2176,18 @@
   }
  },
  "hook_react_ativo": true,
- "terminou": true
+ "terminou": true,
+ "micro_conteiner": {
+  "pontos_testados": 280,
+  "alvos_fora_de_campo": 276,
+  "ancoras_de_conteiner_validas": 256,
+  "resolvem_no_recebimento": 256,
+  "profundidade_alvo_ate_scope": {
+   "min": 3,
+   "mediana": 5,
+   "max": 17
+  },
+  "ancoraDoPonteiro_conteiner_us": 6,
+  "pontoDaAncora_conteiner_us": 250
+ }
 }
