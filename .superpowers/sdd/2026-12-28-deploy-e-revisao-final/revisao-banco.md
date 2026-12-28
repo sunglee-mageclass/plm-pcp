@@ -105,7 +105,7 @@ Método: extraí do arquivo cada definição das 21 funções de `entrada-funcoe
 - `obrig-*` (24 arquivos): **22 verdes**; `obrig-portas` 34/41 (M-1); `obrig-campos-integracao` 17/19 (I-1, M-2).
 - `seg-b-*` (12, sem o e2e de realtime): **todos verdes** (187 testes).
 - `card-nasce-desenvolvimento` 8/8, `grade-programada` 9/9, `kanban-reprovado-gate` 21/21.
-- `e2-grade-*` (11): **todos verdes** (279 testes + 1 pulado em `e2-grade-card-produto`, o mesmo de antes). Primeira corrida registrada da (d) com a (b) no ar.
+- `e2-grade-*` (11): **todos verdes** (279 testes + 1 pulado em `e2-grade-card-produto`; não investiguei o motivo do pulo). Primeira corrida registrada da (d) com a (b) no ar.
 
 ## 6. Menores adiados (área de banco) — ainda vale / bloqueia / sugestão
 
