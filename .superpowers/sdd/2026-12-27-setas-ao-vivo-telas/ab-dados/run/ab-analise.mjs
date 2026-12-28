@@ -172,7 +172,7 @@ function relatorio() {
   if (gcs.length) {
     L.push("");
     L.push("## Pista de coleta de memoria (passada EXTRA ab-gc-*, separada das 4 rodadas; heap lido a cada 50 ms; so pista)\n");
-    L.push("| versao | janela | cond | quedas de heap/s (>=100 KB) | queda media (KB) | crescimento (MB/s, liquido de GC) | script ms/quadro | script ms/s |\n|---|---|---|---|---|---|---|---|");
+    L.push("| versao | janela | cond | quedas de heap/s (>=100 KB) | queda media (KB) | alocacao aprox. (soma das subidas do heap, MB/s; nao e crescimento liquido) | script ms/quadro | script ms/s |\n|---|---|---|---|---|---|---|---|");
     for (const [v, d] of gcs) for (const w of ["w6c_rolar_campos", "w9c_grade_campos"]) for (const cond of ["base", "com"]) {
       const Js = d.janelas.filter((j) => j.medida === w && j.cond === cond && j.heap);
       L.push(`| ${v} | ${w.slice(0, 3)} | ${cond} | ${lista(Js.map((j) => j.heap.quedas_por_s))} | ${lista(Js.map((j) => j.heap.media_queda_kb), 0)} | ${lista(Js.map((j) => j.heap.cresc_mb_s))} | ${lista(Js.map((j) => j.script_ms_quadro))} | ${lista(Js.map((j) => j.script_ms_s))} |`);

@@ -88,6 +88,23 @@ Pontos para a decisão:
 - A rodada intermediária da 1b (r1) cai de 223,91 para 217,18 e para 201,32 ao longo da rodada, sem janela de base alta (8,86 a 9,57) e com CPU externa baixa (outros 0 a 22 %): não achei causa.
 - As bases do 6c ficaram todas entre 8,86 e 10,36 ms/s nas 12 janelas, sem janela fora de padrão.
 
+### 8c, janela a janela (script ms/s "sem Profiler"; base e com de cada repetição)
+| rodada | rep | base | com | delta | com ms/quadro |
+|---|---|---|---|---|---|
+| 1b r1 | 1 | 6,21 | 127,87 | 121,66 | 2,13 |
+| 1b r1 | 2 | 7,01 | 122,21 | 115,20 | 2,03 |
+| 1b r1 | 3 | 8,75 | 128,12 | 119,37 | 2,13 |
+| 2 r1 | 1 | 7,70 | 101,68 | 93,98 | 1,69 |
+| 2 r1 | 2 | 9,32 | 100,41 | 91,09 | 1,67 |
+| 2 r1 | 3 | 8,93 | 99,61 | 90,68 | 1,66 |
+| 1b r2 | 1 | 10,02 | 124,53 | 114,51 | 2,07 |
+| 1b r2 | 2 | 7,96 | 123,84 | 115,88 | 2,06 |
+| 1b r2 | 3 | 8,35 | 124,52 | 116,17 | 2,07 |
+| 2 r2 | 1 | 8,78 | 101,96 | 93,18 | 1,70 |
+| 2 r2 | 2 | 8,35 | 103,65 | 95,30 | 1,72 |
+| 2 r2 | 3 | 9,30 | 109,78 | 100,48 | 1,83 |
+Faixa do delta da 8c por rodada: 1b 6,5 e 1,7; 2 3,3 e 7,3 (todas estreitas).
+
 ## 3. Pista de coleta de memória (só pista)
 **(a) Perfil da 8c (Profiler ligado: infla; só leitura)**, categoria `(garbage collector)`, em ms/s, janelas "com" (3 repetições por rodada):
 | versão | r1 | r2 | janelas com GC ≥ 5 ms/s |
@@ -96,18 +113,18 @@ Pontos para a decisão:
 | 2 | 8,17; 5,98; 7,40 | 7,60; 6,79; 7,14 | 6 de 6 |
 Quando aparece, é por volta de 6 a 8 ms/s (menos de 1 quando não aparece); nas janelas "base" quase sempre ~0 (exceção: 2 r1 rep 2, 7,74). A 2 tem GC em todas as janelas e a 1b em metade; **amostra pequena e com Profiler ligado**.
 
-**(b) Passada EXTRA do 6c/9c com o heap lido a cada 50 ms (script `ab-medida-campos-gc.mjs`; 1 passada por versão, 3 repetições; separada das 4 rodadas, que NÃO foram instrumentadas)**: contei "queda de heap" (queda ≥ 100 KB entre duas leituras) como coleta; é limite inferior (duas coletas dentro de 50 ms contam uma).
-| versão | janela | quedas de heap/s | queda média (KB) | crescimento líquido (MB/s) | ms/quadro |
+**(b) Passada EXTRA do 6c/9c com o heap lido a cada 50 ms (script `ab-medida-campos-gc.mjs`; 1 passada por versão, 3 repetições; separada das 4 rodadas, que NÃO foram instrumentadas)**: contei "queda de heap" (queda ≥ 100 KB entre duas leituras) como coleta; é limite inferior (duas coletas dentro de 50 ms contam uma). "Alocação aprox." é a SOMA das subidas do heap entre leituras (não é crescimento líquido: o líquido, fim − início da janela, foi de 0,23 a 0,36 MB/s na 1b e de 0,48 a 0,78 MB/s na 2, com o heap em dente de serra, então é ruidoso e não conclui).
+| versão | janela | quedas de heap/s | queda média (KB) | alocação aprox. (MB/s) | ms/quadro |
 |---|---|---|---|---|---|
 | 1b | 6c com | 5,3; 6,1; 5,6 | 1.288; 1.217; 1.355 | 7,2; 7,6; 7,8 | 3,5; 3,6; 3,7 |
 | 2 | 6c com | 2,5; 2,5; 2,4 | 2.526; 2.500; 2.503 | 7,1; 6,7; 6,7 | 2,8; 2,7; 2,6 |
 | 1b | 6c base | 0,2; 0,2; 0,2 | ~740 | 0,1 | 0,2 |
 | 2 | 6c base | 0,2; 0,0; 0,2 | ~720 | 0,1 | 0,2 |
-(9c "com": 0,8/s nas duas versões; 9c "base": 0,5/s.) **A 2 aloca tanto quanto a 1b (ou um pouco menos: 6,7 a 7,1 contra 7,2 a 7,8 MB/s) e tem MENOS coletas por segundo (2,5 contra 5,6), cada uma maior.** A suspeita do brief (o `Map` de ~1.108 entradas por render gerando lixo e cauda pior) **não aparece aqui**. Isto vale para o 6c; não é prova (1 passada, leitura a cada 50 ms).
+(9c "com": 0,7 a 0,8/s nas duas versões; 9c "base": 0 a 0,5/s.) **A 2 aloca tanto quanto a 1b (ou um pouco menos: 6,7 a 7,1 contra 7,2 a 7,8 MB/s) e tem MENOS coletas por segundo (2,5 contra 5,6), cada uma maior.** A suspeita do brief (o `Map` de ~1.108 entradas por render gerando lixo e cauda pior) **não se confirmou no 6c**, mas **não está descartada**: o perfil da 8c aponta para o outro lado (GC em 6 de 6 janelas na 2, 3 de 6 na 1b) e o líquido da 2 foi um pouco maior. Pista fraca (1 passada, leitura a cada 50 ms). As 3 repetições do 6c dessa passada também ficaram estreitas (delta da 1b 200,7 a 209,8; da 2 148,1 a 155,8); não as juntei às oficiais por serem instrumentadas.
 
 ## 4. Ambiente (o que o registrador mostrou)
 - A máquina tem 10 núcleos (4 de desempenho + 6 de eficiência) e esteve com **`loadavg` de 11,4 a 18,5 (mediana 13,4)** durante todo o A/B. A causa que o registrador mostra é constante: **3 processos do VS Code do dono**, que **não são meus e não toquei**: PID 47304 (`chrome_crashpad_handler`, ~380 a 410 % de CPU), PID 48458 (`Code Helper (Plugin)`, ~310 a 340 %) e PID 1367 (`chrome_crashpad_handler`, ~170 %). Somados: **mediana 857 % de CPU** (p10 480 %, máx 953 %), com CPU acumulada de 659 h, 549 h e 286 h. Isso parece um laço descontrolado do VS Code (vale o dono reiniciar o VS Code) e disputa núcleo com o navegador medido, o vite e o worker nas duas versões por igual. Não sei quanto ele pesa nos absolutos: não havia registrador nas medidas de ontem (a base do 6c e a da 8c ficaram iguais às de ontem, 9,9 e 8,7 ms/s; o "com" da 2 foi mais alto na 8c, 101,8 contra 93,8, e mais baixo no 6c, 160,7 contra 171,4, ou seja, não sobe tudo junto).
-- Outros consumidores nas amostras: a máquina virtual do Docker (o Supabase local, normal; mais de 50 % em 101 de 1.137 amostras) e, em 35 de 1.137 amostras, um `node` da `deploy-e` com mais de 50 % (o outro agente rodando `tsc`/testes). Nenhuma janela da 2 coincide com CPU externa alta (outros ≤ 49 % de pico, VS Code 650 a 889 %).
+- Outros consumidores nas amostras: a máquina virtual do Docker (o Supabase local, normal; mais de 50 % em 101 de 1.137 amostras) e, em 35 de 1.137 amostras, um `node` da `deploy-e` com mais de 50 % (o outro agente rodando `tsc`/testes). **Limite do registrador:** ele só vê os 5 processos com mais CPU, e o VS Code ocupa 3 vagas fixas; "outros 0 %" quer dizer "fora dos 5 primeiros", não "sem CPU externa", e parte dos "outros" (workerd/esbuild em `grade-e1/node_modules`) pode ser do meu próprio vite. Por isso apoio a leitura no `loadavg`: nas janelas do 6c ele ficou entre 12,1 e 15,2, **sem relação visível com o delta** (a janela de maior delta da 1b, 223,91, teve load 12,5; a de menor, 201,32, teve 15,0; as janelas da 2 ficaram entre 12,1 e 14,0 nas "com").
 - **Sem registrador no horário da tentativa 2**, não dá para dizer se a dispersão larga de ontem foi esse consumo variando. É a hipótese mais barata de testar: se ela voltar, comparar com o `loadavg` do mesmo instante.
 
 ## 5. Anomalias e limites
@@ -118,6 +135,8 @@ Quando aparece, é por volta de 6 a 8 ms/s (menos de 1 quando não aparece); nas
 5. A passada GC adiciona ~20 chamadas de CDP por segundo ao navegador de A, igual nas duas versões; por isso ficou separada.
 6. Console igual ao de ontem (A 2, B 12, C 12: ruído do logo/ORB e do Radix). 0 `pageerror`, 0 4xx/5xx.
 7. Nenhuma interrupção, nenhuma janela refeita, nenhum portão falhou.
+8. Em cada subida o log do vite traz "Re-optimizing dependencies because vite config has changed" (a config do palco é regenerada a cada `subir`): acontece na subida, antes do aquecimento; depois dele o log não ganhou nenhuma linha em nenhuma rodada.
+9. A instrução global do dono pede o skill `task-observer` no início da sessão; eu o invoquei só no fim.
 
 ## Arquivos (todos em `ab-dados/`, nesta pasta)
 `regra-veredito.txt`; `run/`: `ab-medida-8c.mjs`, `ab-medida-campos.mjs`, `ab-medida-campos-gc.mjs`, `ab-analise.mjs` (gera as tabelas; `ab-analise.json` é a saída), `rodada.sh`, `rodada-gc.sh`, `monitor.sh`, `medida-resumo.mjs` (cópia do original, não usado nas tabelas), os dados `ab-{1b,2}-r{1,2}-perfil-dados.json`, `-perfil-resumo.json`, `-medida-dados-campos.json`, as pastas `ab-*-perfil-dados/` (12 perfis `.cpuprofile.gz` por rodada) e `ab-gc-{1b,2}-medida-dados-campos.json`; `logs/`: log de cada passo (`-rodada`, `-8c`, `-campos`, `-aquecimento`), `vite-ab-*.log` e `ambiente.log`. Os scripts citam caminhos do scratchpad desta sessão (`rodada*.sh`): servem de registro do que rodou; `node ab-analise.mjs`, dentro de `ab-dados/run/`, reproduz as tabelas.
