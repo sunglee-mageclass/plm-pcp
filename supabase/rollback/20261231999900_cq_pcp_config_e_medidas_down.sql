@@ -22,7 +22,7 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '2fdd6668ca584a22df636b435bbe9857', 'ca945594a5d961e0743563fc0515f872'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '7f84e8e0ddb94cd707ace018acb92b85', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '24d0de707b4c0e4afb604b2d415c89fd', '1ff27f139ae507006f49d421659b4c54'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9', 'b9f4065e687ce2ea4d5a86981a76b8ad')

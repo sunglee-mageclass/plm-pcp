@@ -13,6 +13,9 @@
 --   4) RPCs DEFINER (wrapper + _core; portao modulo 'producao' + Ver e Editar em 'producao_cq_pcp'):
 --        public.salvar_cq_pcp(_modelo_id, _linhas, _confirmar, _rev_base) -> jsonb
 --        public.reabrir_cq_pcp(_modelo_id, _rev_base) -> jsonb
+--      O _core de salvar_cq_pcp: (a) so aceita o formato fechado [{chave,rotulo,manual,medidas:[{tam,cm}]}] (todo tipo conferido com IS DISTINCT FROM; chave que falta = recusa);
+--      (b) grava o rotulo CANONICO das 5 linhas padrao e recusa linha manual com chave de linha padrao; (c) o portao da Expedicao e public._cq_liberado(cad), conferido DEPOIS da trava
+--      advisory do modelo (a Expedicao desfeita no meio do Salvar nao deixa o CQ do PCP confirmado).
 -- TRAVAS / JANELA: ADD COLUMN em tenant_config + CREATE TABLE producao_cq_pcp (FKs para tenants e modelos) + CREATE POLICY no fim da transacao. HORARIO CALMO.
 -- VOLTA:
 --   - FREIO sem trava de tabela: supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql
@@ -26,7 +29,7 @@
 --       DEPOIS 62a9070be945fb33db542dff326e5ab4
 --       NEUTRO 31b6629e64d3feb9446ffe50829a1724
 --   public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)
---       DEPOIS 2fdd6668ca584a22df636b435bbe9857
+--       DEPOIS 7f84e8e0ddb94cd707ace018acb92b85
 --       NEUTRO ca945594a5d961e0743563fc0515f872
 --   public.salvar_cq_pcp(uuid,jsonb,boolean,integer)
 --       DEPOIS 357075233263524243628d759f728543
@@ -61,11 +64,12 @@ BEGIN
      OR to_regprocedure('public.user_can_view(text)') IS NULL
      OR to_regprocedure('public._seg_exige_pagina(text[])') IS NULL
      OR to_regprocedure('public._exige_modulos(text[])') IS NULL
+     OR to_regprocedure('public._cq_liberado(uuid)') IS NULL
      OR to_regprocedure('public.fn_audit()') IS NULL
      OR to_regprocedure('public.fn_seg_loja_fk()') IS NULL
      OR to_regprocedure('public._wipe_tenant_core(uuid,boolean)') IS NULL
      OR to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)') IS NULL THEN
-    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/expedicao ou funcoes de seguranca, modulo, FK, auditoria ou salvar_config_loja)' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'cqpcp999900_dep: objeto de base ausente (tabelas de loja/modelos/expedicao ou funcoes de seguranca, modulo, FK, auditoria, portao da Expedicao ou salvar_config_loja)' USING ERRCODE = 'P0001';
   END IF;
 
   v := pg_get_functiondef(to_regprocedure('public._wipe_tenant_core(uuid,boolean)'));
@@ -80,7 +84,7 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4', '31b6629e64d3feb9446ffe50829a1724'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '2fdd6668ca584a22df636b435bbe9857', 'ca945594a5d961e0743563fc0515f872'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '7f84e8e0ddb94cd707ace018acb92b85', 'ca945594a5d961e0743563fc0515f872'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543', '81d54a1d58961e3f62fc1ee35f7e7284'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '24d0de707b4c0e4afb604b2d415c89fd', '1ff27f139ae507006f49d421659b4c54'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9', 'b9f4065e687ce2ea4d5a86981a76b8ad')
@@ -762,33 +766,19 @@ BEGIN
     RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
   END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtextextended('cq_pcp:' || _modelo_id::text, 0));
+
+  -- Portao unico da Expedicao (a mesma regra do CQ, sem copia do predicado), conferido DEPOIS da trava do modelo:
+  -- quem desfaz a Expedicao no meio do Salvar nao deixa o CQ do PCP confirmado.
   IF NOT EXISTS (
     SELECT 1
       FROM public.cad cd
-      JOIN public.controle_qualidade cq
-        ON cq.cad_id = cd.id
-       AND cq.tenant_id = _tenant
      WHERE cd.modelo_id = _modelo_id
        AND cd.tenant_id = _tenant
-       AND coalesce(cq.status, 'pendente') = 'confirmado'
-       AND (
-         NOT EXISTS (
-           SELECT 1
-             FROM public.producao_terceirizados pt
-             LEFT JOIN public.categorias_terceirizado ct
-               ON ct.id = pt.categoria_terceirizado_id
-            WHERE pt.cad_id = cd.id
-              AND pt.tenant_id = _tenant
-              AND coalesce(pt.ativo, true)
-              AND coalesce(ct.etapa, 'ate_costura') = 'pos_costura'
-         )
-         OR coalesce(cq.status_pos, 'pendente') = 'confirmado'
-       )
+       AND public._cq_liberado(cd.id)
   ) THEN
     RAISE EXCEPTION 'cq_pcp_expedicao_pendente' USING ERRCODE = 'P0001';
   END IF;
-
-  PERFORM pg_advisory_xact_lock(hashtextextended('cq_pcp:' || _modelo_id::text, 0));
 
   SELECT * INTO v_row
     FROM public.producao_cq_pcp q
@@ -810,60 +800,84 @@ BEGIN
     END IF;
   END IF;
 
-  IF _linhas IS NULL OR jsonb_typeof(_linhas) <> 'array' THEN
+  IF jsonb_typeof(_linhas) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'cq_pcp_linhas_invalidas: formato' USING ERRCODE = 'P0001';
   END IF;
   IF jsonb_array_length(_linhas) > 80 THEN
     RAISE EXCEPTION 'cq_pcp_linhas_invalidas: limite' USING ERRCODE = 'P0001';
   END IF;
 
+  -- Validacao FECHADA: toda conferencia de tipo usa IS DISTINCT FROM (chave que falta = NULL, e NULL nao pode passar como valido).
   FOR v_it IN SELECT a.value FROM jsonb_array_elements(_linhas) WITH ORDINALITY AS a(value, ord) ORDER BY a.ord LOOP
-    IF jsonb_typeof(v_it) <> 'object'
-       OR EXISTS (SELECT 1 FROM jsonb_object_keys(v_it) AS k(c) WHERE k.c NOT IN ('chave', 'rotulo', 'manual', 'medidas')) THEN
+    IF jsonb_typeof(v_it) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'cq_pcp_linhas_invalidas: item' USING ERRCODE = 'P0001';
+    END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_object_keys(v_it) AS k(c) WHERE k.c NOT IN ('chave', 'rotulo', 'manual', 'medidas')) THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: item' USING ERRCODE = 'P0001';
     END IF;
 
-    IF jsonb_typeof(v_it -> 'chave') <> 'string' THEN
+    IF jsonb_typeof(v_it -> 'chave') IS DISTINCT FROM 'string' THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave' USING ERRCODE = 'P0001';
     END IF;
     v_chave := btrim(v_it ->> 'chave');
-    IF v_chave !~ '^[a-z0-9][a-z0-9_-]{0,79}$' OR v_chave = ANY (v_chaves_vistas) THEN
+    IF v_chave IS NULL OR v_chave !~ '^[a-z0-9][a-z0-9_-]{0,79}$' OR v_chave = ANY (v_chaves_vistas) THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave' USING ERRCODE = 'P0001';
     END IF;
     v_chaves_vistas := v_chaves_vistas || v_chave;
 
-    IF jsonb_typeof(v_it -> 'rotulo') <> 'string' THEN
+    IF jsonb_typeof(v_it -> 'rotulo') IS DISTINCT FROM 'string' THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: rotulo' USING ERRCODE = 'P0001';
     END IF;
     v_rotulo := btrim(v_it ->> 'rotulo');
-    IF v_rotulo = '' OR char_length(v_rotulo) > 120 THEN
+    IF v_rotulo IS NULL OR v_rotulo = '' OR char_length(v_rotulo) > 120 THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: rotulo' USING ERRCODE = 'P0001';
     END IF;
 
-    IF jsonb_typeof(v_it -> 'manual') <> 'boolean' THEN
+    IF jsonb_typeof(v_it -> 'manual') IS DISTINCT FROM 'boolean' THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: manual' USING ERRCODE = 'P0001';
     END IF;
     v_manual := (v_it ->> 'manual')::boolean;
-    IF NOT v_manual AND v_chave NOT IN ('ombro_a_ombro', 'busto', 'cintura', 'quadril', 'comprimento_total') THEN
-      RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave_padrao' USING ERRCODE = 'P0001';
+    IF v_manual THEN
+      -- linha manual nunca usa a chave de uma linha padrao
+      IF v_chave IN ('ombro_a_ombro', 'busto', 'cintura', 'quadril', 'comprimento_total') THEN
+        RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave_padrao' USING ERRCODE = 'P0001';
+      END IF;
+    ELSE
+      -- linha padrao: so as 5 chaves, e o rotulo e sempre o canonico da chave (o que o cliente mandou e ignorado)
+      v_rotulo := CASE v_chave
+        WHEN 'ombro_a_ombro' THEN 'OMBRO A OMBRO'
+        WHEN 'busto' THEN 'BUSTO'
+        WHEN 'cintura' THEN 'CINTURA'
+        WHEN 'quadril' THEN 'QUADRIL'
+        WHEN 'comprimento_total' THEN 'COMPRIMENTO TOTAL'
+        ELSE NULL
+      END;
+      IF v_rotulo IS NULL THEN
+        RAISE EXCEPTION 'cq_pcp_linhas_invalidas: chave_padrao' USING ERRCODE = 'P0001';
+      END IF;
     END IF;
 
-    IF jsonb_typeof(v_it -> 'medidas') <> 'array' OR jsonb_array_length(v_it -> 'medidas') > 40 THEN
+    IF jsonb_typeof(v_it -> 'medidas') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'cq_pcp_linhas_invalidas: medidas' USING ERRCODE = 'P0001';
+    END IF;
+    IF jsonb_array_length(v_it -> 'medidas') > 40 THEN
       RAISE EXCEPTION 'cq_pcp_linhas_invalidas: medidas' USING ERRCODE = 'P0001';
     END IF;
 
     v_tams_vistos := ARRAY[]::text[];
     v_medidas_norm := '[]'::jsonb;
     FOR v_med IN SELECT m.value FROM jsonb_array_elements(v_it -> 'medidas') WITH ORDINALITY AS m(value, ord) ORDER BY m.ord LOOP
-      IF jsonb_typeof(v_med) <> 'object'
-         OR EXISTS (SELECT 1 FROM jsonb_object_keys(v_med) AS k(c) WHERE k.c NOT IN ('tam', 'cm')) THEN
+      IF jsonb_typeof(v_med) IS DISTINCT FROM 'object' THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: medida' USING ERRCODE = 'P0001';
       END IF;
-      IF jsonb_typeof(v_med -> 'tam') <> 'string' THEN
+      IF EXISTS (SELECT 1 FROM jsonb_object_keys(v_med) AS k(c) WHERE k.c NOT IN ('tam', 'cm')) THEN
+        RAISE EXCEPTION 'cq_pcp_linhas_invalidas: medida' USING ERRCODE = 'P0001';
+      END IF;
+      IF jsonb_typeof(v_med -> 'tam') IS DISTINCT FROM 'string' THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: tam' USING ERRCODE = 'P0001';
       END IF;
       v_tam := btrim(v_med ->> 'tam');
-      IF v_tam = '' OR char_length(v_tam) > 40 OR v_tam = ANY (v_tams_vistos) THEN
+      IF v_tam IS NULL OR v_tam = '' OR char_length(v_tam) > 40 OR v_tam = ANY (v_tams_vistos) THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: tam' USING ERRCODE = 'P0001';
       END IF;
       v_tams_vistos := v_tams_vistos || v_tam;
@@ -871,7 +885,7 @@ BEGIN
       IF (v_med -> 'cm') IS NULL OR jsonb_typeof(v_med -> 'cm') = 'null' THEN
         CONTINUE;
       END IF;
-      IF jsonb_typeof(v_med -> 'cm') <> 'number' THEN
+      IF jsonb_typeof(v_med -> 'cm') IS DISTINCT FROM 'number' THEN
         RAISE EXCEPTION 'cq_pcp_linhas_invalidas: cm' USING ERRCODE = 'P0001';
       END IF;
       v_cm_val := (v_med ->> 'cm')::numeric;
@@ -1123,7 +1137,7 @@ BEGIN
 
   FOR r IN SELECT * FROM (VALUES
       ('public._producao_cq_pcp_unico()', '62a9070be945fb33db542dff326e5ab4'),
-      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '2fdd6668ca584a22df636b435bbe9857'),
+      ('public._salvar_cq_pcp_core(uuid,uuid,jsonb,boolean,integer)', '7f84e8e0ddb94cd707ace018acb92b85'),
       ('public.salvar_cq_pcp(uuid,jsonb,boolean,integer)', '357075233263524243628d759f728543'),
       ('public._reabrir_cq_pcp_core(uuid,uuid,integer)', '24d0de707b4c0e4afb604b2d415c89fd'),
       ('public.reabrir_cq_pcp(uuid,integer)', '92ac1a3fb5e51730679a934e49346af9')

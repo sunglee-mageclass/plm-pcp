@@ -46,9 +46,6 @@ BEGIN
 END
 $guarda$;
 
-SET CONSTRAINTS ALL IMMEDIATE;
-SET CONSTRAINTS ALL DEFERRED;
-
 DROP TABLE IF EXISTS public.producao_cq_pcp;
 DROP FUNCTION IF EXISTS public.salvar_cq_pcp(uuid, jsonb, boolean, integer);
 DROP FUNCTION IF EXISTS public.reabrir_cq_pcp(uuid, integer);

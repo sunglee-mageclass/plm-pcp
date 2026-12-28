@@ -1,0 +1,234 @@
+/**
+ * CQ do PCP (Deploy F, Tarefa 1) - validacao FECHADA das medidas em `_salvar_cq_pcp_core` (achado I1 da revisao do rascunho).
+ *
+ * Defeito antigo: `jsonb_typeof(v_it -> 'chave') <> 'string'` e as outras comparacoes viram NULL quando a chave FALTA, e o `IF` nao dispara
+ * (falha aberta): `salvar_cq_pcp(modelo, '[{}]')` gravava `[{"chave":null,...}]` e um `_confirmar = true` com lixo confirmava. Agora toda conferencia
+ * de tipo e `IS DISTINCT FROM`, e o `_core` recusa o que nao e exatamente `[{chave, rotulo, manual, medidas:[{tam, cm}]}]`.
+ * Tambem aqui: o rotulo da linha padrao e o canonico da chave (o servidor ignora o que o cliente mandou) e linha `manual: true` com chave de linha
+ * padrao e recusada.
+ *
+ * Cada `it` roda em `withTx` (BEGIN...ROLLBACK): nada fica gravado. A frente e aplicada DENTRO da transacao quando ainda nao esta viva (`aplicaCqPcp`).
+ * Rodar UM arquivo por vez, com caminho literal:
+ *   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/cq-pcp-validacao.test.ts --no-file-parallelism
+ */
+import { describe, expect, it } from "vitest";
+import type { Client } from "pg";
+import { hasDb, withTx, ehBancoLocal, um } from "./db";
+import { LINHA_OK, aplicaCqPcp, comoUsuario, palcoCqPcp, type PalcoCqPcp } from "./cq-pcp-helpers";
+
+const RODA = hasDb && ehBancoLocal();
+const T_MAX = 60_000;
+
+/** Casa a mensagem INTEIRA (`chave` nao pode casar `chave_padrao`, `medida` nao pode casar `medidas`). */
+const erroExato = (m: string) => ({ code: "P0001", message: expect.stringMatching(new RegExp(`^${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)) });
+
+interface Cena {
+  c: Client;
+  p: PalcoCqPcp;
+  /** salva como o `editor`; devolve o jsonb da RPC */
+  salvar: (linhas: unknown, o?: { confirmar?: boolean; rev?: number | null }) => Promise<any>;
+  conta: () => Promise<number>;
+  linhasGravadas: () => Promise<any[] | null>;
+}
+
+async function cena(fn: (x: Cena) => Promise<void>, palco: Parameters<typeof palcoCqPcp>[1] = {}): Promise<void> {
+  await withTx(async (c) => {
+    await aplicaCqPcp(c);
+    const p = await palcoCqPcp(c, palco);
+    const salvar: Cena["salvar"] = (linhas, o = {}) =>
+      comoUsuario(c, p.editor, async () => {
+        const r = await c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, $3, $4) AS r", [p.modeloId, JSON.stringify(linhas), o.confirmar ?? false, o.rev ?? null]);
+        return r.rows[0].r;
+      });
+    const conta = async () => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).n);
+    const linhasGravadas = async () => (await c.query("SELECT linhas FROM public.producao_cq_pcp WHERE modelo_id = $1", [p.modeloId])).rows[0]?.linhas ?? null;
+    await fn({ c, p, salvar, conta, linhasGravadas });
+  });
+}
+
+describe.skipIf(!RODA)("cq-pcp-validacao (I1): o servidor so aceita o formato fechado das medidas", () => {
+  // uma chave omitida por vez: 6 casos
+  it.each([
+    ["chave", { rotulo: "X", manual: true, medidas: [] }, "cq_pcp_linhas_invalidas: chave"],
+    ["rotulo", { chave: "m-x", manual: true, medidas: [] }, "cq_pcp_linhas_invalidas: rotulo"],
+    ["manual", { chave: "m-x", rotulo: "X", medidas: [] }, "cq_pcp_linhas_invalidas: manual"],
+    ["medidas", { chave: "m-x", rotulo: "X", manual: true }, "cq_pcp_linhas_invalidas: medidas"],
+    ["tam", { chave: "m-x", rotulo: "X", manual: true, medidas: [{ cm: 5 }] }, "cq_pcp_linhas_invalidas: tam"],
+    ["item {}", {}, "cq_pcp_linhas_invalidas: chave"],
+  ])(
+    "omitida_%s: recusa e nada grava",
+    (_nome, linha, erro) =>
+      cena(async ({ salvar, conta }) => {
+        await expect(salvar([linha])).rejects.toMatchObject(erroExato(erro));
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "omitida_cm: medida sem cm e aceita e some na normalizacao (grava medidas: [])",
+    () =>
+      cena(async ({ salvar, linhasGravadas }) => {
+        const r = await salvar([{ chave: "m-x", rotulo: "X", manual: true, medidas: [{ tam: "38" }] }]);
+        expect(r.linhas).toEqual([{ chave: "m-x", rotulo: "X", manual: true, medidas: [] }]);
+        expect(await linhasGravadas()).toEqual([{ chave: "m-x", rotulo: "X", manual: true, medidas: [] }]);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "tipo_errado: chave numero, rotulo null, manual 'true', medidas {}, tam 38 (numero) -> o erro da propria chave",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        const casos: Array<[unknown, string]> = [
+          [{ chave: 1, rotulo: "X", manual: true, medidas: [] }, "chave"],
+          [{ chave: "m-x", rotulo: null, manual: true, medidas: [] }, "rotulo"],
+          [{ chave: "m-x", rotulo: "X", manual: "true", medidas: [] }, "manual"],
+          [{ chave: "m-x", rotulo: "X", manual: true, medidas: {} }, "medidas"],
+          [{ chave: "m-x", rotulo: "X", manual: true, medidas: [{ tam: 38, cm: 5 }] }, "tam"],
+        ];
+        for (const [linha, chave] of casos) {
+          await expect(salvar([linha]), `tipo errado em ${chave}`).rejects.toMatchObject(erroExato(`cq_pcp_linhas_invalidas: ${chave}`));
+        }
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "formato_do_pacote: _linhas que nao e lista, item que nao e objeto, chave extra no item e na medida",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        await expect(salvar({})).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: formato"));
+        await expect(salvar(null)).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: formato"));
+        await expect(salvar(["texto"])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: item"));
+        await expect(salvar([null])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: item"));
+        await expect(salvar([{ ...LINHA_OK, extra: 1 }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: item"));
+        await expect(salvar([{ ...LINHA_OK, medidas: [{ tam: "38", cm: 1, extra: 1 }] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: medida"));
+        await expect(salvar([{ ...LINHA_OK, medidas: ["38"] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: medida"));
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "manual_null_nao_pula_chave_padrao: {chave:'qualquer', rotulo:'X', manual:null, medidas:[]} -> 'cq_pcp_linhas_invalidas: manual'",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        await expect(salvar([{ chave: "qualquer", rotulo: "X", manual: null, medidas: [] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: manual"));
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "chave_padrao: manual:false com chave fora das 5 -> chave_padrao; manual:true com chave 'busto' -> chave_padrao",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        await expect(salvar([{ chave: "m-x", rotulo: "X", manual: false, medidas: [] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave_padrao"));
+        await expect(salvar([{ chave: "busto", rotulo: "BUSTO", manual: true, medidas: [] }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave_padrao"));
+        for (const k of ["ombro_a_ombro", "busto", "cintura", "quadril", "comprimento_total"]) {
+          await expect(salvar([{ chave: k, rotulo: "X", manual: true, medidas: [] }]), `manual:true com ${k}`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave_padrao"));
+        }
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "rotulo_canonico: {chave:'busto', rotulo:'CINTURA', manual:false} grava rotulo 'BUSTO' (as 5 chaves, o servidor ignora o rotulo do cliente)",
+    () =>
+      cena(async ({ salvar, linhasGravadas }) => {
+        const r = await salvar([
+          { chave: "ombro_a_ombro", rotulo: "qualquer", manual: false, medidas: [] },
+          { chave: "busto", rotulo: "CINTURA", manual: false, medidas: [] },
+          { chave: "cintura", rotulo: "BUSTO", manual: false, medidas: [] },
+          { chave: "quadril", rotulo: "x", manual: false, medidas: [] },
+          { chave: "comprimento_total", rotulo: "x", manual: false, medidas: [] },
+          { chave: "gola-larga", rotulo: "  Gola larga  ", manual: true, medidas: [] },
+        ]);
+        const esperado = ["OMBRO A OMBRO", "BUSTO", "CINTURA", "QUADRIL", "COMPRIMENTO TOTAL", "Gola larga"];
+        expect(r.linhas.map((l: any) => l.rotulo)).toEqual(esperado);
+        expect(((await linhasGravadas()) ?? []).map((l: any) => l.rotulo)).toEqual(esperado);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "cm_fora_do_formato: -1, 10000, 1.234 e '38' (texto) -> 'cq_pcp_linhas_invalidas: cm'; 0, 9999 e 38.5 gravam",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        const com = (cm: unknown) => [{ chave: "busto", rotulo: "BUSTO", manual: false, medidas: [{ tam: "38", cm }] }];
+        for (const cm of [-1, 10000, 1.234, "38", true, [1], {}]) {
+          await expect(salvar(com(cm)), `cm=${JSON.stringify(cm)}`).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: cm"));
+        }
+        expect(await conta()).toBe(0);
+        let rev: number | null = null;
+        for (const cm of [0, 9999, 38.5]) {
+          const r: any = await salvar(com(cm), { rev });
+          expect(r.linhas[0].medidas).toEqual([{ tam: "38", cm }]);
+          rev = r.rev;
+        }
+      }),
+    T_MAX,
+  );
+
+  it(
+    "limites: 81 linhas -> limite; 41 medidas -> medidas; chave repetida -> chave; tam repetido na linha -> tam",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        const linhas81 = Array.from({ length: 81 }, (_, i) => ({ chave: `m-${i}`, rotulo: `L${i}`, manual: true, medidas: [] }));
+        await expect(salvar(linhas81)).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: limite"));
+        const medidas41 = Array.from({ length: 41 }, (_, i) => ({ tam: `T${i}`, cm: 1 }));
+        await expect(salvar([{ chave: "m-x", rotulo: "X", manual: true, medidas: medidas41 }])).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: medidas"));
+        await expect(
+          salvar([
+            { chave: "m-x", rotulo: "X", manual: true, medidas: [] },
+            { chave: "m-x", rotulo: "Y", manual: true, medidas: [] },
+          ]),
+        ).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave"));
+        await expect(salvar([{ chave: "m-x", rotulo: "X", manual: true, medidas: [{ tam: "38", cm: 1 }, { tam: "38", cm: 2 }] }])).rejects.toMatchObject(
+          erroExato("cq_pcp_linhas_invalidas: tam"),
+        );
+        expect(await conta()).toBe(0);
+        // os limites exatos passam: 80 linhas e 40 medidas
+        const linhas80 = Array.from({ length: 80 }, (_, i) => ({ chave: `m-${i}`, rotulo: `L${i}`, manual: true, medidas: [] }));
+        const r = await salvar(linhas80);
+        expect(r.linhas).toHaveLength(80);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "confirmar_com_lixo_nao_confirma: o 2o roteiro da revisao (I1) com _confirmar=true -> recusa, nada grava, status nao vira confirmado",
+    () =>
+      cena(async ({ salvar, conta }) => {
+        // o roteiro da revisao: 3 itens sem chave/manual/tam, que o rascunho gravava como `confirmado` com nulos
+        const lixo = [
+          { chave: "qualquer_coisa", rotulo: "X", medidas: [{ cm: 5 }] },
+          { rotulo: "Y", manual: true, medidas: [] },
+          { chave: "z", rotulo: "Z", manual: true },
+        ];
+        await expect(salvar(lixo, { confirmar: true })).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/^cq_pcp_linhas_invalidas: /) });
+        await expect(salvar([{}], { confirmar: true })).rejects.toMatchObject(erroExato("cq_pcp_linhas_invalidas: chave"));
+        expect(await conta()).toBe(0);
+      }),
+    T_MAX,
+  );
+
+  it(
+    "confirmar_ok: o formato certo confirma (status confirmado, sem nulo nenhum nas linhas)",
+    () =>
+      cena(async ({ salvar, linhasGravadas }) => {
+        const r = await salvar([LINHA_OK, { chave: "m-gola", rotulo: "GOLA", manual: true, medidas: [{ tam: "38", cm: 10 }] }], { confirmar: true });
+        expect(r.status).toBe("confirmado");
+        const g = (await linhasGravadas()) ?? [];
+        expect(g).toHaveLength(2);
+        for (const l of g) {
+          expect(Object.keys(l).sort()).toEqual(["chave", "manual", "medidas", "rotulo"]);
+          for (const m of l.medidas) expect(Object.keys(m).sort()).toEqual(["cm", "tam"]);
+        }
+      }),
+    T_MAX,
+  );
+});
