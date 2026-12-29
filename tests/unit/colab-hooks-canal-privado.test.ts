@@ -270,6 +270,44 @@ describe("useColabPresencaPagina — um canal de presença privado", () => {
   });
 });
 
+// Deploy F, Tarefa 15 (rodada 1): o `campoFocado` de OUTRA pessoa vem da rede e vai parar no seletor/anel de `ColabPresenceOverlay` — o recebimento só guarda texto de até 200 caracteres e sem controle (`campoFocadoRecebido`);
+// qualquer outra coisa vira `null` (a pessoa some do anel, nada lança). O que a aba ENVIA não muda.
+describe.each([
+  ["useColabRegistro", ProbeReg, () => reg.presentes, () => doPresenca()],
+  ["useColabPresencaPagina", ProbePag, () => pag.presentes, () => mock.criados[0] as Falso],
+] as const)("%s — o foco que chega pela rede é saneado", (_nome, Probe, presentes, canalDe) => {
+  const foco = async (ch: Falso, valor: unknown) => {
+    act(() => ch.handlers["broadcast:campoFocado"]({ payload: { key: `${MARIA}::a1`, campoFocado: valor } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    return presentes()[0]?.campoFocado;
+  };
+  const abrir = async () => {
+    mock.nomes = { [MARIA]: "Maria" };
+    await montar(Probe as typeof ProbeReg, { canal: "colab:cq-pcp:M1" });
+    const ch = canalDe();
+    await sincronizar(ch, { [`${MARIA}::a1`]: [{}] });
+    return ch;
+  };
+
+  it("texto comum chega; com mais de 200 caracteres, quebra de linha, controle ou sem ser texto, o foco vira null (e o foco anterior não fica)", async () => {
+    const ch = await abrir();
+    expect(await foco(ch, "cq:busto:38|P")).toBe("cq:busto:38|P");
+    for (const ruim of ["a".repeat(201), "x\ny", "name:a\u0000b", "\u007f", 7, { a: 1 }, ["x"]]) {
+      expect(await foco(ch, "cq:busto:38|P")).toBe("cq:busto:38|P");   // volta a um foco bom
+      expect(await foco(ch, ruim), JSON.stringify(ruim)).toBeNull();
+    }
+    expect(await foco(ch, "a".repeat(200))).toBe("a".repeat(200));   // o teto é 200, inclusive
+  });
+
+  it("o `pedirEco` de quem não tem foco continua sem mexer no mapa", async () => {
+    const ch = await abrir();
+    expect(await foco(ch, "lbl:nome")).toBe("lbl:nome");
+    act(() => ch.handlers["broadcast:campoFocado"]({ payload: { key: `${MARIA}::a1`, campoFocado: null, pedirEco: true } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(presentes()[0].campoFocado).toBe("lbl:nome");
+  });
+});
+
 // M-1 (revisão da Tarefa 10): nenhum envio (foco / "acordei") antes de o canal privado estar `SUBSCRIBED`, e nenhum depois de uma queda.
 // Fora de `joined` o `send()` do realtime-js cai num POST REST por mensagem (recusado em silêncio se o canal nunca entrou): o hook guarda o estado como o `useCursoresAoVivo`.
 // O foco mais novo não se perde: `meuFocoRef` guarda o último e o aviso de SUBSCRIBED (a cada entrada, também depois de uma queda) o anuncia.

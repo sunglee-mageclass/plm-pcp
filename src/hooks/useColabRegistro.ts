@@ -19,6 +19,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useNomesColab } from "@/hooks/useNomesColab";
 import { enviarSeEntrado } from "@/hooks/enviarSeEntrado";
+import { campoFocadoRecebido } from "@/lib/colab/colab-field-path";
 import { chavePresencaValida, userIdDaChave } from "@/lib/mural/cursor";
 import { opcoesCanalDados, opcoesCanalPresenca, resolverTopico, type EscopoCanal } from "@/lib/realtime/topico";
 
@@ -138,7 +139,7 @@ export function useColabRegistro(o: {
       // pedirEco sem payload de foco real não altera o mapa (é só um pedido).
       if (p.pedirEco && p.campoFocado == null) return;
       if (!focosRef.current.has(p.key) && focosRef.current.size >= MAX_FOCOS) return;   // a chave vem da rede: o mapa tem teto
-      focosRef.current.set(p.key, typeof p.campoFocado === "string" ? p.campoFocado : null);
+      focosRef.current.set(p.key, campoFocadoRecebido(p.campoFocado));   // o foco vem da rede: texto de até 200 caracteres sem controle, senão null (nunca chega ao seletor do anel)
       rebuildRef.current();
     });
     ch.on("presence", { event: "sync" }, () => {

@@ -2,7 +2,7 @@
 //  • `travado` (quem só vê, CQ confirmado ou gravação em andamento) = o `fieldset` desabilita toda célula; os valores seguem visíveis.
 //  • `editaLinhas` (pendente + quem edita) = "+ Adicionar linha", renomear e remover linha MANUAL. Linha padrão nunca se remove nem se renomeia.
 //  • célula inválida e linha de nome repetido ficam marcadas (`aria-invalid` + borda/fundo); o motivo da célula inválida está escrito embaixo da tabela (`ID_AVISO_CELULA_INVALIDA`, ligado por `aria-describedby`) e o rodapé do Sheet repete o bloqueio.
-//  • cada célula de medida leva `data-colab-path="cq:<chave da linha>:<tamanho>"` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa; a chave é a da linha (a do estado), nunca o nome digitado.
+//  • cada célula de medida leva `data-colab-path="cq:<chave da linha>:<tamanho>"` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa; a chave é a da linha (a do estado): nasce do nome na criação (`m-<slug>` nas linhas manuais) e não muda ao renomear.
 //  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";

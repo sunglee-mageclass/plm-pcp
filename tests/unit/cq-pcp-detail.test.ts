@@ -25,6 +25,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CHAVE_LISTA_CQ_PCP } from "@/hooks/useCqPcpLista";
 import { TEXTOS_CQ_PCP } from "@/lib/erro-mensagem";
 import { canalDoRegistro, MAX_CHAVE, PREFIXO_CAMPO } from "@/lib/colab/ancora-dom";
+import { elementoDoPath } from "@/lib/colab/colab-field-path";
 import { CQ_PCP_LIMITES, novaLinhaManual } from "@/lib/cq-pcp";
 import { lerAncora } from "@/lib/mural/cursor";
 import { resolverTopico } from "@/lib/realtime/topico";
@@ -46,7 +47,7 @@ const m = vi.hoisted(() => ({
   /** O `useBlocker` simulado: guarda o ÚLTIMO argumento (o `shouldBlockFn` troca quando `dirty` muda) e o `status` que o roteador diria; `proceed`/`reset` o devolvem a "idle" como o roteador. */
   blocker: { arg: null as any, status: "idle" as "idle" | "blocked", proceeds: 0, resets: 0 },
   /** Presença ao vivo simulada (Tarefa 15): as chamadas ao `useColabRegistro`, quem está junto, e as props do overlay e das setas a cada desenho. */
-  colab: { chamadas: [] as any[], presentes: [] as { userId: string; nome: string; campoFocado: string | null }[], overlays: [] as any[], cursores: [] as any[] },
+  colab: { chamadas: [] as any[], presentes: [] as { userId: string; nome: string; campoFocado: string | null }[], overlays: [] as any[], cursores: [] as any[], ordem: [] as string[] },
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -85,8 +86,8 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
 vi.mock("@/hooks/useColabRegistro", () => ({
   useColabRegistro: (o: any) => { m.colab.chamadas.push(o); return { presentes: m.colab.presentes, presenceKey: "u1::aba" }; },
 }));
-vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: (p: any) => { m.colab.overlays.push(p); return null; } }));
-vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: (p: any) => { m.colab.cursores.push(p); return null; } }));
+vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: (p: any) => { m.colab.overlays.push(p); m.colab.ordem.push("anel"); return null; } }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: (p: any) => { m.colab.cursores.push(p); m.colab.ordem.push("setas"); return null; } }));
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: () => null }));
 vi.mock("@/hooks/useFotoUrl", () => ({ useFotoUrl: () => ({ url: m.foto, carregando: false }) }));
 vi.mock("sonner", () => ({ toast: { success: (t: string) => m.toasts.push(t), error: (t: string) => m.toasts.push(`erro: ${t}`), info: () => {}, message: () => {} } }));
@@ -208,7 +209,7 @@ beforeEach(() => {
   m.respostas = {}; m.chamadas = []; m.leituras = []; m.toasts = [];
   m.foto = null;
   m.blocker.arg = null; m.blocker.status = "idle"; m.blocker.proceeds = 0; m.blocker.resets = 0;
-  m.colab.chamadas = []; m.colab.presentes = []; m.colab.overlays = []; m.colab.cursores = [];
+  m.colab.chamadas = []; m.colab.presentes = []; m.colab.overlays = []; m.colab.cursores = []; m.colab.ordem = [];
   fechou = 0;
 });
 afterEach(() => {
@@ -1086,15 +1087,24 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     }
   });
 
-  it("colab_campos: a linha manual também marca as células (a chave dela, não o nome digitado)", async () => {
+  it("colab_campos: a linha manual também marca as células com a CHAVE dela (nasce do nome na criação, `m-<slug>`) e a chave NÃO muda ao renomear", async () => {
     await montar();
     await clicar(botao("+ Adicionar linha"));
     await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da nova linha"]'), "Cós");
     await clicar(botao("Adicionar"));
-    const tr = linhasDaTabela().find((l) => l.getAttribute("data-linha")!.startsWith("manual") || !CHAVES.includes(l.getAttribute("data-linha")!))!;
-    const chave = tr.getAttribute("data-linha")!;
-    const c = tr.querySelector<HTMLInputElement>("td input[inputmode='decimal']")!;
-    expect(c.getAttribute("data-colab-path")).toMatch(new RegExp(`^cq:${chave.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`));
+    const manual = () => linhasDaTabela().find((l) => !CHAVES.includes(l.getAttribute("data-linha")!))!;
+    const chave = manual().getAttribute("data-linha")!;
+    expect(chave).toBe("m-cos");   // o slug do nome de quando a linha foi criada
+    const caminhos = () => Array.from(manual().querySelectorAll<HTMLInputElement>("td input[inputmode='decimal']")).map((c) => c.getAttribute("data-colab-path"));
+    const antes = caminhos();
+    expect(antes).toHaveLength(6);
+    expect(antes[0]).toBe("cq:m-cos:34|PPP");
+    for (const c of antes) expect(c!.startsWith("cq:m-cos:")).toBe(true);
+    await digitar(campoNome(chave), "Cintura alta");   // renomear
+    expect(rotuloDaLinha(manual())).toBe("Cintura alta");
+    expect(manual().getAttribute("data-linha")).toBe("m-cos");
+    expect(caminhos()).toEqual(antes);   // o caminho (e a chave) é o de antes: nada do nome novo entra nele
+    for (const c of caminhos()) expect(c).not.toContain("cintura");
   });
 
   it("colab_foco: focar uma célula manda o caminho dela como campo focado; sair do campo manda null", async () => {
@@ -1113,6 +1123,32 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     expect(cu).toMatchObject({ tela: "cq-pcp", registroId: "m1" });
     expect(ov.scopeRef).toBe(cu.scopeRef);
     expect(cu.scopeRef.current).toBe(corpo());
+    // as setas vêm logo depois do anel, em todo desenho (o teste de fonte `cursores-do-registro-telas` confere a mesma ordem no código)
+    expect(m.colab.ordem.slice(0, 2)).toEqual(["anel", "setas"]);
+    m.colab.ordem.forEach((v, i, todos) => expect(v === "anel" ? todos[i + 1] : todos[i - 1], `posição ${i}`).toBe(v === "anel" ? "setas" : "anel"));
+  });
+
+  it("colab_ida_e_volta: o caminho que SAI do foco de uma célula (`pathDoElemento`) é o que `elementoDoPath` (o do anel de presença de quem recebe) ACHA — a mesma célula, também na linha manual e no nome dela", async () => {
+    await montar();
+    await clicar(botao("+ Adicionar linha"));
+    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da nova linha"]'), "Cós");
+    await clicar(botao("Adicionar"));
+    const alvos: Array<[string, HTMLInputElement | null]> = [
+      ["cq:busto:38|P", celula("BUSTO", "P")],
+      ["cq:ombro_a_ombro:44|GG", celula("OMBRO A OMBRO", "GG")],
+      ["cq:m-cos:34|PPP", celula("Cós", "PPP")],
+    ];
+    for (const [esperado, el] of alvos) {
+      expect(el, esperado).not.toBeNull();
+      await focar(el);
+      expect(ultima().campoFocado).toBe(esperado);
+      expect(elementoDoPath(ultima().campoFocado, corpo())).toBe(el);
+      await desfocar(el);
+    }
+    const nome = campoNome("m-cos")!;   // o nome da linha manual não tem `data-colab-path`: vai pelo rótulo estável
+    await focar(nome);
+    expect(ultima().campoFocado).toBe("lbl:nome da linha manual 1");
+    expect(elementoDoPath(ultima().campoFocado, corpo())).toBe(nome);
   });
 
   it("colab_leitor: quem só vê também aparece e vê as setas (sem condição de leitura)", async () => {
