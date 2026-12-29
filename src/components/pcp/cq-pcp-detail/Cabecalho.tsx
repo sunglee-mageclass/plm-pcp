@@ -70,7 +70,7 @@ export function Cabecalho({
                 {proporcaoPorTamanho !== null && (
                   // A proporção por tamanho, logo abaixo dos títulos e antes das variantes: células `td` (não `th`: não é título de coluna), com fundo leve para não parecer uma cor. Mesmas colunas e
                   // alinhamentos das linhas de baixo; a coluna "Total" não tem proporção.
-                  <tr data-proporcao="" className="border-t bg-muted/20 text-muted-foreground">
+                  <tr data-proporcao="" className="border-t bg-muted/20">
                     <td className="px-3 py-1.5 text-left font-medium">Proporção</td>
                     {colunas.map((t) => (
                       <td key={t} className="px-2 py-1.5 text-center tabular-nums">{proporcaoPorTamanho[t] ? qtd(proporcaoPorTamanho[t]) : "—"}</td>
