@@ -10,7 +10,8 @@
 // na cópia local.
 // Deploy F (71o, migration 20261231999930): produto INTERNO com o recebimento confirmado trava as etapas anteriores (`exp_recebimento_confirmado:`)
 // e so confirma com o pre finalizado (`exp_pre_nao_finalizado:`). Palco: `liberaConfirmarCq` (interno) / REVENDA onde o assunto nao depende da origem /
-// fixture que nao seja interno confirmado onde o teste so quer a 2a conexao esperando. Nenhuma conferencia foi afrouxada.
+// a fixture de 2 conexoes (`fixtureCadCqBloco`) so exige CQ + bloco e sem parcela paga; o caso do Reverter x PCP exige, alem disso, o INTERNO confirmado
+// (`fixtureCadCqBlocoInternoConfirmado`) e termina SEMPRE na recusa da trava. Nenhuma conferencia foi afrouxada.
 import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, dbUrl, ehBancoLocal, semJwt } from "./db";
@@ -800,15 +801,24 @@ async function fixtureCadCqBloco(c: Client): Promise<string> {
   return fx.cad_id;
 }
 
-/** (Deploy F) O cad e de um INTERNO com o recebimento confirmado? Entao o gatilho dos servicos recusa o Reverter chamado direto no _core (`exp_recebimento_confirmado:`; o Reverter da tela ja e recusado antes, no wrapper). */
-async function internoConfirmado(a: Client, cadId: string): Promise<boolean> {
-  const r = await um<{ b: boolean }>(
-    a,
-    `select exists (select 1 from controle_qualidade q join cad c on c.id = q.cad_id join modelos m on m.id = c.modelo_id
-                     where q.cad_id = $1 and q.status = 'confirmado' and coalesce(m.origem, 'interno') not in ('revenda', 'importado')) as b`,
-    [cadId],
+/** (Deploy F) Como `fixtureCadCqBloco`, mas o cad TEM de ser de um INTERNO com o recebimento confirmado: ai o gatilho dos servicos recusa o Reverter chamado direto no `_core` (`exp_recebimento_confirmado:`; o Reverter da tela ja e recusado antes, no wrapper). Sem esse cad na Loja Teste = FALHA (nunca um ramo que nao roda). */
+async function fixtureCadCqBlocoInternoConfirmado(c: Client): Promise<string> {
+  const fx = await um<{ cad_id: string } | undefined>(
+    c,
+    `select q.cad_id from controle_qualidade q
+       join cad cd on cd.id = q.cad_id join modelos m on m.id = cd.modelo_id
+      where q.tenant_id=$1 and q.status = 'confirmado' and coalesce(m.origem, 'interno') not in ('revenda', 'importado')
+        and exists (select 1 from producao_terceirizados pt where pt.cad_id=q.cad_id)
+        and not exists (select 1 from parcelas_servico ps join producao_terceirizados pt on pt.id=ps.producao_terceirizado_id
+                         where pt.cad_id=q.cad_id and ps.status='pago')
+      order by q.cad_id limit 1`,
+    [TENANT_TESTE],
   );
-  return r.b;
+  if (!fx)
+    throw new Error(
+      "fixture ausente: nenhum cad INTERNO com o recebimento confirmado, bloco de servico e sem parcela paga na Loja Teste",
+    );
+  return fx.cad_id;
 }
 
 async function esperarTrava(
@@ -882,7 +892,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())(
       await a.connect();
       await b.connect();
       try {
-        const cadId = await fixtureCadCqBloco(a);
+        const cadId = await fixtureCadCqBlocoInternoConfirmado(a);
         // A = o PCP no meio do salvar_terceirizados: advisory do cad → CQ → blocos
         await a.query("BEGIN");
         await a.query(`select pg_advisory_xact_lock(hashtext($1::text))`, [cadId]);
@@ -905,14 +915,10 @@ describe.skipIf(!hasDb || !ehBancoLocal())(
         await a.query("ROLLBACK"); // o PCP termina → o Reverter segue sozinho
         const res = await rev;
         expect(res.code).not.toBe("40P01");
-        // (Deploy F) o cad da fixture pode ser de um INTERNO com o recebimento confirmado: ai o Reverter, depois de esperar o PCP, termina na RECUSA da trava (nao em deadlock)
-        if (await internoConfirmado(a, cadId)) {
-          expect(res.ok).toBe(false);
-          expect(res.code).toBe("P0001");
-          expect(res.msg).toMatch(/^exp_recebimento_confirmado:/);
-        } else {
-          expect(res).toEqual({ ok: true, code: "", msg: "" });
-        }
+        // (Deploy F) o cad da fixture e de um INTERNO confirmado: o Reverter, depois de esperar o PCP, termina na RECUSA da trava (nao em deadlock)
+        expect(res.ok).toBe(false);
+        expect(res.code).toBe("P0001");
+        expect(res.msg).toMatch(/^exp_recebimento_confirmado:/);
       } finally {
         await a.query("ROLLBACK").catch(() => undefined);
         await b.query("ROLLBACK").catch(() => undefined);

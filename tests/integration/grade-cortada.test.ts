@@ -178,6 +178,28 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
     });
   });
 
+  it("guard do jsonb_set: bloco-fonte com grade_detalhe = '{}' EXATO grava a célula (REVENDA: o interno não confirma sem enviada > 0)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c);
+      const s = await setupFonte(c);
+      if (!s) return;
+      // a borda original (M9): vazio de verdade, exercita o guard de chave intermediaria. Como REVENDA a trava da Expedicao nao vale e o CQ confirma sem enviada.
+      await comoRevenda(c, s.cadId);
+      const fonteId = await inserirBlocoFonte(c, s, {});
+      const variantes = JSON.stringify([
+        { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 8 }, grade_total: 8 },
+      ]);
+      const reais = JSON.stringify([{ variante_numero: s.vnum, grades: { [TAM]: 8 }, grade_total: 8 }]);
+      await c.query(`select salvar_cq($1,'{}'::jsonb,$2::jsonb,$3::jsonb,true)`, [s.cadId, variantes, reais]);
+      const pt = await um<{ rec: number }>(
+        c,
+        `select (grade_detalhe->$2->$3->>'recebida')::int rec from producao_terceirizados where id=$1`,
+        [fonteId, s.vid, TAM],
+      );
+      expect(pt.rec).toBe(8); // sem guard, jsonb_set seria no-op e rec seria null
+    });
+  });
+
   it("preserva grades_planejadas ao derivar a Grade Real do bloco-fonte (invariante #7)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
