@@ -31,6 +31,7 @@ import { useColabPresencaPagina } from "@/hooks/useColabPresencaPagina";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { ResumoVenda } from "@/components/shared/ResumoVenda";
 import { HeaderActions } from "@/components/shared/HeaderActions";
+import { BarraTopoFixa } from "@/components/shared/BarraTopoFixa";
 import { useCursorTip } from "@/components/shared/CursorTip";
 import { precoDoCard } from "@/lib/preco";
 import { ImagePreview } from "@/components/shared/ImagePreview";
@@ -1190,7 +1191,14 @@ function PlanejamentoPage() {
           </div>
         </MobileActionBar>
       )}
-      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      {/* Barra de título + pesquisa/filtros/botões FIXA ao rolar (pós-Deploy F; mesmo componente do Plan. Tecido).
+          O `<div>` de fora faz o `space-y-6` do container contar UMA vez (a barra são 2 irmãos: sentinela + espaço reservado). */}
+      <div>
+      <BarraTopoFixa
+        className="items-center"
+        controlesClassName="flex-wrap w-full sm:w-auto max-sm:justify-end"
+        slotClassName="mb-0"
+        titulo={
         <div className="flex min-w-0 items-start gap-3">
           <ClipboardList className="h-7 w-7 shrink-0 text-primary mt-0.5" />
           <div className="min-w-0">
@@ -1202,7 +1210,8 @@ function PlanejamentoPage() {
             <p className="text-sm text-muted-foreground">Cards de modelos em planejamento.</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-sm:justify-end">
+        }
+      >
           <SearchToggle value={search} onChange={guarda.proteger(setSearch)} placeholder="Pesquisar por nome ou REF…" />
           {visao === "cards" && groups && allGroupPaths.length > 0 && (
             <Button
@@ -1342,8 +1351,8 @@ function PlanejamentoPage() {
           </Popover>
           <Button className="hidden md:inline-flex" variant="outline" onClick={() => setOpenBatch(true)} aria-label="Novos Cards"><Layers className="h-4 w-4 mr-1" />Novos Cards</Button>
           <Button className="hidden md:inline-flex" onClick={() => setOpenNew(true)}><Plus className="h-4 w-4 mr-1" />Novo Modelo</Button>
-        </div>
-      </header>
+      </BarraTopoFixa>
+      </div>
 
       {/* Seleção migrou pro header (acima). Aqui ficam só o resumo de venda e a ordenação. */}
       <div className="flex items-center gap-2 flex-wrap max-sm:border-b max-sm:pb-3">
