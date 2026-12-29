@@ -337,10 +337,10 @@ const CQ_PCP: SecaoConteudoManual[] = [
       p("Se a Expedição do produto deixar de estar liberada, o CQ do PCP que estava Confirmado volta sozinho a Pendente, e as medidas continuam guardadas. Isso acontece quando:"),
       lista([
         "Expedição desfeita: alguém desfaz a confirmação do recebimento (Pré ou Pós), o produto volta para os Serviços (“Voltar uma etapa”) ou o CAD dele é apagado;",
-        "entra um serviço de pós-costura no produto (um serviço novo, um que estava desativado e foi reativado, ou um que passou a ser de pós-costura) e o Pós ainda não está confirmado.",
+        "entra um serviço de pós-costura no produto (um serviço novo, ou um que estava desativado e foi reativado) e o Pós ainda não está confirmado.",
       ]),
       p("Enquanto a Expedição não for confirmada de novo, o produto sai da lista PCP › CQ. Quando ele voltar a ser liberado, reaparece como Pendente, com as medidas que já estavam salvas: você só confere e confirma outra vez."),
-      p("O painel mostra que o CQ foi reaberto, e a Auditoria guarda quem desfez a Expedição e o motivo (“Reabriu CQ do PCP (Expedição desfeita)”). Se alguém estiver com a ficha aberta nessa hora, a tela avisa que outra pessoa alterou o CQ e oferece “Recarregar”."),
+      p("Ao abrir o produto de novo, o painel mostra que o CQ foi reaberto, e a Auditoria guarda quem desfez a Expedição e o motivo (“Reabriu CQ do PCP (Expedição desfeita)”)."),
     ],
   },
   {
