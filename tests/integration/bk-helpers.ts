@@ -18,6 +18,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // LIFO: a 999930 (Deploy F, a mais nova do banco) redefine `aplicar_simulacao_modelo` por cima da B5; o `_down` da B5 só aceita o texto da B5 — módulo leve, sem ciclo
 import { OBRIG_996000_SUCESSORAS_BK } from "./obrig-trava-direta-dados"; // só dados (sem vitest): o elo da 996000 do Deploy E (criar_card_simulacao)
 import { OBRIG_998500_SUCESSORAS_BK } from "./obrig-saida-dados"; // só dados (sem vitest): o elo da 998500 do Deploy E (kanban_mover)
 import { OBRIG_998700_SUCESSORAS_BK } from "./obrig-envio-dados"; // só dados (sem vitest): o elo da 998700 do Deploy E (Task 6C, kanban_restaurar)
@@ -156,6 +157,7 @@ async function voltaObrig996000SePreciso(c: Client): Promise<void> {
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (B4/F2.1 ficam: o `_down` deles é no-op). */
 export async function voltaBk(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): a trava das etapas anteriores sai antes de tudo — o `_down` da B5 recusa com `aplicar_simulacao_modelo` no texto dela (no-op sem ela)
   await voltaObrig996000SePreciso(c); // LIFO: a 996000 (Deploy E, Task 4) redefine `criar_card_simulacao` por cima da B5; o `_down` da B5 só aceita o texto da B5
   if (CAMADA) await CAMADA.voltaCamadaSePreciso(c); // LIFO: a Camada (por cima desta frente) sai antes
   for (const b of [...BK_MIGS].reverse()) {

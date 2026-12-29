@@ -1,12 +1,12 @@
 -- Inverso (FREIO sem trava de tabela) de supabase/migrations/20261231999930_exp_trava_etapas_anteriores.sql:
---   as 6 funcoes redefinidas (_explosao_check_rev, reverter_corte_tecido, salvar_cq, salvar_card_planejamento, salvar_cad_completo, salvar_modelo_bom) voltam ao texto de ANTES (md5 no cabecalho da ida);
---   fn_exp_trava_servico, fn_exp_trava_origem, fn_exp_trava_devolucao e _exp_trava_exigir ficam no texto NEUTRO (nao recusam nada; os gatilhos devolvem a linha - DELETE devolve OLD);
---   os 3 gatilhos e as outras 4 funcoes FICAM (inertes: ninguem mais as chama). Nenhum dado muda; o que ja foi gravado fica como esta.
+--   as 7 funcoes redefinidas (_explosao_check_rev, reverter_corte_tecido, salvar_cq, salvar_card_planejamento, salvar_cad_completo, salvar_modelo_bom, aplicar_simulacao_modelo) voltam ao texto de ANTES (md5 no cabecalho da ida);
+--   fn_exp_trava_servico, fn_exp_trava_origem, fn_exp_trava_devolucao, fn_exp_trava_modelo_etiquetas e _exp_trava_exigir ficam no texto NEUTRO (nao recusam nada; os gatilhos devolvem a linha - DELETE devolve OLD, nunca NULL);
+--   os 4 gatilhos e as outras 4 funcoes FICAM (inertes: ninguem mais as chama). Nenhum dado muda; o que ja foi gravado fica como esta.
 -- PORTA DE MAO UNICA: as 4 auxiliares ficam no texto DEPOIS; se alguem mudar uma delas, a ida (e este arquivo) passam a recusar - gere de novo.
--- Guarda: as 6 no texto de ANTES ou no DEPOIS (idempotente), as 4 neutralizaveis no DEPOIS ou NEUTRO ou ausentes, as 4 auxiliares no DEPOIS ou ausentes; outro texto = recusa (P0001 exptrava999930_down).
+-- Guarda: as 7 no texto de ANTES ou no DEPOIS (idempotente), as 5 neutralizaveis no DEPOIS ou NEUTRO ou ausentes, as 4 auxiliares no DEPOIS ou ausentes; outro texto = recusa (P0001 exptrava999930_down).
 -- Trava: nenhuma de tabela (CREATE OR REPLACE FUNCTION so mexe no catalogo). Qualquer hora.
--- Ordem (LIFO): SITE primeiro, depois ESTE, depois os inversos das outras frentes (S3b, Mod T1, S3c, 999730 recusam enquanto a 999930 esta viva).
--- Limpeza completa (opcional, horario calmo): 20261231999930_exp_trava_etapas_anteriores_down_drop.sql (DROP TRIGGER x3 + DROP FUNCTION x8).
+-- Ordem (LIFO): SITE primeiro, depois ESTE, depois os inversos das outras frentes (S3b, Mod T1, S3c, 999730 e B5 (20261103148000) recusam enquanto a 999930 esta viva).
+-- Limpeza completa (opcional, horario calmo): 20261231999930_exp_trava_etapas_anteriores_down_drop.sql (DROP TRIGGER x4 + DROP FUNCTION x9).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -24,7 +24,8 @@ BEGIN
       ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', '39f735a448ccb699eb45eaa91e7dbeff'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256', 'd16a2ec820a573aef6733206c234a98f'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50', '88d3b04bbe4202faa879cbf067e0f06e'),
-      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541', '938a4ee6b9bf021f3452247481858931')
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541', '938a4ee6b9bf021f3452247481858931'),
+      ('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)', '6c8c12d01dcc19b38c2a81c25c895c45', 'ccb7fcd2da333d659ed5aaa910081c43')
     ) AS t(sig, antes, depois) LOOP
     IF to_regprocedure(g.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(g.sig)));
@@ -37,7 +38,8 @@ BEGIN
       ('public.fn_exp_trava_servico()', '2d851747dc2690a3ec146203be7ce557', '8691626bedca81cf94f26edf42fb9092'),
       ('public.fn_exp_trava_origem()', 'ecdf55da2a3749234a2e73b4a508b6ca', '390b298625c9051c7cac20cdb6b81747'),
       ('public.fn_exp_trava_devolucao()', '2b31e4aa78a12595ffe26bf3c9dc1e7c', '873153c64011cceee12e2af91af18cf9'),
-      ('public._exp_trava_exigir(uuid)', '2178200d3c0f53ad3a010f10db0e0965', '0494e9904fbcca6ffcb07497d0b65d9b')
+      ('public._exp_trava_exigir(uuid)', '2178200d3c0f53ad3a010f10db0e0965', '0494e9904fbcca6ffcb07497d0b65d9b'),
+      ('public.fn_exp_trava_modelo_etiquetas()', 'a4983f012c4b4240e17c9661ec6bcf92', '5556c47548ddb903a69ee9ed1f296cc6')
     ) AS t(sig, depois, neutro) LOOP
     IF to_regprocedure(g.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(g.sig)));
@@ -59,8 +61,8 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
-  -- a ACL das 6, para conferir no fim
-  PERFORM set_config('app.exp_trava_acl_antes', (SELECT coalesce(jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')), '{}'::jsonb)::text FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)')])), true);
+  -- a ACL das 7, para conferir no fim
+  PERFORM set_config('app.exp_trava_acl_antes', (SELECT coalesce(jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')), '{}'::jsonb)::text FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)'), to_regprocedure('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)')])), true);
 END
 $guarda$;
 
@@ -432,6 +434,25 @@ BEGIN
   PERFORM public._obrig_depois(v_obrig);
 END $function$$texto$;
   END IF;
+  IF to_regprocedure('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)') IS NOT NULL THEN
+    EXECUTE $texto$CREATE OR REPLACE FUNCTION public.aplicar_simulacao_modelo(_modelo_id uuid, _oc_id uuid, _variantes jsonb, _grade jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public.tenant_module_enabled('otb') THEN
+    RAISE EXCEPTION 'Módulo otb não habilitado para esta loja' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._seg_exige_pagina('otb');  -- [backend B5 / P-258 A] gravar o OTB exige EDITAR a pagina OTB
+  IF (SELECT status_desenvolvimento FROM public.modelos WHERE id = _modelo_id) = 'aprovado' THEN
+    RAISE EXCEPTION 'Modelo aprovado — não é possível sobrescrever pela simulação.' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._aplicar_sim_no_modelo_core(_modelo_id, _oc_id, _variantes, _grade);
+END;
+$function$$texto$;
+  END IF;
   IF to_regprocedure('public.fn_exp_trava_servico()') IS NOT NULL THEN
     EXECUTE $texto$CREATE OR REPLACE FUNCTION public.fn_exp_trava_servico()
  RETURNS trigger
@@ -474,6 +495,20 @@ END
 $function$$texto$;
     EXECUTE 'REVOKE EXECUTE ON FUNCTION public.fn_exp_trava_devolucao() FROM PUBLIC, anon, authenticated';
   END IF;
+  IF to_regprocedure('public.fn_exp_trava_modelo_etiquetas()') IS NOT NULL THEN
+    EXECUTE $texto$CREATE OR REPLACE FUNCTION public.fn_exp_trava_modelo_etiquetas()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
+$function$$texto$;
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.fn_exp_trava_modelo_etiquetas() FROM PUBLIC, anon, authenticated';
+  END IF;
   IF to_regprocedure('public._exp_trava_exigir(uuid)') IS NOT NULL THEN
     EXECUTE $texto$CREATE OR REPLACE FUNCTION public._exp_trava_exigir(_cad_id uuid)
  RETURNS void
@@ -500,24 +535,27 @@ BEGIN
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541'),
+      ('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)', '6c8c12d01dcc19b38c2a81c25c895c45'),
       ('public.fn_exp_trava_servico()', '8691626bedca81cf94f26edf42fb9092'),
       ('public.fn_exp_trava_origem()', '390b298625c9051c7cac20cdb6b81747'),
       ('public.fn_exp_trava_devolucao()', '873153c64011cceee12e2af91af18cf9'),
-      ('public._exp_trava_exigir(uuid)', '0494e9904fbcca6ffcb07497d0b65d9b')
+      ('public._exp_trava_exigir(uuid)', '0494e9904fbcca6ffcb07497d0b65d9b'),
+      ('public.fn_exp_trava_modelo_etiquetas()', '5556c47548ddb903a69ee9ed1f296cc6')
     ) AS t(sig, esperado) LOOP
     IF to_regprocedure(g.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(g.sig))) IS DISTINCT FROM g.esperado THEN
       RAISE EXCEPTION 'exptrava999930_down_pos: % nao ficou no texto esperado', g.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)')])
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)'), to_regprocedure('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)')])
                 AND coalesce(p.proacl::text, '') IS DISTINCT FROM coalesce(v_antes ->> (p.oid::regprocedure::text), '#sem-snapshot#')) THEN
-    RAISE EXCEPTION 'exptrava999930_down_pos: a ACL de uma das 6 funcoes mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'exptrava999930_down_pos: a ACL de uma das 7 funcoes mudou' USING ERRCODE = 'P0001';
   END IF;
   FOR g IN SELECT * FROM (VALUES
       ('public.fn_exp_trava_servico()'),
       ('public.fn_exp_trava_origem()'),
       ('public.fn_exp_trava_devolucao()'),
-      ('public._exp_trava_exigir(uuid)')
+      ('public._exp_trava_exigir(uuid)'),
+      ('public.fn_exp_trava_modelo_etiquetas()')
     ) AS t(sig) LOOP
     IF to_regprocedure(g.sig) IS NOT NULL AND (has_function_privilege('anon', g.sig, 'EXECUTE') OR has_function_privilege('authenticated', g.sig, 'EXECUTE')
        OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure(g.sig) AND a.grantee = 0)) THEN

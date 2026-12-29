@@ -34,4 +34,20 @@ describe.skipIf(!hasDb)("exp trava — ordem das travas do salvar_cq (FOR SHARE 
       expect(iCq).toBeLessThan(iCore);
     });
   });
+
+  it("aplicar_simulacao_modelo (correcao final B): as chaves vem na ordem unica (card, depois cada CAD), a trava vem DEPOIS delas e ANTES do _core que grava o tecido e a grade", async () => {
+    await withTx(async (c) => {
+      const r = await um<{ def: string }>(c, `select pg_get_functiondef('public.aplicar_simulacao_modelo(uuid,uuid,jsonb,jsonb)'::regprocedure) as def`);
+      const def = r.def.replace(/--[^\n]*/g, "");
+      const iCard = def.indexOf("pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text))");
+      const iCad = def.indexOf("pg_advisory_xact_lock(hashtext(c.id::text))");
+      const iTrava = def.indexOf("_exp_trava_exigir(c.id)");
+      const iCore = def.indexOf("_aplicar_sim_no_modelo_core(");
+      expect(iCard, "chave do card nao achada").toBeGreaterThan(-1);
+      expect(iCad, "chave do CAD nao achada").toBeGreaterThan(iCard);
+      expect(iTrava, "a trava tem de vir DEPOIS das 2 chaves (quem chega depois reavalia com o estado ja gravado)").toBeGreaterThan(iCad);
+      expect(iCore, "o _core que grava vem por ultimo").toBeGreaterThan(iTrava);
+      expect(def.match(/_exp_trava_exigir\(/g)?.length, "uma so chamada da trava").toBe(1);
+    });
+  });
 });

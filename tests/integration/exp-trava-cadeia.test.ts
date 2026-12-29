@@ -1,11 +1,11 @@
 /**
  * Recebimento confirmado trava as etapas anteriores (Deploy F / 71o, Tarefa 2, migration 20261231999930) - a CADEIA DE SUCESSORES e a SAIDA EM LIFO que as suites antigas (S3b, S3c, Mod T1, 999730, loss geral) usam.
  *
- * As suites antigas pinam o md5 das funcoes que a 999930 redefine (`salvar_cq`, `salvar_cad_completo`, `salvar_card_planejamento`, `salvar_modelo_bom`, `reverter_corte_tecido`, `_explosao_check_rev`)
+ * As suites antigas pinam o md5 das funcoes que a 999930 redefine (`salvar_cq`, `salvar_cad_completo`, `salvar_card_planejamento`, `salvar_modelo_bom`, `reverter_corte_tecido`, `_explosao_check_rev`, `aplicar_simulacao_modelo`)
  * e rodam o `_down` das frentes de baixo, que RECUSAM com o texto novo. Este arquivo prova, em transacao revertida (BEGIN...ROLLBACK):
  *   1. a cadeia `md5ModSucessor` / `md5OuSucessorS3b` / `md5OuSucessorS3c` aceita o texto vivo da 999930 (o DEPOIS) alem do ANTES, sem trocar nenhum pino;
  *   2. `s3bViva` enxerga a S3b viva com o `salvar_cq` da 999930 por cima;
- *   3. `voltaExpTravaSePreciso` (LIFO) devolve as 6 ao ANTES e deixa os 3 gatilhos inertes (a 999930 NEUTRA ate o fim da txn do teste), e e idempotente.
+ *   3. `voltaExpTravaSePreciso` (LIFO) devolve as 7 ao ANTES e deixa os 4 gatilhos inertes (a 999930 NEUTRA ate o fim da txn do teste), e e idempotente.
  * A trava em si (recusas, concorrencia) e provada por `exp-trava*.test.ts`; aqui so o elo com as suites antigas.
  * Rodar UM arquivo por vez, com caminho literal:
  *   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/exp-trava-cadeia.test.ts --no-file-parallelism
@@ -29,7 +29,7 @@ const SIG_CAD = "public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,t
 
 describe.skipIf(!RODA)("exp-trava-cadeia: a 999930 na cadeia de sucessores e na saida LIFO das suites antigas", () => {
   it(
-    "cadeia_aceita_o_depois: md5ModSucessor(sig, ANTES) traz o DEPOIS das 6; S3b e S3c aceitam o texto VIVO de salvar_cq e salvar_cad_completo; o pino de cada suite nao mudou",
+    "cadeia_aceita_o_depois: md5ModSucessor(sig, ANTES) traz o DEPOIS das 7; S3b e S3c aceitam o texto VIVO de salvar_cq e salvar_cad_completo; o pino de cada suite nao mudou",
     () =>
       withTx(async (c) => {
         await aplicaExpTrava(c);
@@ -52,7 +52,7 @@ describe.skipIf(!RODA)("exp-trava-cadeia: a 999930 na cadeia de sucessores e na 
   );
 
   it(
-    "volta_lifo_deixa_neutra: voltaExpTravaSePreciso devolve as 6 ao ANTES, os 4 neutraveis ao NEUTRO, e e idempotente; a cadeia segue aceitando o texto de antes",
+    "volta_lifo_deixa_neutra: voltaExpTravaSePreciso devolve as 7 ao ANTES, os 5 neutraveis ao NEUTRO, e e idempotente; a cadeia segue aceitando o texto de antes",
     () =>
       withTx(async (c) => {
         await aplicaExpTrava(c);

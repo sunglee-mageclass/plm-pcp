@@ -22,12 +22,12 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 export const EXP_TRAVA = EXP_TRAVA_ARQUIVOS;
 
-/** As 8 funcoes novas, na ordem do cabecalho ACCEPTED-MD5. As 4 primeiras de gatilho/trava ficam NEUTRAS no `_down`. (Os md5 moram em `exp-trava-dados.ts`.) */
+/** As 9 funcoes novas, na ordem do cabecalho ACCEPTED-MD5. As 5 primeiras (os 4 gatilhos e a `_exp_trava_exigir`) ficam NEUTRAS no `_down`. (Os md5 moram em `exp-trava-dados.ts`.) */
 export const EXP_FUNCOES_NEUTRAVEIS = EXP_TRAVA_NEUTRAVEIS.map((f) => f.sig) as readonly string[];
 export const EXP_FUNCOES_AUXILIARES = EXP_TRAVA_AUXILIARES.map((f) => f.sig) as readonly string[];
 export const EXP_FUNCOES_NOVAS = [...EXP_FUNCOES_NEUTRAVEIS, ...EXP_FUNCOES_AUXILIARES] as readonly string[];
 
-/** As 6 funcoes que a 999930 redefine (assinatura -> md5 de ANTES, guardados em arquivos de outras frentes). */
+/** As 7 funcoes que a 999930 redefine (assinatura -> md5 de ANTES, guardados em arquivos de outras frentes). */
 export const EXP_REDEFINIDAS: Record<string, string> = Object.fromEntries(EXP_TRAVA_REDEFINIDAS.map((r) => [r.sig, r.antes]));
 
 /** md5 (pg_get_functiondef) do texto NEUTRO de `fn_exp_trava_servico` = o que o `_down` deixa (corpo fixado pelo plano, I2). */
