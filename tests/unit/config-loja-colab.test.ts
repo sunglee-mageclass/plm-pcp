@@ -40,12 +40,13 @@ function cfgBase(): ConfigLojaColab {
   };
 }
 
-describe("COLUNAS_PAGINA — 35 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
-  it("tem exatamente 35 chaves (32 + 3 nasce_dev_*), sem tab_labels/campos_editaveis", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(35);
+describe("COLUNAS_PAGINA — 39 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
+  it("tem exatamente 39 chaves (32 + 3 nasce_dev_* + 4 cq_pcp_*), sem tab_labels/campos_editaveis", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(39);
     expect(COLUNAS_PAGINA).toContain("nasce_dev_pp");
     expect(COLUNAS_PAGINA).toContain("nasce_dev_pa");
     expect(COLUNAS_PAGINA).toContain("nasce_dev_pi");
+    for (const k of ["cq_pcp_pp", "cq_pcp_pa", "cq_pcp_pi", "cq_pcp_acessorios"]) expect(COLUNAS_PAGINA).toContain(k);
     expect(COLUNAS_PAGINA).toContain("obrig_colunas");
     expect(COLUNAS_PAGINA).toContain("obrig_exige_envio");
     expect(COLUNAS_PAGINA).toContain("kanban_transicoes");

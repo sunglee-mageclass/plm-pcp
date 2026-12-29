@@ -42,7 +42,7 @@ const BOARD_COMPRADO: ColunaBoard[] = [{ key: "em_modelagem", label: "Em Modelag
 
 describe("COLUNAS_PAGINA / rótulos — as 2 colunas de obrigatórios na lista da página", () => {
   it("as 2 chaves estão na lista da página (a mesma da lista branca do banco, menos as 2 de Nomenclaturas)", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(35);
+    expect(COLUNAS_PAGINA).toHaveLength(39);
     expect(COLUNAS_PAGINA).toContain("obrig_colunas");
     expect(COLUNAS_PAGINA).toContain("obrig_exige_envio");
   });

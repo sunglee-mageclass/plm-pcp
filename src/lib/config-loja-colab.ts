@@ -16,6 +16,7 @@
  */
 import { igual } from "./colab/merge";
 import { normalizarNasceDev } from "./card-nasce-dev";
+import type { CqPcpConfig } from "./cq-pcp";
 import { KANBAN_COLS, diffKanban, jsonCanonico, pickKanban, type KanbanCol, type KanbanColsValor } from "./kanban-auto-config";
 import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
 import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } from "./obrigatorios/config-tela";
@@ -27,9 +28,9 @@ import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } f
  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
- * Contagem ATUAL = 35 (a lista branca da RPC tem 37; o teste `tests/unit/config-loja-colab.test.ts` fixa o 35): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
+ * Contagem ATUAL = 39 (a lista branca da RPC tem 41; o teste `tests/unit/config-loja-colab.test.ts` fixa o 39): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
  * `direcionamento_regras` + `direcionamento_leitura`, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao`, no Corvo (fase 2, `20261231460000`),
- * `kanban_transicoes` + `revenda_kanban_transicoes`, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio` e, no card que nasce no Desenvolvimento (Deploy E, parte c, `20261231999700`), `nasce_dev_pp` + `nasce_dev_pa` + `nasce_dev_pi`.
+ * `kanban_transicoes` + `revenda_kanban_transicoes`, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio` e, no card que nasce no Desenvolvimento (Deploy E, parte c, `20261231999700`), `nasce_dev_pp` + `nasce_dev_pa` + `nasce_dev_pi` e, no CQ do PCP (Deploy F, `20261231999900`), `cq_pcp_pp` + `cq_pcp_pa` + `cq_pcp_pi` + `cq_pcp_acessorios`.
  */
 export const COLUNAS_PAGINA = [
   "timezone",
@@ -82,8 +83,25 @@ export const COLUNAS_PAGINA = [
   "nasce_dev_pp",
   "nasce_dev_pa",
   "nasce_dev_pi",
+  // CQ do PCP (Deploy F, Tarefa 11): 4 interruptores booleanos de quais produtos entram na lista PCP › CQ. Padrão de fábrica: PP/PA/PI ligados e Acessórios DESLIGADO.
+  "cq_pcp_pp",
+  "cq_pcp_pa",
+  "cq_pcp_pi",
+  "cq_pcp_acessorios",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
+
+/** As 4 colunas do card "CQ do PCP" (mesmas chaves do tipo `CqPcpConfig`, da regra pura `cq-pcp.ts`). */
+export const COLUNAS_CQ_PCP = ["cq_pcp_pp", "cq_pcp_pa", "cq_pcp_pi", "cq_pcp_acessorios"] as const;
+export type ColunaCqPcp = (typeof COLUNAS_CQ_PCP)[number];
+
+/** Padrão de fábrica de `tenant_config.cq_pcp_*` (os `DEFAULT` da migration `20261231999900`): PP/PA/PI ligados, Acessórios DESLIGADO. */
+export const CQ_PCP_PADRAO: Readonly<CqPcpConfig> = Object.freeze({ cq_pcp_pp: true, cq_pcp_pa: true, cq_pcp_pi: true, cq_pcp_acessorios: false });
+
+/** `tenant_config.cq_pcp_*`: só um booleano de verdade vale; ausente, nulo ou outro tipo = o PADRÃO DA COLUNA (nunca "desligado" em bloco: PP/PA/PI nascem ligados). */
+export function normalizarCqPcp(k: ColunaCqPcp, v: unknown): boolean {
+  return typeof v === "boolean" ? v : CQ_PCP_PADRAO[k];
+}
 
 const COLUNAS_PAGINA_SET: ReadonlySet<string> = new Set(COLUNAS_PAGINA);
 const KANBAN_COLS_SET: ReadonlySet<string> = new Set(KANBAN_COLS);
@@ -138,6 +156,11 @@ export type ConfigLojaColab = {
   nasce_dev_pp?: boolean;
   nasce_dev_pa?: boolean;
   nasce_dev_pi?: boolean;
+  // CQ do PCP (Deploy F, Tarefa 11): opcionais no shape (`undefined` ≡ o padrão da coluna via `normalizarCqPcp`).
+  cq_pcp_pp?: boolean;
+  cq_pcp_pa?: boolean;
+  cq_pcp_pi?: boolean;
+  cq_pcp_acessorios?: boolean;
   [k: string]: unknown;
 };
 
@@ -157,6 +180,7 @@ export type ConfigLojaColab = {
  * - `loss_padrao`: número finito passa (inclusive 0); vazio/ausente/NaN/texto → `null` (= sem padrão; NUNCA 0 — vazio ≠ 0).
  * - `obrig_colunas`: SEMPRE os 2 fluxos (`proprio`, `comprado`), só chave do catálogo com coluna escrita, na ordem do catálogo (`normalizarObrigColunas`) — "Não exigir" é
  *   a chave AUSENTE, nunca texto vazio; `obrig_exige_envio`: só `false` desliga (ausente = ligado, o padrão do banco).
+ * - `cq_pcp_*`: booleano; ausente/nulo/outro tipo = o padrão da coluna (PP/PA/PI ligados, Acessórios desligado — `normalizarCqPcp`).
  * - qualquer outra coluna: valor passa direto (`cfg[k]`).
  *
  * NÃO decide "mudou ou não" (isso é `montarMudancas`) — sempre devolve o valor PRONTO pro payload,
@@ -175,6 +199,7 @@ export function serializarColuna(k: ColunaPagina | string, v: unknown): unknown 
   if (k === "obrig_colunas") return normalizarObrigColunas(v);
   if (k === "obrig_exige_envio") return normalizarExigeEnvio(v);
   if (k === "nasce_dev_pp" || k === "nasce_dev_pa" || k === "nasce_dev_pi") return normalizarNasceDev(v);
+  if ((COLUNAS_CQ_PCP as readonly string[]).includes(k)) return normalizarCqPcp(k as ColunaCqPcp, v);
   // Etapas PL (Task 7): coluna em branco (rótulo apagado no campo) não é coluna — nunca vai para o banco (nem conta como mudança).
   if (k === "etapas_pl_kanban") return Array.isArray(v) ? v.filter((x) => typeof x !== "string" || x.trim() !== "") : v;
   if (k === "keywords") {
@@ -309,6 +334,10 @@ const ROTULOS: Record<string, string> = {
   nasce_dev_pp: "Nascer no Desenvolvimento — PP (Produção Própria)",
   nasce_dev_pa: "Nascer no Desenvolvimento — PA (Produto Acabado)",
   nasce_dev_pi: "Nascer no Desenvolvimento — PI (Produto Importado)",
+  cq_pcp_pp: "CQ do PCP — PP (Produção Própria)",
+  cq_pcp_pa: "CQ do PCP — PA (Produto Acabado)",
+  cq_pcp_pi: "CQ do PCP — PI (Produto Importado)",
+  cq_pcp_acessorios: "CQ do PCP — Acessórios",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",
   etapas_pl_automatico: "Kanban PL automático",

@@ -49,6 +49,7 @@ import type { Fluxo as FluxoObrig } from "@/lib/obrigatorios/regra";
 import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
 import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
 import { CardNasceDesenvolvimentoCard } from "@/components/admin/CardNasceDesenvolvimentoCard";
+import { CqPcpConfigCard } from "@/components/admin/CqPcpConfigCard";
 import { normalizarNasceDev, primeiraColunaNasceDev } from "@/lib/card-nasce-dev";
 import { useObrigPermitidos } from "@/hooks/useObrigConfig";
 import {
@@ -85,8 +86,8 @@ import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
 import { useColabPresencaPagina } from "@/hooks/useColabPresencaPagina";
 import {
-  COLUNAS_NOMENCLATURAS, COLUNAS_PAGINA, colunasDoErro, limparNomes, mesclarNomes, montarMudancas, rebasearBaseRaw, rotuloColuna,
-  serializarColuna, type ColunaNomenclatura, type ConflitoNome,
+  COLUNAS_CQ_PCP, COLUNAS_NOMENCLATURAS, COLUNAS_PAGINA, CQ_PCP_PADRAO, colunasDoErro, limparNomes, mesclarNomes, montarMudancas, normalizarCqPcp, rebasearBaseRaw, rotuloColuna,
+  serializarColuna, type ColunaCqPcp, type ColunaNomenclatura, type ConflitoNome,
 } from "@/lib/config-loja-colab";
 import type { PresencaColab } from "@/hooks/useColabRegistro";
 import { ModoColunaBadge } from "@/components/admin/ModoColunaBadge";
@@ -224,6 +225,11 @@ const DEFAULTS = {
   nasce_dev_pp: false as boolean,
   nasce_dev_pa: false as boolean,
   nasce_dev_pi: false as boolean,
+  // CQ do PCP (Deploy F, Tarefa 11): quais produtos entram na lista PCP › CQ. De fábrica PP/PA/PI ligados e Acessórios DESLIGADO (o padrão das colunas do banco).
+  cq_pcp_pp: CQ_PCP_PADRAO.cq_pcp_pp,
+  cq_pcp_pa: CQ_PCP_PADRAO.cq_pcp_pa,
+  cq_pcp_pi: CQ_PCP_PADRAO.cq_pcp_pi,
+  cq_pcp_acessorios: CQ_PCP_PADRAO.cq_pcp_acessorios,
 };
 
 type ConfigState = typeof DEFAULTS;
@@ -317,6 +323,11 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
     nasce_dev_pp: normalizarNasceDev((r as any).nasce_dev_pp),
     nasce_dev_pa: normalizarNasceDev((r as any).nasce_dev_pa),
     nasce_dev_pi: normalizarNasceDev((r as any).nasce_dev_pi),
+    // CQ do PCP: valor que não é booleano na linha crua (coluna ausente, nulo) = o padrão DA COLUNA (PP/PA/PI ligados), nunca "tudo desligado".
+    cq_pcp_pp: normalizarCqPcp("cq_pcp_pp", (r as any).cq_pcp_pp),
+    cq_pcp_pa: normalizarCqPcp("cq_pcp_pa", (r as any).cq_pcp_pa),
+    cq_pcp_pi: normalizarCqPcp("cq_pcp_pi", (r as any).cq_pcp_pi),
+    cq_pcp_acessorios: normalizarCqPcp("cq_pcp_acessorios", (r as any).cq_pcp_acessorios),
   };
 }
 
@@ -410,6 +421,11 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   nasce_dev_pp: "cfg:nasce_dev",
   nasce_dev_pa: "cfg:nasce_dev",
   nasce_dev_pi: "cfg:nasce_dev",
+  // CQ do PCP (Deploy F, Tarefa 11): os 4 interruptores moram no mesmo card `cfg:cq_pcp`.
+  cq_pcp_pp: "cfg:cq_pcp",
+  cq_pcp_pa: "cfg:cq_pcp",
+  cq_pcp_pi: "cfg:cq_pcp",
+  cq_pcp_acessorios: "cfg:cq_pcp",
   // Kanban PL configurável (Onda 3, Task 6): as 4 colunas `etapas_pl_*` vivem num ÚNICO card da Config
   // (Etapas PL), então o anel de presença/conflito é UM bloco `cfg:etapas_pl`.
   etapas_pl_kanban: "cfg:etapas_pl",
@@ -1261,6 +1277,7 @@ function ConfiguracoesLojaPage() {
     }
     if (p === "obrig_exige_envio") return v === false ? "desligado" : "ligado";
     if (p === "nasce_dev_pp" || p === "nasce_dev_pa" || p === "nasce_dev_pi") return v === true ? "ligado" : "desligado";
+    if (COLUNAS_CQ_PCP.includes(p as ColunaCqPcp)) return v === true ? "ligado" : "desligado";
     if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
       const c = conflitosPendentes.find((x) => x.path === p);
       if (!c) return undefined;
@@ -1705,6 +1722,18 @@ function ConfiguracoesLojaPage() {
           }}
           anelConflito={anelConflito}
         />
+      )}
+
+      {/* CQ do PCP (Deploy F, Tarefa 11): só com o módulo Produção (fora do modo só-estoque). O anel de conflito vai na div; o `data-colab-path` mora no próprio card. */}
+      {!isStockOnly && !!modules.producao && (
+        <div className={anelConflito("cfg:cq_pcp")}>
+          <CqPcpConfigCard
+            valor={{ cq_pcp_pp: cfg.cq_pcp_pp, cq_pcp_pa: cfg.cq_pcp_pa, cq_pcp_pi: cfg.cq_pcp_pi, cq_pcp_acessorios: cfg.cq_pcp_acessorios }}
+            modulos={{ produto_acabado: !!(modules as any).produto_acabado, produto_importado: !!(modules as any).produto_importado }}
+            disabled={!hydrated}
+            onChange={(k, v) => setCfg((c) => ({ ...c, [k]: v }))}
+          />
+        </div>
       )}
 
       <Card data-colab-path="cfg:modo_oc_rolo" className={anelConflito("cfg:modo_oc_rolo")}>
