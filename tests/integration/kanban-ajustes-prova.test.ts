@@ -274,6 +274,24 @@ describe.skipIf(!RODA)("pós-F T1 — os gatilhos de fila", () => {
     });
   });
 
+  it("excluir o card com fio aberto (cascata do FK): os 3 gatilhos disparam sem erro e a fila não guarda linha de card que não existe mais", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await quadro(c);
+      await chave(c, true);
+      const m = await card(c, { enviado: true, status: "entrada" });
+      const f = await comentario(c, m);
+      await comentario(c, m, { parent: f });
+      await comentario(c, m);
+      await limpaFila(c);
+      await semJwt(c, () => c.query("DELETE FROM public.modelos WHERE id = $1", [m]));
+      expect((await c.query("SELECT 1 FROM public.modelo_prova_comentarios WHERE modelo_id = $1", [m])).rowCount, "os comentarios saíram na cascata").toBe(0);
+      expect(await naFila(c, m), "sem linha órfã na fila").toBe(0);
+      await imediato(c); // o COMMIT simulado: o processador adiado da fila não pode tropeçar no card que sumiu
+      expect(await naFila(c, m)).toBe(0);
+    });
+  });
+
   it("sem o kanban automático ligado, ou com o card ainda no Planejamento, ou lançado: a fila não recebe nada", async () => {
     await withTx(async (c) => {
       await preparo(c);

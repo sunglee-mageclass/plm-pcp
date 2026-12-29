@@ -340,7 +340,7 @@ describe("itemEditavelAgora", () => {
       expect(itemEditavelAgora(k, com({ devBloqueado: true, compartilhadoBloqueado: true })), `${k} não olha dev/compartilhado`).toEqual({ editavel: true, motivo: null });
     }
     // dev-only → devBloqueado
-    for (const k of ["modelista_definido", "tecido_planejado", "cad_preenchido", "enviado_cad", "ficha_medida_anexada", "ref", "__sheet_dev"]) {
+    for (const k of ["modelista_definido", "tecido_planejado", "cad_preenchido", "enviado_cad", "ficha_medida_anexada", "ref", "ajustes_prova_resolvidos", "__sheet_dev"]) {
       expect(itemEditavelAgora(k, com({ devBloqueado: true })), k).toEqual(sem);
       expect(itemEditavelAgora(k, com({ planBloqueado: true, compartilhadoBloqueado: true })), `${k} não olha plan/compartilhado`).toEqual({ editavel: true, motivo: null });
     }
@@ -399,11 +399,19 @@ describe("itemEditavelAgora", () => {
 
   it("devBloqueado por FALTA DE PERMISSÃO de Dev (`podeEditarDev=false`) com o card enviado: motivo null — a frase de permissão prevalece sobre 'enviado'", () => {
     const t = com({ enviadoCad: true, devBloqueado: true, podeEditarDev: false });
-    for (const k of ["modelista_definido", "tecido_planejado", "grade_preenchida", "cad_preenchido", "ficha_medida_anexada", "enviado_cad", "ref", "__sheet_dev"]) {
+    for (const k of ["modelista_definido", "tecido_planejado", "grade_preenchida", "cad_preenchido", "ficha_medida_anexada", "enviado_cad", "ref", "ajustes_prova_resolvidos", "__sheet_dev"]) {
       expect(itemEditavelAgora(k, t), k).toEqual({ editavel: false, motivo: null });
     }
     // com a permissão (e o 'Editar' ainda não apertado) a causa é o envio
     expect(itemEditavelAgora("modelista_definido", { ...t, podeEditarDev: true })).toEqual({ editavel: false, motivo: "travado porque o card já foi enviado à Explosão" });
+  });
+
+  it("Ajustes resolvidos (seção Prova: `fieldset disabled={devBloqueado}`): só a classe Dev a trava — envio à Explosão (\"Editar\") e permissão; Reprovado, custo/preço fechado e as travas do Planejamento NÃO", () => {
+    const k = "ajustes_prova_resolvidos";
+    expect(itemEditavelAgora(k, com({ enviadoCad: true, devBloqueado: true, podeEditarDev: true }))).toEqual({ editavel: false, motivo: "travado porque o card já foi enviado à Explosão" });
+    expect(itemEditavelAgora(k, com({ enviadoCad: true, devBloqueado: true, podeEditarDev: false }))).toEqual({ editavel: false, motivo: null });
+    expect(itemEditavelAgora(k, com({ sheetSomenteLeitura: true }))).toEqual({ editavel: false, motivo: null });
+    expect(itemEditavelAgora(k, com({ reprovado: true, custoFechado: true, varejoFechado: true, planBloqueado: true, compartilhadoBloqueado: true }))).toEqual({ editavel: true, motivo: null });
   });
 
   it("outra tela e chave desconhecida/texto: editável, sem motivo — qualquer trava", () => {

@@ -209,8 +209,9 @@ export function seloCadSecao(i: {
   return seloDeSecao(i.linhas === 0, req, i.linhas === 0 ? undefined : informativo());
 }
 
-/** Prova (Dev :2836-2838). Vazia = 0 comentários abertos — decisão do dono 25/set: sem selo (sem requisito de
- *  kanban nesta seção, então nunca há âmbar a preservar). */
+/** Prova (Dev :2836-2838). Vazia = 0 comentários abertos — decisão do dono 25/set: sem selo. Desde o pós-F a seção tem o requisito
+ *  `ajustes_prova_resolvidos`, mas o selo dela segue SÓ este contador (UM selo; o requisito não tem âmbar próprio aqui: "N abertos" já diz
+ *  o que falta, e 0 abertos = requisito cumprido). */
 export function seloProva(abertos: number): SeloSecao | undefined {
   return abertos > 0 ? { tone: "info", texto: `${abertos} aberto${abertos > 1 ? "s" : ""}` } : undefined;
 }
