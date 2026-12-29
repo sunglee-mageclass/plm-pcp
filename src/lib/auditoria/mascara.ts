@@ -230,6 +230,8 @@ export const TABELA_POR_ENTIDADE: Record<string, string> = {
   "Mural": "mural_pedidos_troca",
   // CQ do PCP (Deploy F, 999900/999920): o Salvar, o Confirmar, o Reabrir e a Expedição desfeita (`_audit_acao`, entidade "CQ do PCP", tabela `producao_cq_pcp`)
   "CQ do PCP": "producao_cq_pcp",
+  // Comentários de "Ajustes na Prova" (pós-F, 999940): o `fn_audit` grava o NOME CRU da tabela como entidade (não está no `CASE` dele); sem esta linha a ficha trataria a tabela como de dinheiro e esconderia o texto do comentário
+  "modelo_prova_comentarios": "modelo_prova_comentarios",
 };
 
 /** A tabela da entidade; desconhecida = `null` (quem chama trata como tabela de dinheiro, falha fechado). */

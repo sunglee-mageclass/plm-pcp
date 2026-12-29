@@ -7,14 +7,19 @@
 --   (3) 3 gatilhos de fila em public.modelo_prova_comentarios (trg_kanban_fila_ins / _upd / _del, por STATEMENT, tabelas de transicao novas/antigas, funcao public.fn_kanban_fila_por_modelo() que ja existe):
 --       sem eles o kanban automatico nao reavalia o card quando alguem comenta, resolve, reabre ou exclui um ajuste (hoje a tabela so tem trg_colab_bump, e o bump de modelos.rev nao enfileira).
 --       Cada gatilho so e criado SE NAO EXISTIR (confere pg_trigger); um gatilho de mesmo nome com OUTRA forma (outra funcao, outro tipo, desligado) recusa a ida. A ida NUNCA apaga gatilho (o apagar fica so no _down_drop).
+--   (4) 1 gatilho de AUDITORIA na mesma tabela (audit_modelo_prova_comentarios: AFTER INSERT OR UPDATE OR DELETE, por LINHA, funcao padrao public.fn_audit(), o mesmo molde de audit_<tabela> das outras): comentar, resolver, reabrir e excluir um ajuste
+--       passam a deixar AUTOR e hora na Auditoria (regra do dono: toda acao deixa autor e hora; ate aqui a exclusao de um fio aberto passava sem rastro e, com este requisito, ela faz o card andar). Mesma regra de criacao: so SE NAO EXISTIR, outra forma recusa, nunca DROP na ida.
+--       Nenhum catalogo de rotulo muda: a area ja sai por prefixo (planejamento), o verbo e generico e o nome da entidade e o da tabela, como nas tabelas mural_*.
 -- EFEITO NA PRODUCAO: nenhum card muda de lugar por causa desta migration (nenhuma loja tem o requisito configurado). Quem configurar `ajustes_prova_resolvidos` numa coluna com o kanban automatico ligado vera cards com ajuste aberto
 --   recuarem (a previa do recalculo mostra antes). No modo manual o servidor nao exige requisito (regra P-234): vale so na tela.
--- JANELA DO DEPLOY: qualquer horario (2 CREATE OR REPLACE + CREATE TRIGGER, que pega SHARE ROW EXCLUSIVE breve em public.modelo_prova_comentarios; lock_timeout 1500 ms, 3 tentativas; 55P03 = nada mudou, repetir). Nao toca auth/storage/realtime.
--- DEPENDE DE: 999600 (o texto de ANTES das 2 funcoes e o que ela deixou) e de fn_kanban_fila_por_modelo / _kanban_enfileirar / _kanban_cond_na_comprado / prova_resolver existentes. Ordem: ... -> 999600 -> 999930 -> 999940 -> SITE (banco ANTES do site: o site novo conhece a chave).
+-- JANELA DO DEPLOY: qualquer horario (2 CREATE OR REPLACE + 4 CREATE TRIGGER, que pega SHARE ROW EXCLUSIVE breve em public.modelo_prova_comentarios; lock_timeout 1500 ms, 3 tentativas; 55P03 = nada mudou, repetir). Nao toca auth/storage/realtime.
+-- DEPENDE DE: 999600 (o texto de ANTES das 2 funcoes e o que ela deixou) e de fn_kanban_fila_por_modelo / _kanban_enfileirar / _kanban_cond_na_comprado / prova_resolver / fn_audit existentes. Ordem: ... -> 999600 -> 999930 -> 999940 -> SITE (banco ANTES do site: o site novo conhece a chave).
 -- LIFO COM A 999600 (IMPORTANTE): com ESTA viva, o _down da 999600 e o da 910000 RECUSAM (texto desconhecido nas 2 funcoes) e a IDA da 999600 tambem (a guarda dela so aceita o ANTES ou o DEPOIS dela). Soltar o freio dos obrigatorios
 --   (994000 -> 998600 -> 999500 -> 999600) depois desta exige desfazer ESTA antes (999940_down) e aplica-la de novo no fim. Nao ha edicao da 999600.
--- VOLTA: supabase/rollback/20261231999940_kanban_ajustes_prova_resolvidos_down.sql (FREIO: devolve as 2 funcoes ao texto de ANTES; os 3 gatilhos ficam, inertes - sem a chave no mapa o avaliador so enfileira um recalculo a mais) e, depois, em horario calmo e opcional,
---   supabase/rollback/20261231999940_kanban_ajustes_prova_resolvidos_down_drop.sql (o UNICO arquivo que apaga os gatilhos; trava auth/storage ate o COMMIT). LIFO: SITE -> _down -> (_down_drop). Com esta viva o _down_drop RECUSA.
+-- VOLTA: supabase/rollback/20261231999940_kanban_ajustes_prova_resolvidos_down.sql (FREIO: devolve as 2 funcoes ao texto de ANTES; os 4 gatilhos ficam no lugar e nao fazem mal: a fila so reavalia um card a mais e a auditoria segue gravando).
+--   ATENCAO: sem a chave no mapa, o avaliador deixa de devolve-la e a coluna do kanban que a EXIGE passa a travar TODO card dessa loja (chave ausente = nao cumprida) e o kanban automatico faz os cards recuarem em massa. Por isso o _down RECUSA enquanto alguma loja
+--   citar `ajustes_prova_resolvidos` em kanban_requisitos, revenda_kanban_requisitos ou kanban_requisitos_excecoes (tirar o requisito na Config da Loja antes), SALVO `SET app.confirmo_volta_ajustes_prova = 'sim'` (so para soltar e religar o freio dos obrigatorios, reaplicando esta logo em seguida).
+--   Depois, em horario calmo e opcional, supabase/rollback/20261231999940_kanban_ajustes_prova_resolvidos_down_drop.sql (o UNICO arquivo que apaga os 4 gatilhos; trava auth/storage ate o COMMIT). LIFO: SITE -> _down -> (_down_drop). Com esta viva o _down_drop RECUSA.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._avaliar_condicoes_kanban_core(uuid,uuid[])
@@ -35,8 +40,9 @@ DECLARE
   v text;
 BEGIN
   IF to_regprocedure('public.fn_kanban_fila_por_modelo()') IS NULL OR to_regprocedure('public._kanban_enfileirar(uuid[])') IS NULL
-     OR to_regprocedure('public._kanban_cond_na_comprado()') IS NULL OR to_regprocedure('public.prova_resolver(uuid,boolean)') IS NULL THEN
-    RAISE EXCEPTION 'posf9994_dep: faltam funcoes do kanban (fila, enfileirar, nao se aplica dos comprados) ou a RPC da prova - aplique antes as migrations delas' USING ERRCODE = 'P0001';
+     OR to_regprocedure('public._kanban_cond_na_comprado()') IS NULL OR to_regprocedure('public.prova_resolver(uuid,boolean)') IS NULL
+     OR to_regprocedure('public.fn_audit()') IS NULL THEN
+    RAISE EXCEPTION 'posf9994_dep: faltam funcoes do kanban (fila, enfileirar, nao se aplica dos comprados), a RPC da prova ou o gatilho padrao da Auditoria (fn_audit) - aplique antes as migrations delas' USING ERRCODE = 'P0001';
   END IF;
   IF to_regclass('public.modelo_prova_comentarios') IS NULL
      OR (SELECT count(*) FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = 'modelo_prova_comentarios' AND c.column_name IN ('modelo_id', 'parent_id', 'resolvido')) <> 3 THEN
@@ -58,15 +64,16 @@ BEGIN
     END IF;
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
-      ('trg_kanban_fila_ins', 4, NULL::text, 'novas'),
-      ('trg_kanban_fila_upd', 16, 'antigas', 'novas'),
-      ('trg_kanban_fila_del', 8, 'antigas', NULL::text)
-    ) AS x(nome, tipo, velha, nova) LOOP
+      ('trg_kanban_fila_ins', 4, NULL::text, 'novas', 'public.fn_kanban_fila_por_modelo()'),
+      ('trg_kanban_fila_upd', 16, 'antigas', 'novas', 'public.fn_kanban_fila_por_modelo()'),
+      ('trg_kanban_fila_del', 8, 'antigas', NULL::text, 'public.fn_kanban_fila_por_modelo()'),
+      ('audit_modelo_prova_comentarios', 29, NULL::text, NULL::text, 'public.fn_audit()')
+    ) AS x(nome, tipo, velha, nova, funcao) LOOP
     SELECT t.* INTO tg FROM pg_trigger t
      WHERE t.tgrelid = 'public.modelo_prova_comentarios'::regclass AND t.tgname = r.nome AND NOT t.tgisinternal;
     IF NOT FOUND THEN
       NULL; -- ausente: a ida o cria
-    ELSIF tg.tgfoid IS DISTINCT FROM 'public.fn_kanban_fila_por_modelo()'::regprocedure
+    ELSIF tg.tgfoid IS DISTINCT FROM to_regprocedure(r.funcao)
        OR tg.tgtype IS DISTINCT FROM r.tipo
        OR tg.tgenabled IS DISTINCT FROM 'O'
        OR tg.tgoldtable IS DISTINCT FROM r.velha
@@ -399,10 +406,11 @@ BEGIN
   FOR i IN 1..3 LOOP
     BEGIN
       FOR r IN SELECT * FROM (VALUES
-      ('trg_kanban_fila_ins', 4, NULL::text, 'novas'),
-      ('trg_kanban_fila_upd', 16, 'antigas', 'novas'),
-      ('trg_kanban_fila_del', 8, 'antigas', NULL::text)
-        ) AS x(nome, tipo, velha, nova) LOOP
+      ('trg_kanban_fila_ins'),
+      ('trg_kanban_fila_upd'),
+      ('trg_kanban_fila_del'),
+      ('audit_modelo_prova_comentarios')
+        ) AS x(nome) LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_trigger
                         WHERE tgrelid = 'public.modelo_prova_comentarios'::regclass
                           AND tgname = r.nome
@@ -411,8 +419,10 @@ BEGIN
             CREATE TRIGGER trg_kanban_fila_ins AFTER INSERT ON public.modelo_prova_comentarios REFERENCING NEW TABLE AS novas FOR EACH STATEMENT EXECUTE FUNCTION public.fn_kanban_fila_por_modelo();
           ELSIF r.nome = 'trg_kanban_fila_upd' THEN
             CREATE TRIGGER trg_kanban_fila_upd AFTER UPDATE ON public.modelo_prova_comentarios REFERENCING OLD TABLE AS antigas NEW TABLE AS novas FOR EACH STATEMENT EXECUTE FUNCTION public.fn_kanban_fila_por_modelo();
-          ELSE
+          ELSIF r.nome = 'trg_kanban_fila_del' THEN
             CREATE TRIGGER trg_kanban_fila_del AFTER DELETE ON public.modelo_prova_comentarios REFERENCING OLD TABLE AS antigas FOR EACH STATEMENT EXECUTE FUNCTION public.fn_kanban_fila_por_modelo();
+          ELSE
+            CREATE TRIGGER audit_modelo_prova_comentarios AFTER INSERT OR DELETE OR UPDATE ON public.modelo_prova_comentarios FOR EACH ROW EXECUTE FUNCTION public.fn_audit();
           END IF;
         END IF;
       END LOOP;
@@ -450,15 +460,16 @@ BEGIN
     RAISE EXCEPTION 'posf9994_pos: o ACL das 2 funcoes mudou' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('trg_kanban_fila_ins', 4, NULL::text, 'novas'),
-      ('trg_kanban_fila_upd', 16, 'antigas', 'novas'),
-      ('trg_kanban_fila_del', 8, 'antigas', NULL::text)
-    ) AS x(nome, tipo, velha, nova) LOOP
+      ('trg_kanban_fila_ins', 4, NULL::text, 'novas', 'public.fn_kanban_fila_por_modelo()'),
+      ('trg_kanban_fila_upd', 16, 'antigas', 'novas', 'public.fn_kanban_fila_por_modelo()'),
+      ('trg_kanban_fila_del', 8, 'antigas', NULL::text, 'public.fn_kanban_fila_por_modelo()'),
+      ('audit_modelo_prova_comentarios', 29, NULL::text, NULL::text, 'public.fn_audit()')
+    ) AS x(nome, tipo, velha, nova, funcao) LOOP
     SELECT t.* INTO tg FROM pg_trigger t
      WHERE t.tgrelid = 'public.modelo_prova_comentarios'::regclass AND t.tgname = r.nome AND NOT t.tgisinternal;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'posf9994_pos: gatilho % ausente em public.modelo_prova_comentarios', r.nome USING ERRCODE = 'P0001';
-    ELSIF tg.tgfoid IS DISTINCT FROM 'public.fn_kanban_fila_por_modelo()'::regprocedure
+    ELSIF tg.tgfoid IS DISTINCT FROM to_regprocedure(r.funcao)
        OR tg.tgtype IS DISTINCT FROM r.tipo
        OR tg.tgenabled IS DISTINCT FROM 'O'
        OR tg.tgoldtable IS DISTINCT FROM r.velha

@@ -38,7 +38,7 @@ const REQUISITOS_COMPRADOS: CampoManual = {
   ajuda: [
     p("A loja pode exigir qualquer campo do card como requisito de entrada de uma coluna do quadro. Entram informações gerais, fornecedor, REF e SKUs, equipe, materiais, insumos, preços, fechamentos, anexos, shooting e etapas de produção."),
     p("No Fluxo de Revenda (que vale para Produto Acabado e Produto Importado), a lista de requisitos mostra todos os campos do card. Os itens que não existem em produtos comprados (tecido, CAD, grade cortada e molde) aparecem como “não se aplica” e contam como cumpridos automaticamente."),
-    p("Entre os requisitos está o “Ajustes resolvidos”. Ele só passa quando não há nenhum ajuste da prova em aberto. Card sem nenhum comentário também passa. Com o kanban automático ligado, o card com ajuste em aberto fica parado (ou volta) até alguém marcar “Resolver” em Ajustes na Prova. Quem resolve é quem edita o Desenvolvimento."),
+    p("Entre os requisitos está o “Ajustes resolvidos”. Ele só passa quando não há nenhum ajuste da prova em aberto. Card sem nenhum comentário também passa. Com o kanban automático ligado, o card com ajuste em aberto fica parado (ou volta) até alguém marcar “Resolver” em Ajustes na Prova. Quem resolve é quem edita o Desenvolvimento. Comentar, resolver, reabrir e excluir um ajuste ficam na Auditoria, com quem fez e quando (inclusive quando o autor exclui um ajuste ainda em aberto)."),
     p("Em card já enviado à Explosão, use “Editar” para liberar a seção e poder resolver. Em produto comprado (Produto Acabado e Importado), a seção Ajustes na Prova pode estar escondida pelo Fluxo de Revenda: se houver ajuste em aberto, mostre a seção lá, em Config da Loja, para poder resolver."),
   ],
 };

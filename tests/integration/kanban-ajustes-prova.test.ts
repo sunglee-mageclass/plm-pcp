@@ -4,8 +4,11 @@
 //   (2) os 3 gatilhos de fila enfileiram o card em INSERT / UPDATE de `resolvido` / DELETE (por SQL direto E pelas 3 RPCs reais), e só com o kanban automático ligado e o card enviado;
 //   (3) o motor do kanban automático: coluna B exige a chave; card com fio aberto para em A; resolver leva a B; reabrir devolve a A (inclusive card já enviado à Explosão);
 //   (4) o mapa tem 62 chaves e o catálogo TS tem as mesmas; o mapa do corvo tem a linha da chave;
-//   (5) o ciclo: ida 2×, ACL, md5 DEPOIS, `_down` (os 2 md5 ANTES; os gatilhos ficam), `_down_drop` (recusa com a ida viva), re-ida; a guarda recusa gatilho de mesmo nome com outra forma e texto estranho;
-//   (6) a ida e o `_down` NÃO têm `DROP TRIGGER` (só o `_down_drop`).
+//   (5) o ciclo: ida 2×, ACL, md5 DEPOIS, `_down` (os 2 md5 ANTES; os 4 gatilhos ficam), `_down_drop` (recusa com a ida viva), re-ida; a guarda recusa gatilho de mesmo nome com outra forma e texto estranho;
+//   (6) a ida e o `_down` NÃO têm `DROP TRIGGER` (só o `_down_drop`);
+//   (7) rodada 1: o `_down` RECUSA enquanto uma loja exigir a chave (nas 3 colunas de requisitos), salvo `app.confirmo_volta_ajustes_prova = 'sim'`;
+//   (8) rodada 1: `modelo_prova_comentarios` tem o gatilho padrão de auditoria (`fn_audit`): comentar, resolver e excluir deixam autor e hora em `audit_log`;
+//   (9) rodada 1: `posfViva` exige o md5 do avaliador E o do mapa; estado misto = erro claro.
 // Rode com `POSF_TXN=1` como o resto do plano; este arquivo também aplica a 999940 sozinho (idempotente), então passa sem a variável.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
@@ -274,7 +277,7 @@ describe.skipIf(!RODA)("pós-F T1 — os gatilhos de fila", () => {
     });
   });
 
-  it("excluir o card com fio aberto (cascata do FK): os 3 gatilhos disparam sem erro e a fila não guarda linha de card que não existe mais", async () => {
+  it("excluir o card com fio aberto (cascata do FK): os 4 gatilhos disparam sem erro e a fila não guarda linha de card que não existe mais", async () => {
     await withTx(async (c) => {
       await preparo(c);
       await quadro(c);
@@ -284,7 +287,12 @@ describe.skipIf(!RODA)("pós-F T1 — os gatilhos de fila", () => {
       await comentario(c, m, { parent: f });
       await comentario(c, m);
       await limpaFila(c);
+      const falhas = async (): Promise<number> => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_falhas")).n);
+      const falhasAntes = await falhas();
       await semJwt(c, () => c.query("DELETE FROM public.modelos WHERE id = $1", [m]));
+      // o gatilho de auditoria também dispara na cascata (1 `excluir` por comentário) e não cai em `audit_falhas`
+      expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log WHERE tabela = 'modelo_prova_comentarios' AND modelo_id = $1 AND acao = 'excluir'", [m])).n), "auditoria da cascata").toBe(3);
+      expect(await falhas(), "a auditoria da cascata não falhou").toBe(falhasAntes);
       expect((await c.query("SELECT 1 FROM public.modelo_prova_comentarios WHERE modelo_id = $1", [m])).rowCount, "os comentarios saíram na cascata").toBe(0);
       expect(await naFila(c, m), "sem linha órfã na fila").toBe(0);
       await imediato(c); // o COMMIT simulado: o processador adiado da fila não pode tropeçar no card que sumiu
@@ -395,13 +403,13 @@ describe.skipIf(!RODA)("pós-F T1 — o mapa e o catálogo", () => {
 });
 
 describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas", () => {
-  it("ida 2x (a 2a nao recria gatilho); ACL; md5 DEPOIS; _down devolve os 2 md5 ANTES e os gatilhos ficam; _down_drop recusa com a ida viva; _down + _down_drop; re-ida", async () => {
+  it("ida 2x (a 2a nao recria gatilho); ACL; md5 DEPOIS; _down devolve os 2 md5 ANTES e os 4 gatilhos ficam; _down_drop recusa com a ida viva; _down + _down_drop; re-ida", async () => {
     await withTx(async (c) => {
       await preparo(c);
       const { core, mapa } = POSF_940.md5;
       // ida 2×: a 2ª não recria gatilho (mesmos oids) e o resultado é o mesmo
       const antes = await oidsGatilhos(c);
-      expect(antes).toHaveLength(3);
+      expect(antes, "3 de fila + 1 de auditoria").toHaveLength(4);
       try {
         await aplicarArquivo(c, POSF_940.mig);
       } finally {
@@ -424,22 +432,22 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       }
       // _down_drop recusa enquanto a ida está viva
       expect((await erro(c, () => aplicarArquivo(c, POSF_940.downDrop)))?.msg).toMatch(/posf9994_dd: rode 20261231999940_kanban_ajustes_prova_resolvidos_down antes/);
-      expect(await posfGatilhos(c), "a recusa não apagou gatilho").toBe(3);
+      expect(await posfGatilhos(c), "a recusa não apagou gatilho").toBe(4);
       // _down (2×): os 2 md5 ANTES; os gatilhos ficam
       await aplicarArquivo(c, POSF_940.down);
       await aplicarArquivo(c, POSF_940.down);
       expect(await md5Fn(c, SIG_CORE)).toBe(core.antes);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.antes);
-      expect(await posfGatilhos(c), "o _down não toca gatilho").toBe(3);
+      expect(await posfGatilhos(c), "o _down não toca gatilho").toBe(4);
       expect(await posfViva(c)).toBe(false);
       // sem a chave no mapa o card volta a ter 61 chaves
       const m = await card(c);
       expect(Object.keys(await avaliar(c, m))).not.toContain(KEY);
-      // _down_drop (2×): apaga os 3 gatilhos
+      // _down_drop (2×): apaga os 4 gatilhos (3 de fila + o de auditoria)
       await aplicarArquivo(c, POSF_940.downDrop);
       await aplicarArquivo(c, POSF_940.downDrop);
       expect(await posfGatilhos(c)).toBe(0);
-      // re-ida: tudo de novo, com os md5 exatos e os 3 gatilhos
+      // re-ida: tudo de novo, com os md5 exatos e os 4 gatilhos
       try {
         await aplicarArquivo(c, POSF_940.mig);
       } finally {
@@ -447,7 +455,7 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       }
       expect(await md5Fn(c, SIG_CORE)).toBe(core.depois);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
-      expect(await posfGatilhos(c)).toBe(3);
+      expect(await posfGatilhos(c)).toBe(4);
     });
   });
 
@@ -456,6 +464,7 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       await preparo(c);
       const { core, mapa } = POSF_940.md5;
       const defMapa = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG_MAPA])).d;
+      const defAv = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG_CORE])).d;
       // texto estranho no mapa: a ida e o _down recusam (P0001 posf9994_fn / posf9994_down) e nada muda
       await c.query("CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $f$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $f$");
       const estranho = await md5Fn(c, SIG_MAPA);
@@ -471,6 +480,8 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       await c.query(defMapa); // mapa de novo no DEPOIS, core no ANTES
       expect(await md5Fn(c, SIG_CORE)).toBe(core.antes);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
+      // o helper nao adivinha: avaliador no ANTES + mapa no DEPOIS = erro claro (nem "viva", nem "nao viva")
+      await expect(posfViva(c)).rejects.toThrow(/a 999940 esta em ESTADO MISTO nesta txn \(no DEPOIS: public\._corvo_mapa_permissao\(\); fora do DEPOIS: public\._avaliar_condicoes_kanban_core/);
       try {
         await aplicarArquivo(c, POSF_940.mig);
       } finally {
@@ -478,6 +489,13 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       }
       expect(await md5Fn(c, SIG_CORE)).toBe(core.depois);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
+      expect(await posfViva(c), "a ida completou o resto: viva de novo").toBe(true);
+      // o outro estado misto (avaliador no DEPOIS, mapa no ANTES) tambem e erro claro
+      await aplicarArquivo(c, POSF_940.down);
+      await c.query(defAv);
+      await expect(posfViva(c)).rejects.toThrow(/ESTADO MISTO nesta txn \(no DEPOIS: public\._avaliar_condicoes_kanban_core/);
+      expect(await md5Fn(c, SIG_CORE)).toBe(core.depois);
+      expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.antes);
     });
   });
 
@@ -496,8 +514,170 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       await c.query("DROP TRIGGER trg_kanban_fila_del ON public.modelo_prova_comentarios");
       await c.query("CREATE TRIGGER trg_kanban_fila_del AFTER DELETE ON public.modelo_prova_comentarios REFERENCING OLD TABLE AS antigas FOR EACH STATEMENT EXECUTE FUNCTION public._posf_gatilho_outro()");
       expect((await erro(c, () => aplicarArquivo(c, POSF_940.mig)))?.msg).toMatch(/posf9994_gat: o gatilho trg_kanban_fila_del .* outra forma/);
-      expect((await erro(c, () => aplicarArquivo(c, POSF_940.downDrop)))?.msg).toMatch(/posf9994_dd: o gatilho trg_kanban_fila_del .* nao e o da fila do kanban - nao apago/);
-      expect(await posfGatilhos(c), "nenhum gatilho foi apagado pela recusa").toBe(3);
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.downDrop)))?.msg).toMatch(/posf9994_dd: o gatilho trg_kanban_fila_del .* nao e o desta frente \(fila do kanban ou auditoria\) - nao apago/);
+      expect(await posfGatilhos(c), "nenhum gatilho foi apagado pela recusa").toBe(4);
+    });
+  });
+});
+
+describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma loja exigir a chave", () => {
+  const COLUNAS = ["kanban_requisitos", "revenda_kanban_requisitos", "kanban_requisitos_excecoes"] as const;
+  const poeChave = (c: Client, col: (typeof COLUNAS)[number], valor: unknown): Promise<unknown> =>
+    semJwt(c, () => c.query(`UPDATE public.tenant_config SET ${col} = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(valor)]));
+  const override = (c: Client, v: string): Promise<unknown> => c.query("SELECT set_config('app.confirmo_volta_ajustes_prova', $1, true)", [v]);
+  const estado = async (c: Client): Promise<string> => `${await md5Fn(c, SIG_CORE)}|${await md5Fn(c, SIG_MAPA)}|${await posfGatilhos(c)}`;
+
+  it("com a chave citada em qualquer das 3 colunas o _down recusa (P0001, nada muda); com a loja limpa passa", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await quadro(c); // zera as 3 colunas da Loja Teste (a chave de `kanban_requisitos` só entra abaixo)
+      const vivo = await estado(c);
+      for (const col of COLUNAS) {
+        await poeChave(c, col, { etapa_b: [KEY] });
+        const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
+        expect(e?.code, col).toBe("P0001");
+        expect(e?.msg, col).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); tire o requisito na Config da Loja antes`));
+        expect(await estado(c), `${col}: a recusa não mudou nada`).toBe(vivo);
+        await poeChave(c, col, {});
+      }
+      // a chave só como TEXTO de outra coisa (sem as aspas exatas) não conta: o `_down` passa
+      await poeChave(c, "kanban_requisitos", { etapa_b: [`${KEY}_outra`] });
+      await aplicarArquivo(c, POSF_940.down);
+      expect(await posfViva(c)).toBe(false);
+    });
+  });
+
+  it("o override app.confirmo_volta_ajustes_prova = 'sim' deixa o _down passar (só o 'sim' exato); o roteiro do freio reaplica a 999940 logo depois", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await quadro(c);
+      const { core, mapa } = POSF_940.md5;
+      await poeChave(c, "kanban_requisitos", { etapa_a: ["data_aprovacao"], etapa_b: [KEY] });
+      for (const v of ["", "nao", "SIM", "true"]) {
+        await override(c, v);
+        expect((await erro(c, () => aplicarArquivo(c, POSF_940.down)))?.msg, `override '${v}'`).toMatch(/posf9994_down: ajustes_prova_resolvidos em uso em/);
+      }
+      await override(c, "sim");
+      try {
+        await aplicarArquivo(c, POSF_940.down);
+      } finally {
+        await zeraTravas(c);
+      }
+      expect(await md5Fn(c, SIG_CORE), "o override soltou a volta: avaliador no ANTES").toBe(core.antes);
+      expect(await md5Fn(c, SIG_MAPA), "mapa no ANTES").toBe(mapa.antes);
+      expect(await posfGatilhos(c), "os 4 gatilhos ficam").toBe(4);
+      // o dado da loja NÃO foi tocado (o requisito continua lá): a volta é só texto de função
+      expect(
+        (await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.tenant_config WHERE tenant_id = $1 AND kanban_requisitos::text LIKE '%\"ajustes_prova_resolvidos\"%'", [T])).n,
+      ).toBe("1");
+      // religar a 999940 (o roteiro: override -> 999940_down -> freio/999600 -> 999940 de novo): a ida não olha o override e volta tudo
+      await override(c, "");
+      try {
+        await aplicarArquivo(c, POSF_940.mig);
+      } finally {
+        await zeraTravas(c);
+      }
+      expect(await md5Fn(c, SIG_CORE)).toBe(core.depois);
+      expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
+      expect(await posfViva(c)).toBe(true);
+      // sem o override o _down volta a recusar (a guarda é literal: recusa também o replay idempotente enquanto a chave estiver citada)
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.down)))?.msg).toMatch(/posf9994_down: ajustes_prova_resolvidos em uso em/);
+    });
+  });
+
+  it("outra loja (outro tenant) que cita a chave também faz o _down recusar, e a mensagem diz qual", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await quadro(c);
+      const outro = await um<{ id: string }>(c, "SELECT tenant_id AS id FROM public.tenant_config WHERE tenant_id <> $1 ORDER BY tenant_id LIMIT 1", [T]);
+      expect(outro, "a cópia local tem mais de uma loja").toBeTruthy();
+      await semJwt(c, () => c.query("UPDATE public.tenant_config SET kanban_requisitos = $2::jsonb WHERE tenant_id = $1", [outro.id, JSON.stringify({ etapa_b: [KEY] })]));
+      const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
+      expect(e?.msg).toContain(`(${outro.id})`);
+    });
+  });
+});
+
+describe.skipIf(!RODA)("pós-F T1 (rodada 1) — auditoria de `modelo_prova_comentarios` (gatilho padrão fn_audit)", () => {
+  const linhas = async (c: Client, registro: string): Promise<{ acao: string; user_id: string | null; modelo_id: string | null; tabela: string | null; tenant_id: string }[]> =>
+    (
+      await c.query(
+        "SELECT acao, user_id, modelo_id, tabela, tenant_id FROM public.audit_log WHERE tabela = 'modelo_prova_comentarios' AND registro_id = $1 ORDER BY acao",
+        [registro],
+      )
+    ).rows;
+
+  it("o gatilho é o padrão da casa (fn_audit, AFTER INSERT OR UPDATE OR DELETE, por linha, ligado)", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      const t = await um<{ tgtype: number; fn: string; ativo: string; args: number }>(
+        c,
+        `SELECT t.tgtype::int AS tgtype, p.oid::regprocedure::text AS fn, t.tgenabled::text AS ativo, t.tgnargs::int AS args
+           FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE t.tgrelid = $1::regclass AND t.tgname = $2`,
+        [POSF_940.tabela, POSF_940.gatilhoAuditoria],
+      );
+      expect(t).toEqual({ tgtype: 29, fn: "fn_audit()", ativo: "O", args: 0 });
+      // os 2 padrões vizinhos (mural_*) têm a MESMA forma: o gatilho novo não inventa
+      const vizinho = await um<{ tgtype: number }>(c, "SELECT t.tgtype::int AS tgtype FROM pg_trigger t WHERE t.tgname = 'audit_modelos' AND NOT t.tgisinternal");
+      expect(vizinho.tgtype).toBe(29);
+    });
+  });
+
+  it("comentar, resolver, reabrir e excluir (as 3 RPCs reais) deixam autor, hora e o card em audit_log; o excluir do fio ABERTO também", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      const m = await card(c, { enviado: true, status: "entrada" });
+      const f = await rpc<string>(c, "SELECT public.prova_comentar($1, 'ajuste auditado', NULL) AS v", [m]);
+      let l = await linhas(c, f);
+      expect(l.map((x) => x.acao), "comentar").toEqual(["criar"]);
+      expect(l[0]).toMatchObject({ user_id: USER_TESTE, modelo_id: m, tabela: "modelo_prova_comentarios", tenant_id: T });
+      await rpc(c, "SELECT public.prova_resolver($1, true) AS v", [f]);
+      await rpc(c, "SELECT public.prova_resolver($1, false) AS v", [f]);
+      l = await linhas(c, f);
+      expect(l.filter((x) => x.acao === "editar"), "resolver e reabrir: 1 linha por UPDATE").toHaveLength(2);
+      expect(l.filter((x) => x.acao === "editar").every((x) => x.user_id === USER_TESTE && x.modelo_id === m)).toBe(true);
+      // o fio continua ABERTO: o autor o exclui e a exclusão fica no rastro (antes era invisível)
+      await rpc(c, "SELECT public.prova_excluir($1) AS v", [f]);
+      expect((await c.query("SELECT 1 FROM public.modelo_prova_comentarios WHERE id = $1", [f])).rowCount, "o fio saiu").toBe(0);
+      l = await linhas(c, f);
+      const ex = l.filter((x) => x.acao === "excluir");
+      expect(ex, "excluir deixa 1 linha").toHaveLength(1);
+      expect(ex[0]).toMatchObject({ user_id: USER_TESTE, modelo_id: m, tenant_id: T });
+      // hora: a linha tem carimbo de agora
+      const hora = await um<{ ok: boolean }>(c, "SELECT bool_and(created_at >= now() - interval '1 minute') AS ok FROM public.audit_log WHERE tabela = 'modelo_prova_comentarios' AND registro_id = $1", [f]);
+      expect(hora.ok).toBe(true);
+    });
+  });
+
+  it("com o _down aplicado o gatilho de auditoria continua gravando; depois do _down_drop a exclusão volta a não deixar rastro", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      const m = await card(c, { enviado: true, status: "entrada" });
+      await aplicarArquivo(c, POSF_940.down);
+      const f1 = await rpc<string>(c, "SELECT public.prova_comentar($1, 'depois do _down', NULL) AS v", [m]);
+      expect((await linhas(c, f1)).map((x) => x.acao), "o _down não toca o gatilho de auditoria").toEqual(["criar"]);
+      await aplicarArquivo(c, POSF_940.downDrop);
+      const f2 = await rpc<string>(c, "SELECT public.prova_comentar($1, 'depois do _down_drop', NULL) AS v", [m]);
+      expect(await linhas(c, f2), "sem o gatilho, sem rastro (o estado de antes da frente)").toEqual([]);
+    });
+  });
+
+  it("gatilho de auditoria DESLIGADO, ou de outra função, recusa a ida; o _down_drop não apaga o de outro dono", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await c.query(`ALTER TABLE public.modelo_prova_comentarios DISABLE TRIGGER ${POSF_940.gatilhoAuditoria}`);
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.mig)))?.msg).toMatch(/posf9994_gat: o gatilho audit_modelo_prova_comentarios .* outra forma/);
+    });
+    await withTx(async (c) => {
+      await preparo(c);
+      await aplicarArquivo(c, POSF_940.down);
+      await c.query("CREATE FUNCTION public._posf_audit_outro() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; END $f$");
+      await c.query(`DROP TRIGGER ${POSF_940.gatilhoAuditoria} ON public.modelo_prova_comentarios`);
+      await c.query(`CREATE TRIGGER ${POSF_940.gatilhoAuditoria} AFTER INSERT OR DELETE OR UPDATE ON public.modelo_prova_comentarios FOR EACH ROW EXECUTE FUNCTION public._posf_audit_outro()`);
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.mig)))?.msg).toMatch(/posf9994_gat: o gatilho audit_modelo_prova_comentarios .* outra forma/);
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.downDrop)))?.msg).toMatch(/posf9994_dd: o gatilho audit_modelo_prova_comentarios .* nao e o desta frente \(fila do kanban ou auditoria\) - nao apago/);
+      expect(await posfGatilhos(c), "nada foi apagado pela recusa").toBe(4);
     });
   });
 });
@@ -514,7 +694,19 @@ describe.skipIf(!RODA)("pós-F T1 — arquivos", () => {
     const ida = le(POSF_940.mig);
     const { core, mapa } = POSF_940.md5;
     for (const h of [core.antes, core.depois, mapa.antes, mapa.depois]) expect(ida, h).toContain(h);
-    // `RAISE` que vira erro de API é só ASCII (o corpo do core guarda 1 travessão antigo, num comentário, que o md5 de hoje exige)
-    for (const m of ida.matchAll(/RAISE EXCEPTION '([^']*)'/g)) expect(/^[\x20-\x7e]*$/.test(m[1]), m[1]).toBe(true);
+    // `RAISE` que vira erro de API é só ASCII (o corpo do core guarda 1 travessão antigo, num comentário, que o md5 de hoje exige); vale para os 3 arquivos
+    for (const rel of [POSF_940.mig, POSF_940.down, POSF_940.downDrop]) {
+      const msgs = [...le(rel).matchAll(/RAISE EXCEPTION\s+'((?:[^']|'')*)'/g)];
+      expect(msgs.length, rel).toBeGreaterThan(0);
+      for (const m of msgs) expect(/^[\x20-\x7e]*$/.test(m[1]), `${rel}: ${m[1]}`).toBe(true);
+    }
+  });
+
+  it("o gatilho de auditoria: criado na ida (sem DROP), e só o _down_drop o apaga; o _down cita o override e o texto não diz que o gatilho/requisito fica 'inerte'", () => {
+    expect(le(POSF_940.mig)).toMatch(/CREATE TRIGGER audit_modelo_prova_comentarios AFTER INSERT OR DELETE OR UPDATE ON public\.modelo_prova_comentarios FOR EACH ROW EXECUTE FUNCTION public\.fn_audit\(\)/);
+    expect(le(POSF_940.downDrop)).toMatch(/DROP\s+TRIGGER\s+IF\s+EXISTS\s+audit_modelo_prova_comentarios/);
+    const down = le(POSF_940.down);
+    expect(down).toContain("app.confirmo_volta_ajustes_prova");
+    for (const rel of [POSF_940.mig, POSF_940.down, POSF_940.downDrop]) expect(le(rel), rel).not.toMatch(/inerte/i);
   });
 });

@@ -242,6 +242,15 @@ describe("linhas do Histórico do produto (qualquer ação do registro): entidad
     for (const [entidade, tabela] of achados) expect(TABELA_POR_ENTIDADE[entidade], entidade).toBe(tabela);
   });
 
+  it("Ajustes na Prova (pós-F, 999940): o `fn_audit` grava o nome cru da tabela; a ficha o conhece e NÃO esconde o texto do comentário de quem não vê custos", () => {
+    expect(tabelaDaEntidade("modelo_prova_comentarios")).toBe("modelo_prova_comentarios");
+    expect(TABELAS_DINHEIRO as readonly string[]).not.toContain("modelo_prova_comentarios");
+    expect(valorEscondidoNaFicha("modelo_prova_comentarios", "texto", { de: null, para: "ajustar a barra" })).toBe(false);
+    expect(valorEscondidoNaFicha("modelo_prova_comentarios", "resolvido", { de: false, para: true })).toBe(false);
+    // controle: entidade que o site não conhece continua escondendo
+    expect(valorEscondidoNaFicha("tabela_desconhecida_xyz", "texto", { de: null, para: "x" })).toBe(true);
+  });
+
   it("Grade (E2, `_audit_acao` da grade do card e da Explosão): o nome é um só no site (tabela do card) e o registro serve às duas tabelas em que é gravado, sem esconder a quantidade de quem não vê custos", () => {
     // O site só tem a ENTIDADE da linha: "Grade" = `modelo_grades` (a grade do card, como "Grade programada"). A mesma entidade também é gravada com a tabela `cad_grades` (grade planejada e
     // real provisória da Explosão: 999720 e o desfazer da 999760); o resultado para a ficha não depende da tabela, porque a chave é SEMPRE o rótulo `Grade v<n> <tamanho>` e nenhuma das duas é tabela de dinheiro.
