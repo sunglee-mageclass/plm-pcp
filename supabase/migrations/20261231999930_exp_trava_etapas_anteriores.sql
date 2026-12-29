@@ -2,32 +2,34 @@
 -- Enquanto o recebimento da Expedicao (controle_qualidade.status = 'confirmado') de um produto INTERNO esta confirmado, o BANCO recusa (P0001, mensagem 'exp_recebimento_confirmado: ...'):
 --   * mudar os servicos ate a costura (incluir, excluir, desativar, trocar de servico, datas, quantidades, grade por tamanho, destrinchar) - gatilho trg_zz_exp_trava_servico;
 --   * mudar a Explosao/corte (salvar, enviar, metragem, separar aviamento, enviar etiqueta, baixar tecido, reverter o corte) - gancho no _explosao_check_rev e no reverter_corte_tecido;
---   * mudar o material, o BOM e a grade planejada (do CAD e do proprio card) - retrato em salvar_card_planejamento e salvar_cad_completo (compara antes e depois do Salvar);
+--   * mudar o material, o BOM e a grade planejada (do CAD e do proprio card) - retrato em salvar_card_planejamento, salvar_cad_completo e salvar_modelo_bom (compara antes e depois do Salvar);
 --   * trocar a ORIGEM do produto (congelada, em qualquer direcao) - gatilho trg_zz_exp_trava_origem;
 --   * "Devolver ao Desenvolvimento" - gatilho trg_zz_exp_trava_devolucao (so produto interno).
--- E o 1o Confirmar de um produto interno (salvar_cq com _confirmar) so passa com o corte enviado e todos os servicos ate a costura finalizados (exp_pre_nao_finalizado:).
+-- E o 1o Confirmar de um produto interno (salvar_cq com _confirmar) so passa com o card enviado ao corte (modelos.enviado_cad), o corte enviado e todos os servicos ate a costura finalizados (exp_pre_nao_finalizado:).
 -- Fora da trava, de proposito: servicos pos-costura, o Salvar da propria Expedicao (o salvar_cq liga a marca app.exp_trava_expedicao='1' so enquanto grava o recebimento no bloco-fonte), colunas LIVRES
 -- dos servicos (responsavel, preco, desconto, multa, parcelas, observacao, NF, materiais enviados, peca de foto, M.O.), a Grade Real, o que a baixa grava, preco/custo, revenda e importado, e a loja de outra pessoa.
 --
 -- O QUE FAZ (ordem do arquivo):
---   1) guarda: objetos de que depende; md5 das 5 funcoes redefinidas (ANTES ou DEPOIS), das 4 neutralizaveis (DEPOIS ou NEUTRO ou ausente) e das 4 auxiliares (DEPOIS ou ausente); gatilho de mesmo nome
---      com outra definicao = recusa; guarda a ACL das 5 redefinidas para conferir no fim (CREATE OR REPLACE nao mexe nela e esta migration nao tem GRANT nem REVOKE nelas).
+--   1) guarda: objetos de que depende; md5 das 6 funcoes redefinidas (ANTES ou DEPOIS), das 4 neutralizaveis (DEPOIS ou NEUTRO ou ausente) e das 4 auxiliares (DEPOIS ou ausente); gatilho de mesmo nome
+--      com outra definicao = recusa; guarda a ACL das 6 redefinidas para conferir no fim (CREATE OR REPLACE nao mexe nela e esta migration nao tem GRANT nem REVOKE nelas).
 --   2) 8 funcoes novas (DEFINER, search_path = public, EXECUTE fechado para PUBLIC, anon e authenticated): _exp_recebimento_confirmado_origem, _exp_recebimento_confirmado, _exp_trava_exigir,
 --      _exp_pre_finalizado, _exp_explosao_retrato, fn_exp_trava_servico, fn_exp_trava_origem, fn_exp_trava_devolucao.
---   3) 5 funcoes redefinidas pelo texto vivo mais um gancho cada: _explosao_check_rev, reverter_corte_tecido, salvar_cq, salvar_card_planejamento, salvar_cad_completo.
+--   3) 6 funcoes redefinidas pelo texto vivo mais um gancho cada: _explosao_check_rev, reverter_corte_tecido, salvar_cq, salvar_card_planejamento, salvar_cad_completo, salvar_modelo_bom.
 --   4) 3 gatilhos BEFORE (nome com zz: rodam depois dos BEFORE que mudam NEW): trg_zz_exp_trava_servico (INSERT/UPDATE/DELETE em producao_terceirizados), trg_zz_exp_trava_origem (UPDATE OF origem em modelos),
 --      trg_zz_exp_trava_devolucao (UPDATE OF enviado_cad em modelos). Idempotente: gatilho que ja existe nao e recriado.
---   5) pos-condicoes: md5 das 13, ACL das 5 igual a de antes, as 8 novas sem EXECUTE para anon/authenticated/PUBLIC, os 3 gatilhos de pe.
--- Chaves (ordem unica card -> CAD -> blocos): salvar_cq pega a do CAD (a mesma de salvar_terceirizados); salvar_cad_completo pega as 2 do Salvar do card (cad:modelo_id, depois a de cada CAD).
+--   5) pos-condicoes: md5 das 14, ACL das 6 igual a de antes, as 8 novas sem EXECUTE para anon/authenticated/PUBLIC, os 3 gatilhos de pe.
+-- Chaves (ordem unica corte_tenant -> card -> CAD -> linha do CQ -> linha do card -> blocos): salvar_cq pega a do CAD (a mesma de salvar_terceirizados), depois a LINHA do CQ (FOR UPDATE) e a LINHA do card (FOR SHARE, ate o fim
+--   da transacao): e o que enfileira o 1o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento (os 2 gatilhos leem o CQ e a origem sem chave propria; a linha do card e travada pelo proprio UPDATE).
+--   salvar_cad_completo e salvar_modelo_bom pegam as 2 do Salvar do card (cad:modelo_id, depois a de cada CAD).
 -- A recusa desfaz a chamada inteira (nada grava): o retrato e a conferencia vem DEPOIS do que a funcao ja fez.
 --
 -- DEPENDENCIAS: _salvar_cq_core, _salvar_cad_completo_core, _seg_exige_pagina, get_user_tenant_id, is_super_admin e as tabelas citadas. Outro texto das funcoes, ou gatilho de mesmo nome com outra definicao = recusa (nada e mudado).
 -- DEPLOY: banco ANTES do site. Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. Sem o site novo nada muda na tela (a tela so passa a travar os campos com a Tarefa 3).
 -- TRAVAS / JANELA: CREATE OR REPLACE FUNCTION (catalogo) e 3 CREATE TRIGGER: SHARE ROW EXCLUSIVE em producao_terceirizados e em modelos por milissegundos (bloqueia gravacao, nao leitura; a previa usa estas
 --   tabelas). lock_timeout 1500ms: 55P03/40P01 = nada mudou, rode de novo. Idempotente: aplicar de novo nao muda nada.
--- VOLTA (LIFO): SITE -> supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down.sql (FREIO: as 5 voltam ao texto de ANTES, os 3 gatilhos e 4 funcoes ficam NEUTROS e inertes, nenhuma trava de tabela)
+-- VOLTA (LIFO): SITE -> supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down.sql (FREIO: as 6 voltam ao texto de ANTES, os 3 gatilhos e 4 funcoes ficam NEUTROS e inertes, nenhuma trava de tabela)
 --   -> os inversos das outras frentes (as guardas deles fixam o texto de ANTES); opcional e em horario calmo: ..._down_drop.sql (DROP TRIGGER x3 + DROP FUNCTION x8).
---   ATENCAO: com a 999930 VIVA os _down da S3b, do Mod T1, da S3c e da 999730 RECUSAM (as 5 funcoes estao no texto novo): o _down desta vem ANTES deles.
+--   ATENCAO: com a 999930 VIVA os _down da S3b, do Mod T1, da S3c e da 999730 RECUSAM (as 6 funcoes estao no texto novo): o _down desta vem ANTES deles.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._explosao_check_rev(uuid,integer)
 --       ANTES  8ebef8fdeafdc55fcb6d8616cd9b58c7
@@ -37,13 +39,16 @@
 --       DEPOIS e9b3a66b51f9577375ae8ea3bfb61e1b
 --   public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)
 --       ANTES  a8a4e3897521959ed703a3ed3334d2a1
---       DEPOIS 6fd2c7cdc44ebbce64bd654a1e0078e0
+--       DEPOIS c44a00372b2b120a14660ff98d40fd4e
 --   public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)
 --       ANTES  16e639b95b1c66c3d6120a4b951c0256
 --       DEPOIS d16a2ec820a573aef6733206c234a98f
 --   public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
 --       ANTES  eba98c3bed577eedfdb5aad91a8a9b50
 --       DEPOIS 88d3b04bbe4202faa879cbf067e0f06e
+--   public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)
+--       ANTES  52dea1d74aefeb293904fb22782ed541
+--       DEPOIS 938a4ee6b9bf021f3452247481858931
 --   public.fn_exp_trava_servico()
 --       DEPOIS 2d851747dc2690a3ec146203be7ce557
 --       NEUTRO 8691626bedca81cf94f26edf42fb9092
@@ -97,13 +102,14 @@ BEGIN
      OR to_regprocedure('public.is_super_admin()') IS NULL THEN
     RAISE EXCEPTION 'exptrava999930_dep: objeto de que a 999930 depende ausente (nada foi mudado)' USING ERRCODE = 'P0001';
   END IF;
-  -- as 5 que a ida redefine: o texto de ANTES (esta migration ainda nao rodou) ou o DEPOIS (rodou)
+  -- as 6 que a ida redefine: o texto de ANTES (esta migration ainda nao rodou) ou o DEPOIS (rodou)
   FOR g IN SELECT * FROM (VALUES
       ('public._explosao_check_rev(uuid,integer)', '8ebef8fdeafdc55fcb6d8616cd9b58c7', '1bd0939e819ce56b20e0293c0c0fff41'),
       ('public.reverter_corte_tecido(uuid)', '4d396d24df2de754981e39eac12a64ac', 'e9b3a66b51f9577375ae8ea3bfb61e1b'),
-      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', '6fd2c7cdc44ebbce64bd654a1e0078e0'),
+      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', 'c44a00372b2b120a14660ff98d40fd4e'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256', 'd16a2ec820a573aef6733206c234a98f'),
-      ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50', '88d3b04bbe4202faa879cbf067e0f06e')
+      ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50', '88d3b04bbe4202faa879cbf067e0f06e'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541', '938a4ee6b9bf021f3452247481858931')
     ) AS t(sig, antes, depois) LOOP
     IF to_regprocedure(g.sig) IS NULL THEN
       RAISE EXCEPTION 'exptrava999930_dep: % ausente (nada foi mudado)', g.sig USING ERRCODE = 'P0001';
@@ -153,8 +159,8 @@ BEGIN
       RAISE EXCEPTION 'exptrava999930_gat: o gatilho % ja existe em % com outra definicao - outra frente mexeu (nada foi mudado)', g.nome, g.tabela USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  -- a ACL das 5 redefinidas, para conferir no fim (esta migration nao faz GRANT nem REVOKE nelas)
-  PERFORM set_config('app.exp_trava_acl_antes', (SELECT coalesce(jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')), '{}'::jsonb)::text FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)')])), true);
+  -- a ACL das 6 redefinidas, para conferir no fim (esta migration nao faz GRANT nem REVOKE nelas)
+  PERFORM set_config('app.exp_trava_acl_antes', (SELECT coalesce(jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')), '{}'::jsonb)::text FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)')])), true);
 END
 $guarda$;
 
@@ -384,7 +390,7 @@ END
 $function$;
 REVOKE EXECUTE ON FUNCTION public._exp_trava_exigir(uuid) FROM PUBLIC, anon, authenticated;
 
--- ---------------------------------------------------------------------------------------------- 5 funcoes redefinidas (texto vivo + gancho)
+-- ---------------------------------------------------------------------------------------------- 6 funcoes redefinidas (texto vivo + gancho)
 CREATE OR REPLACE FUNCTION public._explosao_check_rev(_cad_id uuid, _rev_base integer)
  RETURNS void
  LANGUAGE plpgsql
@@ -425,27 +431,36 @@ CREATE OR REPLACE FUNCTION public.salvar_cq(_cad_id uuid, _cq jsonb, _variantes 
  SET search_path TO 'public'
 AS $function$
 DECLARE
-  v_era_confirmado boolean;
+  v_era_confirmado boolean := false;
   v_marca text;
   v_ret jsonb;
 BEGIN
   IF NOT public.tenant_module_enabled('producao') THEN RAISE EXCEPTION 'Módulo producao não habilitado para esta loja' USING ERRCODE='42501'; END IF;
   -- [seg s3b] permissao de PAGINA no servidor (Reforco de seguranca S3b, P-231 = D2 A): exige EDITAR producao_cq.
   PERFORM public._seg_exige_pagina('producao_cq');
-  -- [exp trava] 1) a chave do CAD (a mesma dos servicos) so de quem e da loja do CAD: o Confirmar e o Salvar dos servicos se enfileiram
+  -- [exp trava] 1) as travas so de quem e da loja do CAD, na ordem unica CAD -> linha do CQ -> linha do card (a mesma dos servicos): a chave do CAD enfileira o Confirmar e o Salvar dos servicos;
+  -- a linha do CQ (o _core a pega de novo) e a do card (FOR SHARE, ate o fim da transacao) enfileiram o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento, que antes nao se viam
   IF EXISTS (SELECT 1 FROM public.cad c WHERE c.id = _cad_id AND (c.tenant_id = public.get_user_tenant_id() OR public.is_super_admin())) THEN
     PERFORM pg_advisory_xact_lock(hashtext(_cad_id::text));
+    PERFORM 1 FROM public.controle_qualidade q WHERE q.cad_id = _cad_id FOR UPDATE;
+    PERFORM 1 FROM public.modelos m JOIN public.cad c ON c.modelo_id = m.id WHERE c.id = _cad_id FOR SHARE OF m;
+    -- 2) ja estava confirmado? (lido DEPOIS das travas: um Desmarcar que corre junto ja terminou)
+    v_era_confirmado := EXISTS (SELECT 1 FROM public.controle_qualidade q WHERE q.cad_id = _cad_id AND q.status = 'confirmado');
   END IF;
-  -- 2) ja estava confirmado? (lido DEPOIS da chave)
-  v_era_confirmado := EXISTS (SELECT 1 FROM public.controle_qualidade q WHERE q.cad_id = _cad_id AND q.status = 'confirmado');
   -- 3) marca de sessao: so enquanto o Salvar da Expedicao grava o recebimento no bloco-fonte dos servicos
   v_marca := current_setting('app.exp_trava_expedicao', true);
   PERFORM set_config('app.exp_trava_expedicao', '1', true);
   v_ret := public._salvar_cq_core(_cad_id, _cq, _variantes, _reais, _confirmar, _rev_base);
   PERFORM set_config('app.exp_trava_expedicao', coalesce(v_marca, ''), true);
-  -- 4) so a PASSAGEM para confirmado exige o corte enviado e os servicos ate a costura finalizados (depois do _core: ele grava recebida e defeito neste mesmo Salvar). Nada grava: a transacao volta.
-  IF _confirmar AND NOT v_era_confirmado AND public._exp_recebimento_confirmado(_cad_id) AND NOT public._exp_pre_finalizado(_cad_id) THEN
-    RAISE EXCEPTION 'exp_pre_nao_finalizado: finalize os servicos ate a costura e envie o corte antes de confirmar o recebimento' USING ERRCODE = 'P0001';
+  -- 4) so a PASSAGEM para confirmado exige o card enviado ao corte, o corte enviado e os servicos ate a costura finalizados (depois do _core: ele grava recebida e defeito neste mesmo Salvar).
+  -- A origem e o enviado_cad sao lidos aqui, com a linha do card travada acima. Nada grava: a transacao volta.
+  IF _confirmar AND NOT v_era_confirmado AND public._exp_recebimento_confirmado(_cad_id) THEN
+    IF NOT EXISTS (SELECT 1 FROM public.modelos m JOIN public.cad c ON c.modelo_id = m.id WHERE c.id = _cad_id AND m.enviado_cad IS TRUE) THEN
+      RAISE EXCEPTION 'exp_pre_nao_finalizado: o produto voltou ao Desenvolvimento; envie-o de novo antes de confirmar o recebimento' USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT public._exp_pre_finalizado(_cad_id) THEN
+      RAISE EXCEPTION 'exp_pre_nao_finalizado: finalize os servicos ate a costura e envie o corte antes de confirmar o recebimento' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
   RETURN v_ret;
 END $function$;
@@ -753,6 +768,50 @@ BEGIN
   RETURN v_cad;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.salvar_modelo_bom(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_obrig jsonb := '{}'::jsonb;
+  v_exp_antes text;  -- [exp trava] retrato do material e da grade de antes (nulo = recebimento nao confirmado)
+BEGIN
+  IF NOT public.tenant_module_enabled('criacao') THEN RAISE EXCEPTION 'Módulo criacao não habilitado para esta loja' USING ERRCODE='42501'; END IF;
+  -- [seg s3c] permissao de PAGINA no servidor (Reforco de seguranca S3c, P-231 = D2 A; M1): exige EDITAR criacao_desenvolvimento.
+  -- Excecao do BOM INICIAL (card novo e Duplicar do Planejamento): modelo SEM nenhuma linha em modelo_tecidos/modelo_aviamentos
+  -- tambem aceita criacao_planejamento.
+  IF EXISTS (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id = _modelo_id)
+     OR EXISTS (SELECT 1 FROM public.modelo_aviamentos WHERE modelo_id = _modelo_id) THEN
+    PERFORM public._seg_exige_pagina('criacao_desenvolvimento');
+  ELSE
+    PERFORM public._seg_exige_pagina('criacao_desenvolvimento', 'criacao_planejamento');
+  END IF;
+  -- [obrig 3C] campos obrigatorios: so o card DESTA loja (ou de quem administra todas, como a gravacao) entra na foto de antes. A chave do card vem ANTES de olhar as linhas e o marcador (ordem unica de travas).
+  -- Card que JA tem linha em tecidos, aviamentos ou grades = edicao, leva a trava; card sem linhas = passo de criacao, passa SO com o marcador de criacao valido (criado agora, por quem chama).
+  IF EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND (m.tenant_id = public.get_user_tenant_id() OR public.is_super_admin())) THEN
+    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+    -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada
+    PERFORM public._grade_comprado_travar_card(_modelo_id);
+    -- [exp trava] a chave de cada CAD do card (a mesma do Salvar do card e do Confirmar) e o retrato do material e da grade de antes: com o recebimento confirmado, esta gravacao so passa se nada mudar
+    PERFORM pg_advisory_xact_lock(hashtext(c.id::text)) FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id;
+    v_exp_antes := public._exp_explosao_retrato(_modelo_id);
+    IF EXISTS (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id = _modelo_id)
+       OR EXISTS (SELECT 1 FROM public.modelo_aviamentos WHERE modelo_id = _modelo_id)
+       OR EXISTS (SELECT 1 FROM public.modelo_grades WHERE modelo_id = _modelo_id)
+       OR NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.obrig_criacao_ate > now() AND m.obrig_criacao_por = auth.uid()) THEN
+      v_obrig := public._obrig_antes(ARRAY[_modelo_id]);
+    END IF;
+  END IF;
+  PERFORM public._salvar_modelo_bom_core(_modelo_id, _tecidos, _aviamentos, _grades, _rev_base);
+  -- [exp trava] a recusa desfaz a chamada inteira
+  IF v_exp_antes IS NOT NULL AND v_exp_antes IS DISTINCT FROM public._exp_explosao_retrato(_modelo_id) THEN
+    RAISE EXCEPTION 'exp_recebimento_confirmado: desmarque a confirmacao na Expedicao antes de mudar' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM public._obrig_depois(v_obrig);
+END $function$;
+
 -- ---------------------------------------------------------------------------------------------- 3 gatilhos (idempotentes)
 DO $gatilhos$
 BEGIN
@@ -777,9 +836,10 @@ BEGIN
   FOR g IN SELECT * FROM (VALUES
       ('public._explosao_check_rev(uuid,integer)', '1bd0939e819ce56b20e0293c0c0fff41'),
       ('public.reverter_corte_tecido(uuid)', 'e9b3a66b51f9577375ae8ea3bfb61e1b'),
-      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', '6fd2c7cdc44ebbce64bd654a1e0078e0'),
+      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'c44a00372b2b120a14660ff98d40fd4e'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'd16a2ec820a573aef6733206c234a98f'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '88d3b04bbe4202faa879cbf067e0f06e'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '938a4ee6b9bf021f3452247481858931'),
       ('public.fn_exp_trava_servico()', '2d851747dc2690a3ec146203be7ce557'),
       ('public.fn_exp_trava_origem()', 'ecdf55da2a3749234a2e73b4a508b6ca'),
       ('public.fn_exp_trava_devolucao()', '2b31e4aa78a12595ffe26bf3c9dc1e7c'),
@@ -793,10 +853,10 @@ BEGIN
       RAISE EXCEPTION 'exptrava999930_pos: % nao ficou no texto esperado', g.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  -- ACL das 5 redefinidas: a mesma de antes
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)')])
+  -- ACL das 6 redefinidas: a mesma de antes
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)')])
                 AND coalesce(p.proacl::text, '') IS DISTINCT FROM coalesce(v_antes ->> (p.oid::regprocedure::text), '#sem-snapshot#')) THEN
-    RAISE EXCEPTION 'exptrava999930_pos: a ACL de uma das 5 funcoes redefinidas mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'exptrava999930_pos: a ACL de uma das 6 funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
   -- as 8 novas: nem PUBLIC, nem anon, nem authenticated
   FOR g IN SELECT * FROM (VALUES

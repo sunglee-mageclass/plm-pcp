@@ -37,13 +37,14 @@ export const EXP_FUNCOES_AUXILIARES = [
 ] as const;
 export const EXP_FUNCOES_NOVAS = [...EXP_FUNCOES_NEUTRAVEIS, ...EXP_FUNCOES_AUXILIARES] as const;
 
-/** As 5 funcoes que a 999930 redefine (assinatura -> md5 de ANTES, guardados em arquivos de outras frentes). */
+/** As 6 funcoes que a 999930 redefine (assinatura -> md5 de ANTES, guardados em arquivos de outras frentes). */
 export const EXP_REDEFINIDAS: Record<string, string> = {
   "public._explosao_check_rev(uuid,integer)": "8ebef8fdeafdc55fcb6d8616cd9b58c7",
   "public.reverter_corte_tecido(uuid)": "4d396d24df2de754981e39eac12a64ac",
   "public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)": "a8a4e3897521959ed703a3ed3334d2a1",
   "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "16e639b95b1c66c3d6120a4b951c0256",
   "public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "eba98c3bed577eedfdb5aad91a8a9b50",
+  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "52dea1d74aefeb293904fb22782ed541",
 };
 
 /** md5 (pg_get_functiondef) do texto NEUTRO de `fn_exp_trava_servico` = o que o `_down` deixa (corpo fixado pelo plano, I2). */
@@ -421,6 +422,19 @@ export async function salvaCard(c: Client, p: PalcoExp, muda?: (a: ArgsCard) => 
 }
 
 /** `salvar_cad_completo` com o CAD lido das linhas do banco (`muda` mexe antes de mandar). */
+/**
+ * Chamada direta a `salvar_modelo_bom` (a RPC do BOM do card, com EXECUTE para o authenticated; `salvar_card_planejamento` chama o `_core` por dentro e nao passa por ela):
+ * o BOM lido das linhas do banco, `muda` mexe no payload antes de mandar.
+ */
+export async function salvaBom(c: Client, p: PalcoExp, muda?: (bom: { tecidos: any[]; aviamentos: any[]; grades: any[] }) => void, o: { quem?: string; modeloId?: string } = {}): Promise<R> {
+  const modeloId = o.modeloId ?? p.modeloId;
+  const bom = { ...(await blocosDoBanco(c, modeloId)).bom };
+  if (muda) muda(bom);
+  const rev = Number((await um<{ rev: string }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [modeloId])).rev);
+  const j = (x: unknown) => JSON.stringify(x);
+  return como(c, o.quem ?? p.editor, "SELECT public.salvar_modelo_bom($1::uuid, $2::jsonb, $3::jsonb, $4::jsonb, $5::integer)", [modeloId, j(bom.tecidos), j(bom.aviamentos), j(bom.grades), rev]);
+}
+
 export async function salvaCad(c: Client, p: PalcoExp, muda?: (cad: Record<string, any>) => Record<string, any> | void, quem?: string): Promise<R> {
   let { cad } = await blocosDoBanco(c, p.modeloId);
   if (muda) cad = muda(cad) ?? cad;

@@ -26,6 +26,7 @@ import {
   payloadDaTela,
   recusou,
   salvaCad,
+  salvaBom,
   salvaCard,
   salvaServicos,
   type PalcoExp,
@@ -93,6 +94,10 @@ const CARD: Array<[string, (c: Client, p: PalcoExp) => Promise<R>]> = [
   ["card _bom: aviamento do card", (c, p) => salvaCard(c, p, (a) => { a.cad = null; a.etiquetas = null; a.bom!.aviamentos[0].consumo = 9; }, { completo: true })],
   ["card _bom: grade do card", (c, p) => salvaCard(c, p, (a) => { a.cad = null; a.etiquetas = null; a.bom!.grades[0].grades = { P: 6, M: 5 }; a.bom!.grades[0].grade_total = 11; }, { completo: true })],
   ["card _etiquetas: insumo do card", (c, p) => salvaCard(c, p, (a) => { a.cad = null; a.bom = null; a.etiquetas![0].consumo = 9; }, { completo: true })],
+  // a RPC do BOM do card (EXECUTE do authenticated), por fora do Salvar do card
+  ["salvar_modelo_bom: tecido do card", (c, p) => salvaBom(c, p, (b) => { b.tecidos[0].consumo = 9; })],
+  ["salvar_modelo_bom: aviamento do card", (c, p) => salvaBom(c, p, (b) => { b.aviamentos[0].consumo = 9; })],
+  ["salvar_modelo_bom: grade do card", (c, p) => salvaBom(c, p, (b) => { b.grades[0].grades = { P: 6, M: 5 }; b.grades[0].grade_total = 11; })],
   // o outro wrapper
   ["salvar_cad_completo: tecido", (c, p) => salvaCad(c, p, (cad) => { cad.tecidos[0].consumo_cad = 9; })],
   ["salvar_cad_completo: aviamento", (c, p) => salvaCad(c, p, (cad) => { cad.aviamentos[0].consumo = 9; })],
@@ -576,6 +581,32 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
       });
     }, T_MAX);
 
+    it("bom_card_rpc_recusa: salvar_modelo_bom (RPC do BOM, por fora do Salvar do card) mudando tecido, aviamento ou grade do card recusa e nada grava; sem mudanca passa; depois de desmarcar passa e muda", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const casos: Array<[string, (b: { tecidos: any[]; aviamentos: any[]; grades: any[] }) => void]> = [
+          ["tecido", (b) => { b.tecidos[0].consumo = 9; }],
+          ["aviamento", (b) => { b.aviamentos[0].consumo = 9; }],
+          ["grade do card", (b) => { b.grades[0].grades = { P: 6, M: 5 }; b.grades[0].grade_total = 11; }],
+        ];
+        for (const [nome, f] of casos) {
+          await recusada(c, p, () => salvaBom(c, p, f)).catch((e) => {
+            throw new Error(`${nome}: ${e.message}`);
+          });
+        }
+        // o mesmo BOM, sem mudanca: passa e o retrato (colunas lidas direto das tabelas) fica igual
+        const f0 = await colunasDoRetrato(c, p);
+        ok(await salvaBom(c, p));
+        const f1 = await colunasDoRetrato(c, p);
+        for (const t of Object.keys(f0)) expect(f1[t], `o Salvar do BOM sem mudanca mexeu em ${t}`).toEqual(f0[t]);
+        // depois de desmarcar a confirmacao, o mesmo pedido que recusou passa e MUDA o consumo
+        ok(await desmarca(c, p));
+        ok(await salvaBom(c, p, (b) => { b.tecidos[0].consumo = 9; }));
+        expect(Number((await um<any>(c, "SELECT consumo FROM public.modelo_tecidos WHERE modelo_id = $1 ORDER BY numero, tipo LIMIT 1", [p.modeloId])).consumo)).toBe(9);
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
     it("card_sem_material_passa: Salvar do card mudando so data de lancamento, preco e observacao passa; a Grade Real segue igual; no palco coerente a regravacao completa SEM mudanca passa", async () => {
       await withTx(async (c) => {
         const p = await palcoConfirmado(c);
@@ -671,6 +702,25 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
         const p = await palcoExpTrava(c, { enviadoCorte: false });
         await recusada(c, p, () => confirma(c, p), MSG_PRE);
         expect((await um<any>(c, "SELECT status FROM public.controle_qualidade WHERE cad_id = $1", [p.cadId])).status).toBe("pendente");
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("confirmar_devolvido_recusa: 1o Confirmar de interno com o pre finalizado e o card DEVOLVIDO ao Desenvolvimento (enviado_cad falso) recusa com exp_pre_nao_finalizado: e nada grava; reenviado, passa", async () => {
+      await withTx(async (c) => {
+        await aplicaExpTrava(c);
+        const p = await palcoExpTrava(c);
+        // a Expedicao ainda esta pendente: o Devolver ao Desenvolvimento passa pela trava (que so vale com o recebimento confirmado)
+        ok(await como(c, p.editor, "SELECT public.voltar_modelo_desenvolvimento($1::uuid)", [p.modeloId]));
+        expect((await um<any>(c, "SELECT enviado_cad FROM public.modelos WHERE id = $1", [p.modeloId])).enviado_cad).toBe(false);
+        await recusada(c, p, () => confirma(c, p), MSG_PRE);
+        expect((await um<any>(c, "SELECT status FROM public.controle_qualidade WHERE cad_id = $1", [p.cadId])).status).toBe("pendente");
+        // salvar sem confirmar segue passando (so a PASSAGEM para confirmado confere)
+        ok(await confirma(c, p, { confirmar: false }));
+        // reenviado ao CAD: confirma
+        await comoPostgres(c, "UPDATE public.modelos SET enviado_cad = true WHERE id = $1", [p.modeloId]);
+        ok(await confirma(c, p));
+        expect((await um<any>(c, "SELECT status FROM public.controle_qualidade WHERE cad_id = $1", [p.cadId])).status).toBe("confirmado");
         await exigeViva(c);
       });
     }, T_MAX);

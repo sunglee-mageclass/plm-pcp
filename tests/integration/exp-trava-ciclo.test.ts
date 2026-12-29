@@ -9,8 +9,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { Client } from "pg";
-import { hasDb, withTx, ehBancoLocal, um } from "./db";
+import { Client } from "pg";
+import { hasDb, withTx, ehBancoLocal, um, dbUrl, USER_TESTE } from "./db";
 import { aplicaArquivoCq, md5Fn } from "./cq-pcp-helpers";
 import {
   EXP_FUNCOES_AUXILIARES,
@@ -39,7 +39,7 @@ const T_MAX = 180_000;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CONFIRMA_DROP = "app.confirmo_apagar_exp_trava";
 const SIGS_REDEF = Object.keys(EXP_REDEFINIDAS);
-const SIGS13 = [...SIGS_REDEF, ...EXP_FUNCOES_NOVAS];
+const SIGS14 = [...SIGS_REDEF, ...EXP_FUNCOES_NOVAS];
 const NOMES_GATILHOS = ["trg_zz_exp_trava_servico", "trg_zz_exp_trava_origem", "trg_zz_exp_trava_devolucao"];
 
 const le = (rel: string) => readFileSync(ROOT + rel, "utf8");
@@ -90,11 +90,11 @@ async function retrato(c: Client) {
   return {
     funcoes: await (async () => {
       const r: Awaited<ReturnType<typeof md5Fn>>[] = [];
-      for (const s of SIGS13) r.push(await md5Fn(c, s));
+      for (const s of SIGS14) r.push(await md5Fn(c, s));
       return r;
     })(),
     acl: await q(`SELECT p.oid::regprocedure::text AS f, coalesce(p.proacl::text, '') AS acl, p.prosecdef, coalesce(p.proconfig::text, '') AS cfg
-                    FROM pg_proc p WHERE p.oid = ANY (ARRAY[${regprocs(SIGS13)}]) ORDER BY 1`),
+                    FROM pg_proc p WHERE p.oid = ANY (ARRAY[${regprocs(SIGS14)}]) ORDER BY 1`),
     gatilhos: await q(`SELECT tgrelid::regclass::text AS tabela, tgname, tgenabled::text AS h, pg_get_triggerdef(oid) AS def
                          FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_exp\\_trava%' AND NOT tgisinternal ORDER BY 1, 2`),
   };
@@ -145,7 +145,7 @@ async function escreveEConfere(c: Client, p: Awaited<ReturnType<typeof palcoExpT
 describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO), ida por cima do NEUTRO, _down_drop e ACL (999930)", () => {
   it("registro: o cabecalho ACCEPTED-MD5 bate com a guarda e a pos-condicao da ida, do _down e do _down_drop, e com as sentinelas dos helpers; 1 BEGIN e 1 COMMIT por arquivo", () => {
     const cab = cabecalho();
-    expect([...cab.keys()].sort()).toEqual([...SIGS13].sort());
+    expect([...cab.keys()].sort()).toEqual([...SIGS14].sort());
     const ida = le(EXP_TRAVA.ida);
     const down = le(EXP_TRAVA.down);
     const drop = le(EXP_TRAVA.drop);
@@ -161,7 +161,7 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
       expect(vIda.pares.get(sig), `pos-condicao da ida: ${sig}`).toBe(h.depois);
       expect(vDown.triplas.get(sig), `guarda do _down: ${sig}`).toEqual([h.antes, h.depois]);
       expect(vDown.pares.get(sig), `pos-condicao do _down: ${sig}`).toBe(h.antes);
-      expect(drop, "o _down_drop nao cita as 5 redefinidas").not.toContain(sig);
+      expect(drop, "o _down_drop nao cita as 6 redefinidas").not.toContain(sig);
       // ANTES: cabecalho + guarda (ida) + guarda (_down) + pos-condicao (_down); DEPOIS: cabecalho + guarda + pos (ida) + guarda (_down)
       expect(conta(ida, h.antes!), `ANTES de ${sig} na ida: cabecalho + guarda`).toBe(2);
       expect(conta(ida, h.depois!), `DEPOIS de ${sig} na ida: cabecalho + guarda + pos`).toBe(3);
@@ -191,11 +191,11 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
       expect(conta(ida, h.depois!), `DEPOIS de ${sig} na ida: cabecalho + guarda + pos`).toBe(3);
     }
     expect(cab.get("public.fn_exp_trava_servico()")?.neutro, "NEUTRO_TRAVA_SERVICO (sentinela dos helpers) = o NEUTRO do cabecalho").toBe(NEUTRO_TRAVA_SERVICO);
-    expect(ida, "guarda da ida confere o texto das 5").toContain("exptrava999930_md5");
+    expect(ida, "guarda da ida confere o texto das 6").toContain("exptrava999930_md5");
     expect(drop, "o _down_drop exige a confirmacao").toContain(CONFIRMA_DROP);
-    // o que e novo (cabecalho e as 8 funcoes) so tem ASCII (a mensagem do RAISE vira erro 5xx: erro-mensagem.ts); as 5 redefinidas levam o texto vivo, com acento
+    // o que e novo (cabecalho e as 8 funcoes) so tem ASCII (a mensagem do RAISE vira erro 5xx: erro-mensagem.ts); as 6 redefinidas levam o texto vivo, com acento
     const iniNovas = ida.indexOf("-- 8 funcoes novas");
-    const iniRedef = ida.indexOf("-- 5 funcoes redefinidas");
+    const iniRedef = ida.indexOf("-- 6 funcoes redefinidas");
     expect(iniNovas).toBeGreaterThan(0);
     expect(iniRedef).toBeGreaterThan(iniNovas);
     for (const [nome, txt] of [["cabecalho e guarda da ida", ida.slice(0, iniNovas)], ["as 8 funcoes novas", ida.slice(iniNovas, iniRedef)], ["_down_drop", drop]] as const) {
@@ -205,17 +205,17 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
       expect((txt.match(/^[ \t]*BEGIN[ \t]*;[ \t]*$/gim) ?? []).length, `${nome}: BEGIN`).toBe(1);
       expect((txt.match(/^[ \t]*COMMIT[ \t]*;[ \t]*$/gim) ?? []).length, `${nome}: COMMIT`).toBe(1);
     }
-    // sem GRANT/REVOKE nas 5 redefinidas (CREATE OR REPLACE preserva a ACL)
+    // sem GRANT/REVOKE nas 6 redefinidas (CREATE OR REPLACE preserva a ACL)
     for (const sig of SIGS_REDEF) expect(ida, `a ida nao mexe na ACL de ${sig}`).not.toMatch(new RegExp(`(GRANT|REVOKE)\\s+\\w+\\s+ON\\s+FUNCTION\\s+${sig.replace(/[()]/g, "\\$&")}`));
   });
 
   it(
-    "vivo_igual_ao_arquivo: depois de aplicaExpTrava, o texto vivo das 13 funcoes e o DEPOIS do cabecalho e os 3 gatilhos estao de pe (acusa frente viva com texto velho)",
+    "vivo_igual_ao_arquivo: depois de aplicaExpTrava, o texto vivo das 14 funcoes e o DEPOIS do cabecalho e os 3 gatilhos estao de pe (acusa frente viva com texto velho)",
     () =>
       withTx(async (c) => {
         await aplicaExpTrava(c);
         const cab = cabecalho();
-        for (const sig of SIGS13) expect(await md5Fn(c, sig), sig).toBe(cab.get(sig)?.depois);
+        for (const sig of SIGS14) expect(await md5Fn(c, sig), sig).toBe(cab.get(sig)?.depois);
         const g = (await retrato(c)).gatilhos;
         expect(g.map((x: any) => `${x.tabela}.${x.tgname}`)).toEqual(["modelos.trg_zz_exp_trava_devolucao", "modelos.trg_zz_exp_trava_origem", "producao_terceirizados.trg_zz_exp_trava_servico"]);
         expect(g.every((x: any) => x.h === "O")).toBe(true);
@@ -234,13 +234,13 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         expect(await retrato(c)).toEqual(antes);
         expect((await c.query("SELECT * FROM public.producao_terceirizados WHERE cad_id = $1 ORDER BY id", [p.cadId])).rows).toEqual(linhas);
         const cab = cabecalho();
-        for (const sig of SIGS13) expect(await md5Fn(c, sig), sig).toBe(cab.get(sig)?.depois);
+        for (const sig of SIGS14) expect(await md5Fn(c, sig), sig).toBe(cab.get(sig)?.depois);
       }),
     T_MAX,
   );
 
   it(
-    "down_freio: _down (2x) -> as 5 voltam ao ANTES, as 4 ficam NEUTRAS, as 4 auxiliares e os 3 gatilhos ficam; nada e recusado e o retrato das linhas muda de verdade",
+    "down_freio: _down (2x) -> as 6 voltam ao ANTES, as 4 ficam NEUTRAS, as 4 auxiliares e os 3 gatilhos ficam; nada e recusado e o retrato das linhas muda de verdade",
     () =>
       withTx(async (c) => {
         const p = await palcoConfirmado(c);
@@ -255,7 +255,7 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         for (const sig of EXP_FUNCOES_NEUTRAVEIS) expect(await md5Fn(c, sig), `NEUTRO de ${sig}`).toBe(cab.get(sig)?.neutro);
         for (const sig of EXP_FUNCOES_AUXILIARES) expect(await md5Fn(c, sig), `${sig} fica no DEPOIS (inerte)`).toBe(cab.get(sig)?.depois);
         expect(neutra.gatilhos, "os 3 gatilhos ficam de pe, como estavam").toEqual(viva.gatilhos);
-        // ACL: a das 5 nao mexe; as 4 neutras seguem sem EXECUTE para anon/authenticated/PUBLIC
+        // ACL: a das 6 nao mexe; as 4 neutras seguem sem EXECUTE para anon/authenticated/PUBLIC
         const aclDe = (r: typeof viva, sigs: readonly string[]) => r.acl.filter((x: any) => sigs.some((s) => s.replace("public.", "") === x.f));
         expect(aclDe(neutra, SIGS_REDEF)).toEqual(aclDe(viva, SIGS_REDEF));
         for (const sig of EXP_FUNCOES_NEUTRAVEIS) expect(await semExecute(c, sig), `${sig}: sem EXECUTE`).toBe(true);
@@ -294,7 +294,7 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         await aplicaArquivoCq(c, EXP_TRAVA.ida); // por cima do NEUTRO
         expect(await retrato(c)).toEqual(viva);
         const cab = cabecalho();
-        for (const sig of SIGS13) expect(await md5Fn(c, sig), `DEPOIS de ${sig}`).toBe(cab.get(sig)?.depois);
+        for (const sig of SIGS14) expect(await md5Fn(c, sig), `DEPOIS de ${sig}`).toBe(cab.get(sig)?.depois);
 
         // as recusas voltam
         const p = await palcoConfirmado(c);
@@ -373,7 +373,7 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         await aplicaArquivoCq(c, EXP_TRAVA.ida); // recria o gatilho que tirei
         await aplicaArquivoCq(c, EXP_TRAVA.down);
 
-        // tudo certo: some tudo (8 funcoes, 3 gatilhos); as 5 ficam no ANTES
+        // tudo certo: some tudo (8 funcoes, 3 gatilhos); as 6 ficam no ANTES
         await aplicaArquivoCq(c, EXP_TRAVA.drop);
         expect(await quantasNovas(c)).toBe(0);
         expect(await quantosGatilhos(c)).toBe(0);
@@ -389,14 +389,14 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         ok(await confirma(c, q));
         // e a ida refaz tudo do zero, igual ao arquivo
         await aplicaArquivoCq(c, EXP_TRAVA.ida);
-        for (const sig of SIGS13) expect(await md5Fn(c, sig), `DEPOIS de ${sig}`).toBe(cab.get(sig)?.depois);
+        for (const sig of SIGS14) expect(await md5Fn(c, sig), `DEPOIS de ${sig}`).toBe(cab.get(sig)?.depois);
         expect(await quantosGatilhos(c)).toBe(3);
       }),
     T_MAX,
   );
 
   it(
-    "acl: as 8 novas sem EXECUTE para anon/authenticated/PUBLIC; _explosao_check_rev segue sem EXECUTE para os dois; as 4 RPCs mantem a ACL de antes",
+    "acl: as 8 novas sem EXECUTE para anon/authenticated/PUBLIC; _explosao_check_rev segue sem EXECUTE para os dois; as 5 RPCs mantem a ACL de antes",
     () =>
       withTx(async (c) => {
         // a ACL de ANTES: o texto de ANTES (o _down) nao mexe nela, entao ler com o _down feito e com a ida viva tem de dar o mesmo
@@ -406,12 +406,12 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
         await aplicaArquivoCq(c, EXP_TRAVA.ida);
         const depois = (await retrato(c)).acl.filter((x: any) => SIGS_REDEF.some((s) => s.replace("public.", "") === x.f));
         expect(depois).toEqual(antes);
-        expect(depois).toHaveLength(5);
+        expect(depois).toHaveLength(6);
 
         for (const sig of EXP_FUNCOES_NOVAS) expect(await semExecute(c, sig), `${sig}: nem PUBLIC, nem anon, nem authenticated`).toBe(true);
         expect(await semExecute(c, "public._explosao_check_rev(uuid,integer)"), "_explosao_check_rev segue interna").toBe(true);
         const acl = Object.fromEntries(depois.map((x: any) => [x.f, x]));
-        for (const f of ["reverter_corte_tecido(uuid)", "salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)", "salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)", "salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)"]) {
+        for (const f of ["reverter_corte_tecido(uuid)", "salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)", "salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)", "salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)", "salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)"]) {
           expect(acl[f].acl, `ACL de ${f}`).toBe("{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}");
           expect(acl[f].prosecdef).toBe(true);
           expect(acl[f].cfg).toBe("{search_path=public}");
@@ -423,6 +423,68 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
           expect(x.cfg, x.f).toBe("{search_path=public}");
         }
       }),
+    T_MAX,
+  );
+  it(
+    "travas_do_confirmar: o salvar_cq pega, antes do _core, a chave do CAD, a linha do CQ (FOR UPDATE) e a linha do card (FOR SHARE) - visto por uma 2a conexao sobre linhas REAIS da copia, sem gravar nada",
+    async () => {
+      // Este caso usa 2 conexoes reais FORA da transacao do teste (a 2a sessao nao enxerga txn aberta): a 999930 de hoje tem de estar VIVA no banco local. Nada e semeado: a conexao A
+      // chama o salvar_cq num CAD que ja existe e fica SEM commit (ROLLBACK no fim); a B so tenta travar as mesmas linhas com NOWAIT (lock + rollback, nunca grava).
+      const conectar = async (): Promise<Client> => {
+        const c = new Client({ connectionString: dbUrl(), ssl: false });
+        await c.connect();
+        return c;
+      };
+      const admin = await conectar();
+      const a = await conectar();
+      const b = await conectar();
+      try {
+        const sigCq = "public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)";
+        expect(await md5Fn(admin, sigCq), "a 999930 de HOJE tem de estar VIVA no postgres local (psql -v ON_ERROR_STOP=1 -f na ida); este caso nao aplica nada").toBe(cabecalho().get(sigCq)?.depois);
+        // um CQ PENDENTE (o Salvar dele passa sem peca recebida; num CQ confirmado a conferencia do _core o recusa e o erro SOLTA as travas, que e justamente o que nao se quer aqui)
+        const alvo = await um<{ cad: string; modelo: string }>(
+          admin,
+          `SELECT c.id AS cad, c.modelo_id AS modelo FROM public.cad c JOIN public.controle_qualidade q ON q.cad_id = c.id WHERE q.status = 'pendente' ORDER BY c.id LIMIT 1`,
+        );
+        expect(alvo, "preciso de um CAD com CQ pendente na copia local").toBeTruthy();
+
+        // B: tenta travar as 3 coisas sem esperar; devolve o codigo do erro ('livre' = conseguiu e soltou)
+        const tenta = async (sql: string, par: any[]): Promise<string> => {
+          await b.query("BEGIN");
+          try {
+            const r = await b.query(sql, par);
+            return r.rows[0]?.ok === false ? "55P03" : "livre";
+          } catch (e: any) {
+            return e.code ?? String(e);
+          } finally {
+            await b.query("ROLLBACK");
+          }
+        };
+        const QCQ = "SELECT 1 FROM public.controle_qualidade WHERE cad_id = $1 FOR UPDATE NOWAIT";
+        const QCARD = "SELECT 1 FROM public.modelos WHERE id = $1 FOR UPDATE NOWAIT";
+        const QKEY = "SELECT pg_try_advisory_xact_lock(hashtext($1::text)) AS ok";
+        const livre = async () => [await tenta(QKEY, [alvo.cad]), await tenta(QCQ, [alvo.cad]), await tenta(QCARD, [alvo.modelo])];
+        expect(await livre(), "antes: ninguem segura nada (chave do CAD, linha do CQ, linha do card)").toEqual(["livre", "livre", "livre"]);
+
+        await a.query("BEGIN");
+        try {
+          await a.query("SET LOCAL lock_timeout = '5s'");
+          await a.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: USER_TESTE, role: "authenticated" })]);
+          // o Salvar tem de PASSAR: um erro aborta a transacao e solta as travas na hora; passando, elas ficam ate o ROLLBACK
+          let erroA = "";
+          await a.query("SELECT public.salvar_cq($1::uuid, $2::jsonb, '[]'::jsonb, '[]'::jsonb, false, NULL)", [alvo.cad, JSON.stringify({ observacoes_cq: null })]).catch((e) => {
+            erroA = e.message;
+          });
+          expect(erroA, "o Salvar da conexao A recusou: um erro solta as travas e o caso nao prova nada").toBe("");
+          expect(await livre(), `com o salvar_cq aberto a chave do CAD, a linha do CQ e a linha do card estao seguras`).toEqual(["55P03", "55P03", "55P03"]);
+        } finally {
+          await a.query("ROLLBACK");
+        }
+        expect(await livre(), "depois do ROLLBACK da A: tudo solto de novo").toEqual(["livre", "livre", "livre"]);
+      } finally {
+        for (const c of [a, b, admin]) await c.end().catch(() => {});
+      }
+    },
     T_MAX,
   );
 });

@@ -2,7 +2,7 @@
 -- e as 8 funcoes (_exp_recebimento_confirmado_origem, _exp_recebimento_confirmado, _exp_trava_exigir, _exp_pre_finalizado, _exp_explosao_retrato, fn_exp_trava_servico, fn_exp_trava_origem, fn_exp_trava_devolucao).
 -- Nao apaga dado nenhum (so gatilhos e funcoes), mas o DROP TRIGGER pega ACCESS EXCLUSIVE em producao_terceirizados e em modelos ate o COMMIT (bloqueia ate leitura enquanto espera; a previa usa
 -- estas tabelas): HORARIO CALMO. lock_timeout 1500ms: 55P03/40P01 = nada mudou, rode de novo.
--- Rode SO depois de 20261231999930_exp_trava_etapas_anteriores_down.sql (as 4 neutralizaveis no texto NEUTRO e as 5 redefinidas no texto de ANTES, sem citar nenhuma das 8). O kit nunca roda este arquivo.
+-- Rode SO depois de 20261231999930_exp_trava_etapas_anteriores_down.sql (as 4 neutralizaveis no texto NEUTRO e as 6 redefinidas no texto de ANTES, sem citar nenhuma das 8). O kit nunca roda este arquivo.
 -- Exige confirmacao na mesma sessao (o arquivo tem BEGIN proprio: SET LOCAL antes NAO vale):
 --   psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_exp_trava='sim'" -f supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down_drop.sql
 SET client_encoding = 'UTF8';
