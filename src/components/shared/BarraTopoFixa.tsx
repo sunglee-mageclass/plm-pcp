@@ -38,6 +38,9 @@ export function acharScrollContainer(el: HTMLElement): HTMLElement | null {
  * - `className`: classes do bloco SOLTO (ex.: `items-center`). Quando fixa, as classes da barra fixa vencem.
  * - `controlesClassName`: classes extras da caixa dos controles (ex.: `flex-wrap` p/ muitos botões).
  * - `slotClassName`: substitui o `mb-5` do espaço reservado (ex.: `mb-0` quando o pai já espaça os filhos).
+ * - `fixaClassName`: classes extras SÓ enquanto fixa, aplicadas por último (vencem as do padrão). Uso: `z-[25]` quando
+ *   a lista que rola por baixo tem elemento posicionado com `z-20` mais adiante no DOM (o `thead sticky z-20` da Lista
+ *   do Planejamento de Produto): em empate de z-index o que vem depois no DOM pinta por cima da barra.
  * Sentinela e slot são DOIS irmãos: num pai com `space-y-*`/`gap`, envolva a barra num `<div>` para o
  * espaçamento do pai contar uma vez só.
  */
@@ -47,12 +50,14 @@ export function BarraTopoFixa({
   className,
   controlesClassName,
   slotClassName,
+  fixaClassName,
 }: {
   titulo: ReactNode;
   children: ReactNode;
   className?: string;
   controlesClassName?: string;
   slotClassName?: string;
+  fixaClassName?: string;
 }) {
   const sentinelaRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -128,6 +133,7 @@ export function BarraTopoFixa({
             // z-20: acima da lista, abaixo do header do layout (z-30), da barra mobile (z-40) e de modais/Sheets (z-50).
             // bg-background: sem ele a lista que rola apareceria POR TRÁS dos filtros.
             fixa && "fixed top-14 z-20 items-center justify-end border-b bg-background px-4 py-2 shadow-sm sm:px-6",
+            fixa && fixaClassName,
           )}
           style={fixa ? { left: fixa.left, width: fixa.width } : undefined}
         >

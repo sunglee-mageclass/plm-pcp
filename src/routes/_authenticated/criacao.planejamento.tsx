@@ -1192,12 +1192,14 @@ function PlanejamentoPage() {
         </MobileActionBar>
       )}
       {/* Barra de título + pesquisa/filtros/botões FIXA ao rolar (pós-Deploy F; mesmo componente do Plan. Tecido).
-          O `<div>` de fora faz o `space-y-6` do container contar UMA vez (a barra são 2 irmãos: sentinela + espaço reservado). */}
+          O `<div>` de fora faz o `space-y-6` do container contar UMA vez (a barra são 2 irmãos: sentinela + espaço reservado).
+          `z-[25]` ao grudar: o `thead sticky z-20` da Lista (ProdutosGradeTabela) vem depois no DOM e, empatado em z-20, pintaria por cima da barra. */}
       <div>
       <BarraTopoFixa
         className="items-center"
         controlesClassName="flex-wrap w-full sm:w-auto max-sm:justify-end"
         slotClassName="mb-0"
+        fixaClassName="z-[25]"
         titulo={
         <div className="flex min-w-0 items-start gap-3">
           <ClipboardList className="h-7 w-7 shrink-0 text-primary mt-0.5" />

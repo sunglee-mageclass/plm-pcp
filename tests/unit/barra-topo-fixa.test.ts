@@ -89,7 +89,7 @@ describe("BarraTopoFixa — comportamento (extraída do Plan. Tecido, sem mudan�
   });
 
   it("props opcionais: `className`, `controlesClassName` e `slotClassName` entram sem mexer no padrão; ao grudar a barra fixa vence", async () => {
-    await montarBarra({ className: "items-center", controlesClassName: "flex-wrap w-full sm:w-auto max-sm:justify-end", slotClassName: "mb-0" });
+    await montarBarra({ className: "items-center", controlesClassName: "flex-wrap w-full sm:w-auto max-sm:justify-end", slotClassName: "mb-0", fixaClassName: "z-[25]" });
     const controles = q('[data-testid="lupa"]')!.parentElement!;
     const barra = controles.parentElement!;
     const slot = barra.parentElement!;
@@ -104,6 +104,11 @@ describe("BarraTopoFixa — comportamento (extraída do Plan. Tecido, sem mudan�
     expect(barra.className).toContain("fixed");
     expect(barra.className).toContain("justify-end"); // o da barra fixa, não o `justify-between` solto
     expect(barra.className).not.toContain("justify-between");
+    // `fixaClassName` só vale grudada e vence o z-20 do padrão (a Lista tem `thead sticky z-20` mais adiante no DOM)
+    expect(barra.className).toContain("z-[25]");
+    expect(barra.className).not.toContain("z-20");
+    await emitir({ isIntersecting: true, boundingClientRect: { top: 80 }, rootBounds: { top: 56 } });
+    expect(barra.className).not.toContain("z-[25]");
   });
 
   it("ao desmontar, o observador é desligado (sem vazamento)", async () => {
@@ -142,5 +147,8 @@ describe("BarraTopoFixa — uso nas telas (fonte)", () => {
     expect(bloco).not.toContain("<ResumoVenda");
     expect(bloco).not.toContain("Ordenar por");
     expect(produto).not.toMatch(/<header\s+className="flex flex-col gap-3 sm:flex-row/);
+    // z acima do `thead sticky z-20` da Lista; a Lista continua com z-20 (se mudar, reveja a barra)
+    expect(produto).toContain('fixaClassName="z-[25]"');
+    expect(ler("src/components/planejamento/grade/ProdutosGradeTabela.tsx")).toContain('<thead className="sticky top-0 z-20');
   });
 });
