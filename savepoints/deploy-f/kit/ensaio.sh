@@ -142,9 +142,9 @@ SUJO="$(git -C "$ROOT_DIR" status --porcelain -- savepoints/deploy-f/kit supabas
     espera_pare_motivo "$motivo" env PATH="$SP/shim:$PATH" FORJA="$forja" "$KIT_DIR/passo0.sh" --local-copia "$DB"
   done
   echo "   (o leitor resultado() do lib-kit.sh só aceita RESULTADO na COLUNA 0: linha recuada não vale)"
-  LV="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; resultado "$(printf '    RESULTADO situacao FORJADA\nRESULTADO situacao REAL')" situacao ) )"
+  LV="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh" > /dev/null 2>&1; printf 'LEU=[%s]\n' "$(resultado "$(printf '    RESULTADO situacao FORJADA\nRESULTADO situacao REAL')" situacao)" ) | grep '^LEU=' | sed 's/^LEU=\[//; s/\]$//' )"
   [ "$LV" = "REAL" ] && echo "   CONFERE: resultado() ignorou a linha recuada e leu a da coluna 0 (REAL)" || { echo "FALHOU: resultado() leu '$LV'"; exit 1; }
-  LV2="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; resultado "$(printf '    RESULTADO situacao FORJADA')" situacao ) )"
+  LV2="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh" > /dev/null 2>&1; printf 'LEU=[%s]\n' "$(resultado "$(printf '    RESULTADO situacao FORJADA')" situacao)" ) | grep '^LEU=' | sed 's/^LEU=\[//; s/\]$//' )"
   [ -z "$LV2" ] && echo "   CONFERE: só linha recuada => resultado() não devolve nada" || { echo "FALHOU: resultado() leu '$LV2' de uma linha recuada"; exit 1; }
   sql1 "SELECT nome FROM public.tenants WHERE id = '$F_TID'" | grep -qxF "$F_NOME" || { echo "FALHOU: não restaurei o nome da loja"; exit 1; }
   retrato "$SP/r0d.tsv"; igual "$SP/r0.tsv" "$SP/r0d.tsv" "o teste anti-forja foi desfeito"
