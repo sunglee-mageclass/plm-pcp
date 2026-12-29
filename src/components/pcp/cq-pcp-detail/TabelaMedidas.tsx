@@ -2,7 +2,9 @@
 //  • `travado` (quem só vê, CQ confirmado ou gravação em andamento) = o `fieldset` desabilita toda célula; os valores seguem visíveis.
 //  • `editaLinhas` (pendente + quem edita) = "+ Adicionar linha", renomear e remover linha MANUAL. Linha padrão nunca se remove nem se renomeia.
 //  • célula inválida e linha de nome repetido ficam marcadas (`aria-invalid` + borda/fundo); o motivo da célula inválida está escrito embaixo da tabela (`ID_AVISO_CELULA_INVALIDA`, ligado por `aria-describedby`) e o rodapé do Sheet repete o bloqueio.
-//  • cada célula de medida leva `data-colab-path="cq:<chave da linha>:<tamanho>"` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa; a chave é a da linha (a do estado): nasce do nome na criação (`m-<slug>` nas linhas manuais) e não muda ao renomear.
+//  • cada célula de medida leva `data-colab-path` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa. Linha padrão = `cq:<chave>:<tamanho>`
+//    (a chave é fixa e pública: `busto`, `cintura`…); linha MANUAL = `cq:m<n>:<tamanho>`, `n` = a posição entre as linhas manuais (1, 2, 3…). O nome que a pessoa digitou NUNCA entra em caminho nenhum. Limite aceito: quem
+//    remove uma linha manual sem salvar desloca as seguintes só na própria tela, e o anel/seta dos outros pode cair na vizinha (só visual).
 //  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -12,8 +14,9 @@ import { CQ_PCP_LIMITES } from "@/lib/cq-pcp";
 import { chaveDaCelula, type LinhaEdit } from "@/lib/cq-pcp-ficha";
 import { cn } from "@/lib/utils";
 
-/** O caminho colaborativo de uma célula: a chave da linha + o tamanho da coluna (único na tela; a chave da linha não muda ao renomear). */
-export const caminhoColabDaCelula = (chave: string, tam: string): string => `cq:${chave}:${tam}`;
+/** O caminho colaborativo de uma célula (único na tela): linha padrão = a chave fixa dela; linha manual (`posicaoManual` = 1, 2, 3… entre as manuais) = `m<n>`, nunca o nome nem o slug do nome. */
+export const caminhoColabDaCelula = (chave: string, tam: string, posicaoManual: number | null): string =>
+  posicaoManual ? `cq:m${posicaoManual}:${tam}` : `cq:${chave}:${tam}`;
 export const TEXTO_CELULA_INVALIDA = "Digite de 0 a 9999, com até 2 casas decimais.";
 /** O id do texto que explica a célula inválida (as células inválidas o apontam por `aria-describedby`). */
 export const ID_AVISO_CELULA_INVALIDA = "cq-pcp-celula-invalida";
@@ -105,7 +108,7 @@ export function TabelaMedidas({
                           <Input
                             inputMode="decimal"
                             autoComplete="off"
-                            data-colab-path={caminhoColabDaCelula(l.chave, t)}
+                            data-colab-path={caminhoColabDaCelula(l.chave, t, l.manual ? (posicaoManual.get(l.chave) ?? null) : null)}
                             value={l.celulas[t] ?? ""}
                             onChange={(e) => onCelula(l.chave, t, e.target.value)}
                             placeholder="0,0"

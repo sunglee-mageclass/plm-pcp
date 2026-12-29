@@ -96,8 +96,8 @@ function CqPcpListaPage() {
   const abrirFicha = (modeloId: string) => void navigate({ search: (prev) => ({ ...prev, modelo: modeloId }) });
   const fecharFicha = () => void navigate({ search: (prev) => ({ ...prev, modelo: undefined }) });
 
-  // A ficha aberta: o item e o modelo de AGORA (a ficha recebe o `rev` novo quando outra pessoa grava). Se o produto SAI da lista com a ficha aberta (a Expedição foi desfeita) ou a
-  // releitura da lista falha, a ficha NÃO pode sumir (quem digitou perderia tudo): segue com o último item visto DESTE id, e o servidor recusa o gravar com a mensagem certa.
+  // A ficha aberta: o item e o modelo de AGORA (a ficha recebe o `rev` novo quando outra pessoa grava). Se o produto SAI da lista com a ficha aberta (a Expedição foi desfeita, ou o CQ do tipo foi
+  // desligado na Config da Loja) ou a releitura da lista falha, a ficha NÃO pode sumir (quem digitou perderia tudo): segue com o último item visto DESTE id.
   // O último só vale para o id aberto: fechar ou trocar de produto o esquece (nunca mostra o produto anterior no lugar do pedido). Escrever no ref aqui é idempotente.
   const ultimaFicha = useRef<{ id: string; item: CqPcpItem; modelo: ModeloDoCq } | null>(null);
   const itemAberto = aberto ? itens.find((i) => i.modeloId === aberto) : undefined;
@@ -105,6 +105,10 @@ function CqPcpListaPage() {
   if (aberto && itemAberto && modeloAberto) ultimaFicha.current = { id: aberto, item: itemAberto, modelo: modeloAberto };
   else if (ultimaFicha.current && ultimaFicha.current.id !== aberto) ultimaFicha.current = null;
   const ficha = aberto && ultimaFicha.current?.id === aberto ? ultimaFicha.current : null;
+  // `saiuDaLista` = a ficha aberta é de um produto que ESTAVA na lista (há `ficha`: o último item visto deste id) e a lista foi relida COM SUCESSO (sem erro, sem carga em andamento) sem ele.
+  // Erro de carga e carga em andamento NÃO contam (nelas `itens` vem vazio sem que o produto tenha saído); o `?modelo=` de um produto que nunca esteve na lista não tem `ficha` (vai para "Indisponível").
+  // Se o produto volta à lista (a Expedição foi refeita) o aviso some sozinho: é derivado do render, sem estado nem efeito.
+  const saiuDaLista = !!ficha && !itemAberto && !carregando && !erro;
 
   return (
     <div className="container mx-auto space-y-6 p-3 sm:p-6">
@@ -241,8 +245,8 @@ function CqPcpListaPage() {
       )}
 
       {/* A ficha: `key` = uma ficha nova por produto (o digitado de um não vai para o outro). Lista ainda carregando ou com erro = espera (o erro já está na tela); lista carregada
-          sem esse produto = o aviso "indisponível" com Voltar. */}
-      {aberto && ficha && <CqPcpDetail key={aberto} item={ficha.item} modelo={ficha.modelo} onClose={fecharFicha} />}
+          sem um produto que NUNCA esteve nela = o aviso "indisponível" com Voltar; sem um produto que estava = a mesma ficha, com `saiuDaLista` (aviso e travas na própria ficha). */}
+      {aberto && ficha && <CqPcpDetail key={aberto} item={ficha.item} modelo={ficha.modelo} saiuDaLista={saiuDaLista} onClose={fecharFicha} />}
       {aberto && !ficha && !carregando && !erro && <Indisponivel onClose={fecharFicha} />}
     </div>
   );

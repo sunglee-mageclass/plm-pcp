@@ -14,6 +14,8 @@
 // Rodada 1 da correção (revisão da T14): o Voltar do NAVEGADOR com medida não salva pergunta "Descartar alterações?" (`useBlocker` capturado: `shouldBlockFn` + `status`/`proceed`/`reset`
 // controláveis, e o `onClose` do teste faz o papel do roteador); coluna extra que não some; cabeçalho completo; varredura exata do leitor; toast de erro; acessibilidade (descrição da célula inválida,
 // rótulo estável da linha renomeável).
+// Rodada 1 da Tarefa 16: o caminho da célula da linha MANUAL é por posição (`cq:m<n>:<tamanho>`: o nome digitado nunca vai no caminho) e a ficha avisa e trava o gravar quando o produto SAI da lista
+// (`saiuDaLista`, prop da rota; o digitado fica; Cancelar fecha, com "Descartar alterações?" se houver digitação).
 // Tarefa 15 (presença e setas ao vivo): `useColabRegistro`, `ColabPresenceOverlay` e `CursoresDoRegistro` são SIMULADOS (o de verdade abre canal no Supabase); o teste confere o que o Sheet passa a eles
 // (canal, tabela, filtro, registro, scope = o corpo que rola, campo focado), o que mostra de quem está junto e que o aviso "outra pessoa salvou" convive com o digitado.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -26,7 +28,7 @@ import { CHAVE_LISTA_CQ_PCP } from "@/hooks/useCqPcpLista";
 import { TEXTOS_CQ_PCP } from "@/lib/erro-mensagem";
 import { canalDoRegistro, MAX_CHAVE, PREFIXO_CAMPO } from "@/lib/colab/ancora-dom";
 import { elementoDoPath } from "@/lib/colab/colab-field-path";
-import { CQ_PCP_LIMITES, novaLinhaManual } from "@/lib/cq-pcp";
+import { CQ_PCP_LIMITES } from "@/lib/cq-pcp";
 import { lerAncora } from "@/lib/mural/cursor";
 import { resolverTopico } from "@/lib/realtime/topico";
 
@@ -110,7 +112,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 });
 
 const { CqPcpDetail } = await import("@/components/pcp/CqPcpDetail");
-const { TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS } = await import("@/components/pcp/cq-pcp-detail/Rodape");
+const { TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS, TEXTO_SAIU_DA_LISTA } = await import("@/components/pcp/cq-pcp-detail/Rodape");
 const { TEXTO_LIMITE_DE_LINHAS, TEXTO_CELULA_INVALIDA, caminhoColabDaCelula: caminhoColab } = await import("@/components/pcp/cq-pcp-detail/TabelaMedidas");
 
 // ───────────────────────── fixtures ─────────────────────────
@@ -144,8 +146,8 @@ let container: HTMLElement | null = null;
 let qc: QueryClient;
 let fechou = 0;
 const aoFechar = () => { fechou += 1; };
-type Sobre = { item?: any; modelo?: any; onClose?: () => void };
-const props = (over: Sobre = {}) => ({ item: over.item ?? item(), modelo: over.modelo ?? modelo(), onClose: over.onClose ?? aoFechar });
+type Sobre = { item?: any; modelo?: any; onClose?: () => void; saiuDaLista?: boolean };
+const props = (over: Sobre = {}) => ({ item: over.item ?? item(), modelo: over.modelo ?? modelo(), onClose: over.onClose ?? aoFechar, saiuDaLista: over.saiuDaLista ?? false });
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function montar(over: Sobre = {}) {
   container = document.createElement("div");
@@ -1087,24 +1089,44 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     }
   });
 
-  it("colab_campos: a linha manual também marca as células com a CHAVE dela (nasce do nome na criação, `m-<slug>`) e a chave NÃO muda ao renomear", async () => {
+  it("colab_campos: a linha manual marca as células pela POSIÇÃO entre as manuais (`cq:m<n>:<tamanho>`), nunca pelo nome: nada do que a pessoa digitou entra em `data-colab-path`, nem ao renomear", async () => {
     await montar();
     await clicar(botao("+ Adicionar linha"));
     await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da nova linha"]'), "Cós");
     await clicar(botao("Adicionar"));
     const manual = () => linhasDaTabela().find((l) => !CHAVES.includes(l.getAttribute("data-linha")!))!;
     const chave = manual().getAttribute("data-linha")!;
-    expect(chave).toBe("m-cos");   // o slug do nome de quando a linha foi criada
+    expect(chave).toBe("m-cos");   // a chave GRAVADA da linha continua `m-<slug>` (só o caminho da seta e do anel mudou)
     const caminhos = () => Array.from(manual().querySelectorAll<HTMLInputElement>("td input[inputmode='decimal']")).map((c) => c.getAttribute("data-colab-path"));
     const antes = caminhos();
     expect(antes).toHaveLength(6);
-    expect(antes[0]).toBe("cq:m-cos:34|PPP");
-    for (const c of antes) expect(c!.startsWith("cq:m-cos:")).toBe(true);
+    expect(antes[0]).toBe("cq:m1:34|PPP");
+    for (const c of antes) expect(c!.startsWith("cq:m1:")).toBe(true);
+    const todosOsCaminhos = () => Array.from(dialogo().querySelectorAll("[data-colab-path]")).map((e) => e.getAttribute("data-colab-path")!);
+    for (const c of todosOsCaminhos()) expect(c, c).not.toMatch(/cos|m-/);
     await digitar(campoNome(chave), "Cintura alta");   // renomear
     expect(rotuloDaLinha(manual())).toBe("Cintura alta");
     expect(manual().getAttribute("data-linha")).toBe("m-cos");
-    expect(caminhos()).toEqual(antes);   // o caminho (e a chave) é o de antes: nada do nome novo entra nele
-    for (const c of caminhos()) expect(c).not.toContain("cintura");
+    expect(caminhos()).toEqual(antes);   // o caminho é o de antes
+    for (const c of caminhos()) expect(c, c).not.toMatch(/cintura|alta|cos/i);   // (a linha PADRÃO "cintura" tem a chave fixa dela no caminho: só a manual não pode ter o nome)
+    expect(todosOsCaminhos().filter((c) => /alta|cos|m-/i.test(c))).toEqual([]);
+  });
+
+  it("colab_campos: duas linhas manuais = `m1` e `m2` na ordem em que aparecem; as padrão seguem com a chave fixa (`cq:busto:…`)", async () => {
+    await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao(), { chave: "m-cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "m-barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
+    const doTipo = (chave: string) => Array.from(dialogo().querySelectorAll(`tr[data-linha="${chave}"] input[data-colab-path]`)).map((e) => e.getAttribute("data-colab-path"));
+    expect(doTipo("m-cos")[0]).toBe("cq:m1:34|PPP");
+    expect(doTipo("m-barra")[0]).toBe("cq:m2:34|PPP");
+    expect(doTipo("busto")[0]).toBe("cq:busto:34|PPP");
+    const todos = Array.from(dialogo().querySelectorAll("[data-colab-path]")).map((e) => e.getAttribute("data-colab-path"));
+    expect(new Set(todos).size).toBe(todos.length);   // continua único na tela
+  });
+
+  it("colab_campos (limite aceito): remover uma linha manual SEM salvar desloca as seguintes (a `m2` vira `m1` só nesta tela) — só visual, o anel/seta pode cair na vizinha", async () => {
+    await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao(), { chave: "m-cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "m-barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
+    await clicar(dialogo().querySelector('button[aria-label="Remover linha Cós"]'));
+    const barra = Array.from(dialogo().querySelectorAll('tr[data-linha="m-barra"] input[data-colab-path]')).map((e) => e.getAttribute("data-colab-path"));
+    expect(barra[0]).toBe("cq:m1:34|PPP");
   });
 
   it("colab_foco: focar uma célula manda o caminho dela como campo focado; sair do campo manda null", async () => {
@@ -1136,7 +1158,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     const alvos: Array<[string, HTMLInputElement | null]> = [
       ["cq:busto:38|P", celula("BUSTO", "P")],
       ["cq:ombro_a_ombro:44|GG", celula("OMBRO A OMBRO", "GG")],
-      ["cq:m-cos:34|PPP", celula("Cós", "PPP")],
+      ["cq:m1:34|PPP", celula("Cós", "PPP")],
     ];
     for (const [esperado, el] of alvos) {
       expect(el, esperado).not.toBeNull();
@@ -1189,16 +1211,17 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     expect(m.leituras.length).toBe(leiturasAntes);
   });
 
-  it("colab_valida_na_rede: os nomes desta tela passam pelos validadores REAIS (não simulados): tópico do canal, canal das setas e âncora `c:cq:<chave>:<tamanho>` até no pior caso (chave longa + tamanho de 40)", () => {
+  it("colab_valida_na_rede: os nomes desta tela passam pelos validadores REAIS (não simulados): tópico do canal, canal das setas e âncora `c:cq:<chave ou m<n>>:<tamanho>` até no pior caso (tamanho de 40; linha manual na posição 80)", () => {
     const uuid = "0b7c3a52-1d2e-4f6a-9c10-5a1d2e3f4a5b";
     expect(resolverTopico({ canal: `colab:cq-pcp:${uuid}`, tenantId: "loja-1" })).toBe(`t:loja-1:colab:cq-pcp:${uuid}`);
     expect(resolverTopico({ canal: `dados:colab:cq-pcp:${uuid}`, tenantId: "loja-1" })).toBe(`t:loja-1:dados:colab:cq-pcp:${uuid}`);
     expect(canalDoRegistro("cq-pcp", uuid)).toBe(`colab-cursor:cq-pcp:${uuid}`);
-    const pior = novaLinhaManual("a".repeat(100), []).chave; // o slug é cortado (`m-` + 70); o teto da chave no servidor é 80
-    expect(pior.length).toBeGreaterThan(60);
-    expect(pior.length).toBeLessThanOrEqual(80);
-    for (const [chave, tam] of [["busto", "38|P"], ["ombro_a_ombro", "UN"], [pior, "x".repeat(CQ_PCP_LIMITES.tam)]] as const) {
-      const ancora = { chave: `${PREFIXO_CAMPO}${caminhoColab(chave, tam)}`, dx: 0.5, dy: 0.5 };
+    // O pior caso agora: a linha padrão de chave mais longa, ou a manual na posição 80 (`m80`); o nome digitado não entra no caminho.
+    expect(CQ_PCP_LIMITES.linhas).toBe(80);
+    for (const [chave, tam, posicao] of [["busto", "38|P", null], ["ombro_a_ombro", "UN", null], ["comprimento_total", "x".repeat(CQ_PCP_LIMITES.tam), null], ["m-qualquer-nome-longo", "x".repeat(CQ_PCP_LIMITES.tam), 80]] as const) {
+      const caminho = caminhoColab(chave, tam, posicao);
+      if (posicao) expect(caminho).toBe(`cq:m${posicao}:${tam}`);
+      const ancora = { chave: `${PREFIXO_CAMPO}${caminho}`, dx: 0.5, dy: 0.5 };
       expect(ancora.chave.length).toBeLessThanOrEqual(MAX_CHAVE);
       expect(lerAncora(ancora), ancora.chave).toEqual(ancora);
     }
@@ -1209,6 +1232,110 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     await digitar(celula("BUSTO", "P"), "38,5");
     await t.rerender({ item: item({ registro: registro({ rev: 1 }) }) });
     expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.conflito);
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+  });
+});
+
+// ═══════════════════════════ 6c. O produto saiu da lista (Expedição desfeita ou CQ do tipo desligado) ═══════════════════════════
+// A rota diz `saiuDaLista` (o produto ESTAVA na lista, a lista foi relida COM SUCESSO e ele não está mais nela; o teste da rota está em `cq-pcp-lista.test.ts`); a ficha só desenha.
+describe("CQ do PCP › Sheet Medidas da Peça: o produto saiu da lista", () => {
+  const confirmadoReg = () => registro({ status: "confirmado", rev: 3, linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]), confirmado_em: "2026-12-28T10:00:00Z", confirmado_por_nome: "Ana" });
+
+  it("o_texto: avisa que a Expedição foi desfeita ou o CQ do tipo foi desligado, e pede para fechar a ficha", () => {
+    expect(TEXTO_SAIU_DA_LISTA).toBe("Este produto saiu da lista do CQ: a Expedição foi desfeita ou o CQ deste tipo de produto foi desligado na Config da Loja. Feche a ficha.");
+  });
+
+  it("saiu_da_lista: aviso âmbar (sem Recarregar), Salvar e Confirmar travados com o MOTIVO no rodapé, o digitado FICA, nada grava; voltando para a lista tudo volta ao normal", async () => {
+    const t = await montar();
+    await digitar(celula("BUSTO", "P"), "38,5");
+    expect(aviso()).toEqual([]);                                        // ainda na lista: normal
+    expect(desligado(botao("Salvar"))).toBe(false);
+    expect(desligado(botao("Confirmar"))).toBe(false);
+    await t.rerender({ saiuDaLista: true });
+    expect(aviso()).toEqual([TEXTO_SAIU_DA_LISTA]);
+    expect(dialogo().querySelector('[role="alert"]')!.className).toContain("amber");   // o mesmo âmbar dos outros avisos da ficha
+    expect(botao("Recarregar")).toBeNull();                              // reler a tabela não traz o produto de volta
+    expect(desligado(botao("Salvar"))).toBe(true);
+    expect(desligado(botao("Confirmar"))).toBe(true);
+    expect(motivo()).toBe(TEXTO_SAIU_DA_LISTA);
+    expect(botao("Confirmar")!.getAttribute("aria-describedby")).toBe("cq-pcp-motivo");
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");                   // o que foi digitado continua na tela
+    expect(dialogo().textContent).toContain(NAO_SALVO);
+    await clicar(botao("Salvar"));
+    await clicar(botao("Confirmar"));
+    expect(m.chamadas).toEqual([]);                                      // nenhuma gravação foi tentada
+    await t.rerender({ saiuDaLista: false });                            // a Expedição foi refeita: o produto voltou
+    expect(aviso()).toEqual([]);
+    expect(motivo()).toBeNull();
+    expect(desligado(botao("Salvar"))).toBe(false);
+    expect(desligado(botao("Confirmar"))).toBe(false);
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+  });
+
+  it("saiu_da_lista: com digitação, Cancelar continua valendo e pergunta 'Descartar alterações?' (Continuar editando mantém; Descartar fecha)", async () => {
+    const t = await montar();
+    await digitar(celula("BUSTO", "P"), "38,5");
+    await t.rerender({ saiuDaLista: true });
+    expect(desligado(botao("Cancelar"))).toBe(false);
+    await clicar(botao("Cancelar"));
+    expect(alerta()!.textContent).toContain("Descartar alterações?");
+    expect(fechou).toBe(0);
+    await clicar(botao("Continuar editando", alerta()!));
+    await flush();
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+    await clicar(botao("Cancelar"));
+    await clicar(botao("Descartar", alerta()!));
+    await flush();
+    expect(fechou).toBe(1);
+  });
+
+  it("saiu_da_lista: sem digitação, Cancelar fecha direto (fechar nunca fica preso)", async () => {
+    await montar({ saiuDaLista: true });
+    expect(aviso()).toEqual([TEXTO_SAIU_DA_LISTA]);
+    await clicar(botao("Cancelar"));
+    expect(alerta()).toBeNull();
+    expect(fechou).toBe(1);
+  });
+
+  it("saiu_da_lista (confirmado): o Reabrir também trava e o motivo aparece no rodapé; com o produto de volta o Reabrir volta", async () => {
+    const t = await montar({ item: item({ status: "confirmado", registro: confirmadoReg() }) });
+    expect(desligado(botao("Reabrir"))).toBe(false);
+    expect(motivo()).toBeNull();
+    await t.rerender({ item: item({ status: "confirmado", registro: confirmadoReg() }), saiuDaLista: true });
+    expect(aviso()).toEqual([TEXTO_SAIU_DA_LISTA]);
+    expect(desligado(botao("Reabrir"))).toBe(true);
+    expect(motivo()).toBe(TEXTO_SAIU_DA_LISTA);
+    expect(botao("Reabrir")!.getAttribute("aria-describedby")).toBe("cq-pcp-motivo");
+    await clicar(botao("Reabrir"));
+    expect(m.chamadas).toEqual([]);
+    await t.rerender({ item: item({ status: "confirmado", registro: confirmadoReg() }), saiuDaLista: false });
+    expect(aviso()).toEqual([]);
+    expect(desligado(botao("Reabrir"))).toBe(false);
+  });
+
+  it("saiu_da_lista (leitor): vê o aviso, o Voltar navega e não aparece o motivo do botão (esse é de quem edita)", async () => {
+    m.edita = false;
+    await montar({ saiuDaLista: true });
+    expect(aviso()).toEqual([TEXTO_SAIU_DA_LISTA]);
+    expect(motivo()).toBeNull();
+    await clicar(botao("Voltar"));
+    expect(fechou).toBe(1);
+  });
+
+  it("saiu_da_lista: o aviso de sumiço vale mais que o de um erro de gravação anterior (sem o 'Recarregar' que não adianta); ao voltar, o `defasado`/Recarregar de sempre segue", async () => {
+    const t = await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    m.respostas.salvar_cq_pcp = { error: { code: "P0409", message: "conflito_versao: cq_pcp" } };
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(botao("Recarregar")).not.toBeNull();
+    await t.rerender({ item: item({ registro: registro({ rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 77 }]) }) }), saiuDaLista: true });
+    expect(aviso()).toEqual([TEXTO_SAIU_DA_LISTA]);
+    expect(botao("Recarregar")).toBeNull();
+    expect(motivo()).toBe(TEXTO_SAIU_DA_LISTA);
+    await t.rerender({ item: item({ registro: registro({ rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 77 }]) }) }), saiuDaLista: false });
+    expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.conflito);
+    expect(botao("Recarregar")).not.toBeNull();
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
   });
 });

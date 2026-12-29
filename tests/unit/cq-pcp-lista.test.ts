@@ -739,18 +739,83 @@ describe("PCP › CQ (a tela): abrir a ficha pela URL", () => {
     await t.desmontar();
   });
 
-  it("o produto SAIR da lista com a ficha aberta (Expedição desfeita) não derruba a ficha: segue aberta com o último item visto (o digitado não se perde)", async () => {
+  it("o produto SAIR da lista com a ficha aberta (Expedição desfeita) não derruba a ficha: segue aberta com o último item visto (o digitado não se perde) e a ficha recebe `saiuDaLista`", async () => {
     poeItens([item({ modeloId: "m2", ref: "R-002" })]);
     tela.search = { modelo: "m2" };
     const t = await montarTela();
     expect(fichaDaTela(t.container)!.getAttribute("data-ref")).toBe("R-002");
-    poeItens([]); // a lista releu e o produto não está mais nela
+    expect(ficha.ultimo.saiuDaLista).toBe(false); // ainda na lista: nada a avisar
+    poeItens([]); // a lista releu (sem erro, sem carga em andamento) e o produto não está mais nela
     await t.renderizar();
     expect(fichaDaTela(t.container)).not.toBeNull();
     expect(fichaDaTela(t.container)!.getAttribute("data-ref")).toBe("R-002");
     expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    expect(ficha.ultimo.saiuDaLista).toBe(true);
     expect(ficha.montagens).toBe(1); // a MESMA ficha: não foi remontada
     expect(ficha.desmontagens).toBe(0);
+    await t.desmontar();
+  });
+
+  it("saiu_da_lista: com o produto ainda na lista (mesmo com a lista mudando de outro jeito) a ficha NÃO recebe `saiuDaLista`", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    poeItens([item({ modeloId: "m2", ref: "R-002", registro: { rev: 3 } }), item({ modeloId: "m9", ref: "R-009" })]);
+    await t.renderizar();
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    poeItens([item({ modeloId: "m9", ref: "R-009" }), item({ modeloId: "m2", ref: "R-002" })]); // outra ordem, o produto segue lá
+    await t.renderizar();
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    await t.desmontar();
+  });
+
+  it("saiu_da_lista: erro de carga NÃO conta como sumiço (a lista vem vazia por causa do erro): a ficha segue, sem `saiuDaLista`, e a tela mostra o erro", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    tela.hook = { ...tela.hook, itens: [], modelos: new Map(), erro: new Error("falhou") };
+    await t.renderizar();
+    expect(fichaDaTela(t.container)).not.toBeNull();
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    expect(t.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("saiu_da_lista: carga em andamento (lista ainda vazia) NÃO conta como sumiço", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    tela.hook = { ...tela.hook, itens: [], modelos: new Map(), carregando: true };
+    await t.renderizar();
+    expect(fichaDaTela(t.container)).not.toBeNull();
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    await t.desmontar();
+  });
+
+  it("saiu_da_lista: o produto VOLTA para a lista (a Expedição foi refeita) → `saiuDaLista` desliga e a ficha recebe o item novo (o `defasado` de sempre faz o resto); a mesma ficha, sem remontar", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002", registro: { rev: 1 } })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    poeItens([]);
+    await t.renderizar();
+    expect(ficha.ultimo.saiuDaLista).toBe(true);
+    poeItens([item({ modeloId: "m2", ref: "R-002", registro: { rev: 2 } })]);
+    await t.renderizar();
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    expect(ficha.ultimo.item.registro.rev).toBe(2);
+    expect(ficha.montagens).toBe(1);
+    expect(ficha.desmontagens).toBe(0);
+    await t.desmontar();
+  });
+
+  it("saiu_da_lista: produto que NUNCA esteve na lista (`?modelo=` de id errado) continua indo para 'indisponível', não para a ficha com aviso", async () => {
+    poeItens([item()]);
+    tela.search = { modelo: "nunca-esteve" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).not.toBeNull();
+    expect(ficha.ultimo).toBeNull();
     await t.desmontar();
   });
 

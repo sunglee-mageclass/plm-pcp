@@ -1,6 +1,7 @@
 // O rodapé sticky do Sheet "Medidas da Peça" (CQ do PCP, Deploy F, Tarefa 14), no padrão de `ui-padroes.md` §G (corpo rola, rodapé cola embaixo).
 //  • Pendente, quem edita: `Cancelar` (esquerda, pelo `requestClose` do guarda de alterações) · `Salvar` (rascunho) · `Confirmar`.
 //  • Confirmado: `Voltar` · selo "Confirmado por <nome> em <data/hora no fuso da loja>" · `Reabrir` (só quem edita).
+//  • Produto fora da lista (`TEXTO_SAIU_DA_LISTA`): o motivo aparece também no confirmado (o `Reabrir` parado o aponta).
 //  • Quem só vê: `Voltar` e nada mais. O botão da esquerda é `BotaoLeitura` (um `div role="button"`): navegar não pode morrer sob uma trava de leitura.
 // Botão que não pode ser usado mostra o PORQUÊ ao lado (texto curto, sempre visível, ligado ao botão por `aria-describedby`).
 import { ArrowLeft } from "lucide-react";
@@ -8,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 
 export const TEXTO_CONFIRMAR_SEM_MEDIDA = "Preencha pelo menos uma medida antes de confirmar.";
+/** O produto deixou a lista do CQ com a ficha aberta (a Expedição foi desfeita, ou o CQ do tipo foi desligado na Config da Loja): o aviso do topo e o motivo do rodapé são este MESMO texto. */
+export const TEXTO_SAIU_DA_LISTA = "Este produto saiu da lista do CQ: a Expedição foi desfeita ou o CQ deste tipo de produto foi desligado na Config da Loja. Feche a ficha.";
 /** Nomeia o problema e como achá-lo (cor + aviso embaixo da tabela): quem não distingue o vermelho também entende. */
 export const TEXTO_CORRIJA_MEDIDAS = "Há medida inválida: corrija as células marcadas em vermelho e com aviso.";
 
@@ -49,7 +52,7 @@ export function Rodape({
         {podeEditar && (
           <div className="ml-auto flex items-center gap-2">
             {confirmado ? (
-              <Button type="button" variant="outline" onClick={onReabrir} disabled={reabrirDesabilitado}>
+              <Button type="button" variant="outline" onClick={onReabrir} disabled={reabrirDesabilitado} aria-describedby={idMotivo}>
                 {gravando === "reabrir" ? "Reabrindo…" : "Reabrir"}
               </Button>
             ) : (

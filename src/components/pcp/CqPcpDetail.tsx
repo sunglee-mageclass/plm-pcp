@@ -7,11 +7,13 @@
 //    chegar a prop ainda tem o `rev` velho — sincronizar apagaria o retorno da RPC e o próximo Salvar bateria em P0409 contra a própria pessoa;
 //  • depois de Salvar/Confirmar/Reabrir o estado passa a ser o RETORNO da RPC, inclusive o `rev` (rascunho idêntico mantém o mesmo `rev`; nada soma 1 por conta própria);
 //  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 / `cq_pcp_duplicado` no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
-//  • o produto sair da Expedição com a ficha aberta (`cq_pcp_expedicao_pendente`) = a mesma coisa: mensagem, digitado mantido (o pai guarda o último item, a ficha não some).
+//  • o produto sair da lista com a ficha aberta (a Expedição foi desfeita, ou o CQ do tipo foi desligado na Config da Loja): o pai guarda o último item (a ficha não some) e manda `saiuDaLista` (só quando a lista foi relida
+//    COM SUCESSO sem ele). A ficha mostra `TEXTO_SAIU_DA_LISTA` (aviso âmbar + motivo no rodapé), trava Salvar, Confirmar, Reabrir e as células, MANTÉM o digitado e deixa Cancelar/Voltar fechar (com digitação, "Descartar alterações?").
+//    É derivado da prop, sem estado nem efeito: se o produto volta à lista o aviso some e o `defasado`/"Recarregar" de sempre segue. Quem gravar antes de a lista reler cai em `cq_pcp_expedicao_pendente` (mensagem, digitado mantido).
 // Colaboração: `rev` + P0409 (acima) e, ao vivo (Tarefa 15), a presença e as setas de quem abriu o MESMO produto (`docs/regras/colaboracao-e-carga.md`):
 //  • `useColabRegistro` escuta `producao_cq_pcp` filtrada por `modelo_id` (o id do produto existe antes do 1º gravar; ouvindo `modelos` o aviso de "outra pessoa salvou" nunca viria). Mudança alheia só RELÊ a lista: é ela que
 //    faz o `defasado` acender (o aviso com "Recarregar"). Nada regrava nem relê a tabela sozinho: o digitado fica, e quem troca o estado pelo do servidor é a pessoa, no "Recarregar".
-//  • o CORPO que rola é o `scope` do anel de presença e das setas (`colabScopeRef`); cada célula de medida leva `data-colab-path="cq:<chave>:<tamanho>"` (`TabelaMedidas`); o foco da pessoa sobe para os outros pelo `campoFocado`.
+//  • o CORPO que rola é o `scope` do anel de presença e das setas (`colabScopeRef`); cada célula de medida leva `data-colab-path` (`cq:<chave>:<tamanho>` na linha padrão, `cq:m<n>:<tamanho>` na manual, `n` = a posição entre as manuais: o nome digitado nunca vai no caminho; `TabelaMedidas`); o foco da pessoa sobe para os outros pelo `campoFocado`.
 //  • a faixa "X também está nesta tela" (`ColabBanner`) fica no topo, fora do corpo que rola. Aqui não há merge por campo (a ficha inteira é de quem salvou por último com o `rev` certo), então a faixa só mostra quem está junto.
 //  • quem só vê também aparece e vê as setas (nenhuma das duas peças olha a permissão de edição).
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -62,7 +64,7 @@ import { TEXTOS_CQ_PCP, mensagemErro } from "@/lib/erro-mensagem";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { rotuloDoTamanho, tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
 import { Cabecalho } from "./cq-pcp-detail/Cabecalho";
-import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS, type GravandoCq } from "./cq-pcp-detail/Rodape";
+import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS, TEXTO_SAIU_DA_LISTA, type GravandoCq } from "./cq-pcp-detail/Rodape";
 import { TabelaMedidas } from "./cq-pcp-detail/TabelaMedidas";
 
 /** A página de permissão do CQ do PCP (a mesma do menu e da rota). */
@@ -76,7 +78,13 @@ function chavesDaProporcao(p: unknown): string[] {
   return Object.entries(p as Record<string, unknown>).filter(([, v]) => Number(v) > 0).map(([k]) => k);
 }
 
-export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPcpItem; modelo: ModeloDoCq; onClose: () => void }) {
+export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onCloseProp }: {
+  item: CqPcpItem;
+  modelo: ModeloDoCq;
+  /** O produto estava na lista, a lista foi relida com sucesso e ele não está mais nela (a rota decide): avisa e trava o gravar. Nunca é estado da ficha. */
+  saiuDaLista?: boolean;
+  onClose: () => void;
+}) {
   // A ficha abre empilhando `?modelo=` na URL: o "Voltar" do NAVEGADOR a desmonta, então o guarda também barra a navegação de rota (`blockNav`). O `onClose` da rota NAVEGA (limpa `?modelo=`) enquanto
   // `dirty` ainda é true (Cancelar → Descartar): sem a flag o roteador pediria a confirmação uma 2ª vez. A flag vale para UMA leitura (`consumirFlag`) e nunca vira bypass permanente — mesmo padrão
   // do `PlanejamentoDetail` (`fechandoRef`/`navPermitida`) e do `PlanTecidoSheet`/`ProdutoAcabadoSheet` (`justClosingRef`).
@@ -225,7 +233,8 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
 
   // ── O que cada botão pode ──
   const bloqueio: string | null =
-    !hidratado ? "Aguarde: os tamanhos da loja ainda não chegaram."
+    saiuDaLista ? TEXTO_SAIU_DA_LISTA
+    : !hidratado ? "Aguarde: os tamanhos da loja ainda não chegaram."
     : defasado ? TEXTOS_CQ_PCP.conflito
     : invalidas.size > 0 ? TEXTO_CORRIJA_MEDIDAS
     : repetidas.size > 0 ? TEXTOS_CQ_PCP.rotulo_repetido
@@ -234,8 +243,9 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
   const semMedida = !podeConfirmar(linhas);
   const salvarDesabilitado = !livre || !dirty;
   const confirmarDesabilitado = !livre || semMedida;
-  const reabrirDesabilitado = ocupado || !registro || defasado;
-  const motivo = confirmado ? null : (bloqueio ?? (semMedida ? TEXTO_CONFIRMAR_SEM_MEDIDA : null));
+  const reabrirDesabilitado = ocupado || !registro || defasado || saiuDaLista;
+  // Confirmado não tem motivo de botão parado, a não ser o produto fora da lista (o `Reabrir` parado precisa dizer por quê).
+  const motivo = saiuDaLista ? TEXTO_SAIU_DA_LISTA : confirmado ? null : (bloqueio ?? (semMedida ? TEXTO_CONFIRMAR_SEM_MEDIDA : null));
 
   const quando = registro?.confirmado_em ? fmtDataHoraFuso(registro.confirmado_em, fuso) : "";
   const selo = confirmado && registro
@@ -243,7 +253,8 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
     : null;
   const reabertoEm = !confirmado && registro?.reaberto_em ? fmtDataHoraFuso(registro.reaberto_em, fuso) : "";
 
-  const textoAviso = aviso ?? (defasado ? { texto: TEXTOS_CQ_PCP.conflito, recarregar: true } : null);
+  // Produto fora da lista vale mais que qualquer outro aviso (e sem "Recarregar": reler a tabela não o traz de volta). Voltando à lista, o aviso de antes (`aviso`/`defasado`) reaparece.
+  const textoAviso: Aviso | null = saiuDaLista ? { texto: TEXTO_SAIU_DA_LISTA, recarregar: false } : (aviso ?? (defasado ? { texto: TEXTOS_CQ_PCP.conflito, recarregar: true } : null));
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) requestClose(); }}>
@@ -307,7 +318,7 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
               rotuloTam={rotuloTam}
               invalidas={invalidas}
               repetidas={repetidas}
-              travado={!podeEditar || confirmado || ocupado}
+              travado={!podeEditar || confirmado || ocupado || saiuDaLista}
               editaLinhas={podeEditar && !confirmado}
               onCelula={aoDigitar}
               onAdicionar={aoAdicionar}
