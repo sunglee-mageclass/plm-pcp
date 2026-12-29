@@ -11,9 +11,10 @@ import {
   estadoInicial,
   gradeRealPorCor,
   paraEdit,
+  rotuloDaColuna,
   textoNaSaida,
 } from "@/lib/cq-pcp-ficha";
-import { parseCm, type CqPcpLinha, type CqPcpRegistro } from "@/lib/cq-pcp";
+import { colunasDoSheet, parseCm, type CqPcpLinha, type CqPcpRegistro } from "@/lib/cq-pcp";
 
 const linha = (chave: string, rotulo: string, medidas: { tam: string; cm: number }[] = [], manual = false): CqPcpLinha => ({ chave, rotulo, manual, medidas });
 const registro = (linhas: CqPcpLinha[], over: Partial<CqPcpRegistro> = {}): CqPcpRegistro => ({
@@ -181,5 +182,43 @@ describe("cabeçalho: a grade real por cor × tamanho (da linha crua do modelo)"
     const g = gradeRealPorCor({ origem: "interno", cad: { cad_grades: [{ variante_numero: 1, grades_reais: { "44|GG": 1, UN: 2 } }] } } as any);
     expect(colunasDaGradeReal(["36|PP", "38|P"], g, false)).toEqual(["36|PP", "38|P", "44|GG", "UN"]);
     expect(colunasDaGradeReal(["36|PP"], g, true)).toEqual(["UN", "44|GG"]);
+  });
+});
+
+describe("as colunas da tabela de Medidas = as da Grade Real (decisão do dono 29/dez: um tamanho com peça fora da grade da loja também ganha coluna)", () => {
+  const g = gradeRealPorCor({ origem: "interno", cad: { cad_grades: [{ variante_numero: 1, grades_reais: { "36|PP": 1, "46|XGG": 2, "48|XXG": 1 } }] } } as any);
+  const grade = ["34|PPP", "36|PP", "38|P"];
+
+  it("mesma lista, mesma ordem: a grade da loja, depois os com peça fora dela; a medida SALVA só em outro tamanho vai ao fim", () => {
+    const grandeza = colunasDaGradeReal(grade, g, false);
+    expect(grandeza).toEqual(["34|PPP", "36|PP", "38|P", "46|XGG", "48|XXG"]);
+    expect(colunasDoSheet(grandeza, [], false)).toEqual(grandeza);
+    expect(colunasDoSheet(grandeza, [linha("busto", "BUSTO", [{ tam: "60|EXXXG", cm: 1 }, { tam: "46|XGG", cm: 2 }])], false)).toEqual([...grandeza, "60|EXXXG"]);
+  });
+
+  it("só tamanhos da grade: nenhuma coluna a mais", () => {
+    const dentro = gradeRealPorCor({ origem: "interno", cad: { cad_grades: [{ variante_numero: 1, grades_reais: { "34|PPP": 1, "38|P": 2 } }] } } as any);
+    expect(colunasDoSheet(colunasDaGradeReal(grade, dentro, false), [], false)).toEqual(grade);
+  });
+
+  it("deEdit manda a medida do tamanho de fora da grade com a chave cheia (a coluna não descarta nada)", () => {
+    const colunas = colunasDoSheet(colunasDaGradeReal(grade, g, false), [], false);
+    const r = deEdit([{ chave: "busto", rotulo: "BUSTO", manual: false, celulas: { "46|XGG": "98,5", "36|PP": "90" } }], colunas);
+    expect(r.invalidas.size).toBe(0);
+    expect(r.linhas[0].medidas).toEqual([{ tam: "36|PP", cm: 90 }, { tam: "46|XGG", cm: 98.5 }]);
+  });
+});
+
+describe("rotuloDaColuna: o título do tamanho, o mesmo nas duas tabelas", () => {
+  it("o lado do 'Tamanho em' do produto, também para o tamanho que a grade da loja não tem mais", () => {
+    expect(rotuloDaColuna("46|XGG", "letra")).toBe("XGG");
+    expect(rotuloDaColuna("46|XGG", "numero")).toBe("46");
+    expect(rotuloDaColuna("UN", "numero")).toBe("UN");
+    expect(rotuloDaColuna("50", "letra")).toBe("50"); // solto, sem o outro lado: a própria chave
+  });
+
+  it("chave sem lado conhecido nunca mostra o '|' cru (vira '/', como na Auditoria)", () => {
+    expect(rotuloDaColuna("|", "letra")).not.toContain("|");
+    expect(rotuloDaColuna("46|XGG", "letra")).not.toContain("|");
   });
 });

@@ -591,6 +591,81 @@ describe("CQ do PCP › Sheet Medidas da Peça: confirmado, leitor e acessório"
   });
 });
 
+// ═══════════════════════════ 2b. Tamanho com peça que a grade da loja não tem mais (decisão do dono, 29/dez: A) ═══════════════════════════
+// A Grade Real do cabeçalho mostrava a coluna do tamanho (46…52) e a tabela de medidas não (a loja tirou esses tamanhos do cadastro depois de produzir): agora as Medidas têm uma coluna para TODO tamanho
+// com peça, as mesmas colunas e na mesma ordem da Grade Real (uma em cima da outra), e dá para digitar, salvar e confirmar nelas.
+describe("CQ do PCP › Sheet Medidas da Peça: tamanho com peça fora da grade da loja", () => {
+  const FORA = { "46|XGG": 4, "48|XXG": 3, "50|EXG": 2, "52|EXXG": 1 };
+  const DENTRO = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 4, "42|G": 5, "44|GG": 6 };
+  const modeloCom = (grades: Record<string, number>, over: Record<string, unknown> = {}): any => {
+    const base = modelo();
+    return modelo({ proporcoes: null, cad: [{ ...base.cad[0], cad_grades: [{ variante_numero: 1, grades_reais: grades, grade_total_real: 0 }] }], ...over });
+  };
+  const colunasDaGradeReal = () => Array.from(dialogo().querySelectorAll<HTMLElement>('table[aria-label="Grade Real por cor e tamanho"] thead th')).map((t) => t.textContent!.trim()).filter((t) => t !== "Cor" && t !== "Total");
+
+  it("10 tamanhos com peça e a grade da loja com 6: as Medidas têm as 10 colunas, iguais e na mesma ordem da Grade Real", async () => {
+    await montar({ modelo: modeloCom({ ...DENTRO, ...FORA }) });
+    const esperado = ["PPP", "PP", "P", "M", "G", "GG", "XGG", "XXG", "EXG", "EXXG"];
+    expect(colunasDaGradeReal()).toEqual(esperado);
+    expect(colunas()).toEqual(esperado);
+    expect(colunas()).toEqual(colunasDaGradeReal());
+    expect(celula("BUSTO", "XGG")).not.toBeNull(); // a célula do tamanho extra existe e é digitável
+    expect(travado(celula("BUSTO", "XGG")!)).toBe(false);
+  });
+
+  it("digitar no tamanho de fora da grade e Salvar manda a chave cheia ('46|XGG') na RPC; o valor volta na mesma coluna", async () => {
+    await montar({ modelo: modeloCom({ ...DENTRO, ...FORA }) });
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 2, linhas: cincoPadrao([{ tam: "46|XGG", cm: 98.5 }]) }) };
+    await digitar(celula("BUSTO", "XGG"), "98.5");
+    expect(dialogo().textContent).toContain(NAO_SALVO);
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(gravacoes()).toHaveLength(1);
+    expect(gravacoes()[0].args._linhas).toEqual(cincoPadrao([{ tam: "46|XGG", cm: 98.5 }]));
+    expect(celula("BUSTO", "XGG")!.value).toBe("98,5");
+    expect(colunas()).toHaveLength(10);
+  });
+
+  it("a medida só no tamanho de fora da grade já basta para Confirmar (vai com `_confirmar: true` e a chave cheia)", async () => {
+    await montar({ modelo: modeloCom({ ...DENTRO, ...FORA }) });
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 2, status: "confirmado", confirmado_em: "2026-12-29T12:00:00Z", confirmado_por_nome: "Ana", linhas: cincoPadrao([{ tam: "52|EXXG", cm: 70 }]) }) };
+    expect(desligado(botao("Confirmar"))).toBe(true);
+    await digitar(celula("BUSTO", "EXXG"), "70");
+    expect(desligado(botao("Confirmar"))).toBe(false);
+    await clicar(botao("Confirmar"));
+    await flush();
+    expect(gravacoes()[0].args._confirmar).toBe(true);
+    expect(gravacoes()[0].args._linhas).toEqual(cincoPadrao([{ tam: "52|EXXG", cm: 70 }]));
+  });
+
+  it("produto em Número ('Tamanho em'): o rótulo do tamanho de fora da grade é o mesmo nas duas tabelas (46, 48…)", async () => {
+    await montar({ modelo: modeloCom({ ...DENTRO, "46|XGG": 4, "48|XXG": 3 }, { tamanho_tipo: "numero" }) });
+    expect(colunasDaGradeReal()).toEqual(["34", "36", "38", "40", "42", "44", "46", "48"]);
+    expect(colunas()).toEqual(colunasDaGradeReal());
+  });
+
+  it("só tamanhos dentro da grade: nenhuma coluna nova (as 6 da loja, iguais às da Grade Real)", async () => {
+    await montar({ modelo: modeloCom({ ...DENTRO }) });
+    expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG"]);
+    expect(colunasDaGradeReal()).toEqual(colunas());
+  });
+
+  it("ordem: os de fora da grade com peça vêm antes dos que só existem na medida SALVA (esses seguem no fim, como antes)", async () => {
+    await montar({
+      modelo: modeloCom({ ...DENTRO, "46|XGG": 4 }),
+      item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "60|EXXXG", cm: 120 }]) }) }),
+    });
+    expect(colunasDaGradeReal()).toEqual(["PPP", "PP", "P", "M", "G", "GG", "XGG"]);
+    expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG", "XGG", "EXXXG"]);
+    expect(celula("BUSTO", "EXXXG")!.value).toBe("120");
+  });
+
+  it("acessório segue com a coluna 'UN' nas Medidas, mesmo que a Grade Real tenha peça em outro tamanho", async () => {
+    await montar({ item: item({ grupoNome: "Acessórios" }), modelo: modeloCom({ UN: 5, "46|XGG": 2 }) });
+    expect(colunas()).toEqual(["UN"]);
+  });
+});
+
 // ═══════════════════════════ 3. Digitar, salvar, confirmar, reabrir ═══════════════════════════
 describe("CQ do PCP › Sheet Medidas da Peça: gravar", () => {
   it("celula_invalida: texto que não é 0 a 9999 com até 2 casas fica marcado, desliga Salvar e Confirmar e diz por quê; corrigir liga de novo", async () => {

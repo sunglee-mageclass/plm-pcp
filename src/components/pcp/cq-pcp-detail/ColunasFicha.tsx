@@ -3,8 +3,8 @@
 //  • a tabela NÃO é `w-full`: com `table-layout: fixed` e largura maior que a soma das colunas, o navegador reparte a sobra entre as colunas e cada tabela repartiria de um jeito (a Grade Real tem a coluna "Total" no fim, as Medidas
 //    têm a de remover, e só quem edita). A largura é a SOMA das colunas e a caixa com a borda abraça a tabela (`w-fit max-w-full`); no celular, onde a soma passa da tela, a caixa rola na horizontal e a 1ª coluna das Medidas segue fixa.
 //  • o que pode diferir entre as duas é só o que vem DEPOIS dos tamanhos ("Total" × remover): as colunas de tamanho começam no mesmo ponto e têm a mesma largura.
-//  • as colunas de tamanho que a Grade Real e as Medidas mostram vêm da mesma base (`visiveis`, na mesma ordem); um tamanho EXTRA (peça ou medida fora da grade da loja) entra no fim de cada tabela e, se os extras de uma e da outra
-//    forem diferentes, só esses do fim ficam fora do alinhamento (caso raro, aceito: a coluna nunca some da tela).
+//  • as colunas de tamanho vêm da mesma lista (`colunasDaGradeReal`: a grade da loja + todo tamanho com peça, mesmo o que a loja não tem mais; decisão do dono, 29/dez) e as Medidas só acrescentam, no FIM, o tamanho que existe
+//    apenas na medida já SALVA (sem peça: caso raro, aceito: a coluna nunca some da tela e só esse do fim fica fora do alinhamento).
 export const LARGURA_PRIMEIRA_COLUNA_REM = 11;
 export const LARGURA_COLUNA_TAMANHO_REM = 5.5;
 /** A coluna "Total" da Grade Real. */

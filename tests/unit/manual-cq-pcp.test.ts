@@ -215,6 +215,13 @@ describe("Manual: PCP › CQ (producao_cq_pcp)", () => {
     expect(tudo).toContain("Grade por fase (Programada · CAD · PCP · CQ)");
   });
 
+  it("tamanho_fora_da_grade: o Manual diz que as colunas das medidas são as da Grade Real, inclusive um tamanho que a grade da loja não tem mais (decisão do dono, 29/dez)", () => {
+    const passo = passosDe("preencher")[0];
+    expect(passo).toContain("uma coluna para cada tamanho do produto");
+    expect(passo).toContain("as mesmas colunas da Grade Real");
+    expect(passo).toContain("inclusive um tamanho que a grade da loja não tem mais, se o produto tem peça nele");
+  });
+
   it("português simples: sem termo de programação, sem gênero marcado e sem o nome interno da permissão", () => {
     expect(texto).not.toMatch(JARGAO);
     expect(texto).not.toMatch(GENERO);

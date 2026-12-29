@@ -5,7 +5,10 @@
 //  • `gradeRealPorCor` lê, da linha crua do modelo, a Grade Real por cor × tamanho do cabeçalho (a soma do que se vê manda; o escalar guardado não).
 import { serializeSnapshot } from "@/hooks/useDirtySnapshot";
 import { comLinhasPadrao, paraRpc, parseCm, type CqPcpLinha, type CqPcpRegistro } from "@/lib/cq-pcp";
+import { tamanhoNaAuditoria } from "@/lib/auditoria/agrupar";
 import { groupInt } from "@/lib/money-mask";
+import type { TamanhoTipo } from "@/lib/tamanho";
+import { rotuloDoTamanho } from "@/lib/tamanho-exibicao";
 import { varianteLabel } from "@/lib/variante";
 
 /** Uma linha do estado em edição: `celulas` = o texto de cada tamanho (a chave é o `tam` cheio da medida, "38|P" ou "UN"). */
@@ -176,4 +179,11 @@ export function colunasDaGradeReal(visiveis: string[], grade: GradeRealPorCor, a
     }
   }
   return colunas;
+}
+
+/** O título de uma coluna de tamanho, igual nas DUAS tabelas da ficha (Grade Real e Medidas): o lado do "Tamanho em" do produto (`rotuloDoTamanho`), também para o tamanho que a grade da loja não tem mais
+ *  ("46|XGG" → "XGG" em Letra, "46" em Número). Chave sem lado conhecido volta crua do `rotuloDoTamanho`: aí o "|" não aparece, vira "/" como na Auditoria (`tamanhoNaAuditoria`). */
+export function rotuloDaColuna(tam: string, tipo: TamanhoTipo): string {
+  const r = rotuloDoTamanho(tam, tipo);
+  return r.includes("|") ? tamanhoNaAuditoria(r) : r;
 }

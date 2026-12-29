@@ -174,8 +174,8 @@ export function novaLinhaManual(rotulo: string, existentes: CqPcpLinha[]): CqPcp
   return { chave, rotulo: nome, manual: true, medidas: [] };
 }
 
-/** As colunas (tamanhos) do Sheet. A base é "UN" no acessório, ou os tamanhos visíveis do produto na ordem recebida (quem chama os tira de
- *  `tamanhosVisiveis`, as chaves cheias) nos demais; MAIS cada tamanho que já tem medida salva e não está na base (trocaram o "Tamanho em" ou a grade da
+/** As colunas (tamanhos) do Sheet. A base é "UN" no acessório, ou os tamanhos recebidos na ordem recebida nos demais (chaves cheias; quem chama passa as colunas da Grade Real,
+ *  `colunasDaGradeReal`: a grade da loja no "Tamanho em" do produto + todo tamanho com peça, mesmo o que a grade da loja não tem mais — decisão do dono, 29/dez); MAIS cada tamanho que já tem medida salva e não está na base (trocaram o "Tamanho em" ou a grade da
  *  loja; ou o produto mudou de grupo e virou acessório): medida gravada nunca some da tela (decisão do coordenador), e o próximo Salvar não a apaga
  *  (`paraRpc` não filtra por tamanho). Os extras entram depois, na ordem em que aparecem nas linhas. */
 export function colunasDoSheet(visiveis: string[], linhas: CqPcpLinha[], acessorio: boolean): string[] {

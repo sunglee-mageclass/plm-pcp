@@ -56,6 +56,7 @@ import {
   deEdit,
   estadoInicial,
   gradeRealPorCor,
+  rotuloDaColuna,
   textoNaSaida,
   type LinhaEdit,
   type ModeloParaGradeReal,
@@ -63,7 +64,7 @@ import {
 import { consumirFlag } from "@/lib/cq-status-tela";
 import { TEXTOS_CQ_PCP, mensagemErro } from "@/lib/erro-mensagem";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
-import { rotuloDoTamanho, tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
+import { tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
 import { Cabecalho } from "./cq-pcp-detail/Cabecalho";
 import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS, TEXTO_SAIU_DA_LISTA, type GravandoCq } from "./cq-pcp-detail/Rodape";
 import { TabelaMedidas } from "./cq-pcp-detail/TabelaMedidas";
@@ -125,7 +126,9 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
   // Outra pessoa já gravou uma versão MAIS NOVA que a desta ficha (o `rev` da lista passou o nosso): gravar daria P0409. (Prop mais VELHA = a nossa própria gravação ainda não refletida: ignora.)
   const defasado = (item.registro?.rev ?? 0) > (registro?.rev ?? 0);
 
-  // ── As colunas: os tamanhos visíveis do produto (grade da LOJA no "Tamanho em" dele) + o que o registro SALVO já tem (nunca o estado em edição: apagar a única célula de uma coluna extra não a faz sumir) ──
+  // ── As colunas (decisão do dono, 29/dez: A): UMA fonte só, `colunasGradeReal` = os tamanhos visíveis do produto (grade da LOJA no "Tamanho em" dele) + todo tamanho com peça que a grade da loja não tem mais.
+  //    A Grade Real do cabeçalho usa essa lista como está; as Medidas partem dela (mesmas colunas, mesma ordem: o alinhamento de `ColunasFicha`) + o que o registro SALVO já tem (nunca o estado em edição:
+  //    apagar a única célula de uma coluna extra não a faz sumir). Acessório: a Grade Real mostra o que tiver peça; as Medidas ficam em "UN" (+ o que já está salvo) ──
   const tipo = tipoEfetivo(modelo.tamanho_tipo);
   const gradeReal = useMemo(() => gradeRealPorCor(modelo as unknown as ModeloParaGradeReal), [modelo]);
   const visiveis = useMemo(() => {
@@ -133,9 +136,9 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
     const comValor = new Set<string>([...chavesDaProporcao(modelo.proporcoes), ...Object.keys(gradeReal.porTamanho)]);
     return tamanhosVisiveis(grade.tamanhos, tipo, comValor).map((t) => t.chave);
   }, [acessorio, grade.tamanhos, tipo, modelo.proporcoes, gradeReal]);
-  const colunas = useMemo(() => colunasDoSheet(visiveis, registro?.linhas ?? [], acessorio), [visiveis, registro, acessorio]);
   const colunasGradeReal = useMemo(() => colunasDaGradeReal(visiveis, gradeReal, acessorio), [visiveis, gradeReal, acessorio]);
-  const rotuloTam = (tam: string) => rotuloDoTamanho(tam, tipo);
+  const colunas = useMemo(() => colunasDoSheet(colunasGradeReal, registro?.linhas ?? [], acessorio), [colunasGradeReal, registro, acessorio]);
+  const rotuloTam = (tam: string) => rotuloDaColuna(tam, tipo);
   const proporcao = proporcaoLegivel(modelo.proporcoes, modelo.tamanho_tipo, acessorio, grade.tamanhos);
 
   // ── O que vai para o servidor e o que o impede (tudo avisado ANTES do Salvar) ──
