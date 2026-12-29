@@ -95,7 +95,7 @@
    `_enviar_modelo_para_cad_core` (card→CAD no caminho "CAD já existia"), `_aprovar_servico_mo_core` (card→CAD),
    `_salvar_modelo_servico_mo_core` (card) e `excluir_cad` (card→CAD, e RELÊ o CAD `FOR UPDATE` depois das chaves); o
    `salvar_terceirizados` só pega a do CAD. ⚠️ **Função NOVA que mexa em blocos/M.O./`modelos` do mesmo card segue essa ordem.**
-   Residual ACEITO: `_salvar_cq_core` não pega a chave do CAD (ciclo só com bloco nascido da M.O., detalhado e ainda sem preço).
+   **O `salvar_cq` (Deploy F, 999930) entra na mesma ordem:** advisory do CAD (a MESMA do `salvar_terceirizados`) → linha do CQ (`FOR UPDATE`) → `_salvar_cq_core` (os blocos) → linha do card (`FOR SHARE OF m`, só DEPOIS dos blocos, até o fim da transação) → leituras da conferência E3. A linha do card depois dos blocos mantém a ordem "blocos → `modelos`" (sem impasse com `excluir_cad` e `receber_oc_*` de revenda) e é o que enfileira o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento. O residual antigo "`_salvar_cq_core` não pega a chave do CAD" DEIXOU de existir: a chave é pega pelo wrapper `salvar_cq`, não pelo `_core` (chamar o `_core` sozinho continua sem a chave). Provado com 2 conexões e COMMIT nos dois lados em `tests/integration/exp-trava-corrida.test.ts` (inclui Confirmar × aprovar M.O. × Salvar do PCP no mesmo CAD, 12 rodadas, nenhum `40P01`).
    Efeitos para avisar: o aprovar passa a ESPERAR (ms) envio/Salvar do PCP abertos no mesmo card/CAD; Replicar do Plan. Tecido NÃO copia o
    fornecedor (nasce vazio); mesmo par (serviço, fornecedor) repetido é permitido (2 blocos).
    **Peça de foto — previsão de entrega + alerta de atraso (R5, out/2026; `20261103185000`):** coluna nova
