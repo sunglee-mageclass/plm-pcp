@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, semJwt, um, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { sem999600 } from "./obrig-helpers";
+import { MAPA_999940 } from "./posf-helpers";
 import { PAGINA_DA_CONDICAO, PAGINAS_SEM_BYPASS_ADMIN, regraDoItem, type RegraPagina } from "@/lib/corvo/permissao";
 import { CONDICAO_KEYS } from "@/lib/kanban-condicoes";
 
@@ -165,6 +166,8 @@ const MD5_MAPA_POS_840 = "de4777887b0c2c383768f1126f79a1d7";
 const MD5_MAPA_POS_910 = "a87d9ea9b4394d0d127f048595b61a4e";
 /** O mapa com as 4 chaves da Integracao (999600, Task 16): a copia local o tem; o `aplica` o trata como "ja vivo" (a 380000 nao reaplica por cima). */
 const MD5_MAPA_999600 = "e898ff8e56a713f43c57f321d782c492";
+/** O mapa com `ajustes_prova_resolvidos` (999940, pos-F): por cima da 999600; o `aplica` tambem o trata como "ja vivo". */
+const MD5_MAPA_999940 = MAPA_999940;
 const DOWN_910 = "supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql";
 const DOWN_850 = "supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql";
 const DOWN_840 = "supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql";
@@ -196,7 +199,7 @@ async function voltar840SeViva(c: Pg): Promise<void> {
 async function aplica(c: Pg, forcar380 = false): Promise<void> {
   try {
     const m = await md5Fn(c, SIG_M);
-    if (!forcar380 && (m === MD5_MAPA_POS_840 || m === MD5_MAPA_POS_910 || m === MD5_MAPA_999600)) return;
+    if (!forcar380 && (m === MD5_MAPA_POS_840 || m === MD5_MAPA_POS_910 || m === MD5_MAPA_999600 || m === MD5_MAPA_999940)) return;
     await aplicarArquivo(c, CORVO_MIG);
   } finally {
     await c.query("SET LOCAL transaction_timeout = 0");
@@ -267,7 +270,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       // as chaves: as do TS, e as do catalogo do kanban (37) + as 3 pseudo-chaves
       const chavesSql = [...new Set(linhas.map((l) => l.condicao))].sort();
       expect(chavesSql).toEqual(Object.keys(PAGINA_DA_CONDICAO).sort());
-      expect(CONDICAO_KEYS.length).toBe(61);
+      expect(CONDICAO_KEYS.length).toBe(62); // pos-F: + `ajustes_prova_resolvidos` (o mapa SQL dela vem da 999940: rode com `POSF_TXN=1`)
       for (const k of CONDICAO_KEYS) expect(chavesSql, `condicao do catalogo sem regra no mapa: ${k}`).toContain(k);
       // fora do catalogo do kanban: as 3 pseudo-chaves e as 4 campos da Integracao (999600, Task 16: o mapa SQL ganhou as 4; a RPC as ignorava)
       expect(chavesSql.filter((k) => !CONDICAO_KEYS.includes(k)).sort()).toEqual(["__sheet_compartilhado", "__sheet_dev", "__sheet_plan", "cor_apelido_definida", "cor_base_definida", "preco_custo_calculado", "ref_sku_definidos"].sort());
@@ -615,7 +618,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
     await withTx(async (c) => {
       await aplica(c);
       await semeia(c);
-      expect(await md5Fn(c, SIG_M), "o mapa com as 4 esta vivo").toBe(MD5_MAPA_999600);
+      expect([MD5_MAPA_999600, MD5_MAPA_999940], "o mapa com as 4 esta vivo (o da 999600 ou o da 999940, que o refaz por cima com 1 linha a mais)").toContain(await md5Fn(c, SIG_M));
       await semJwt(c, async () => {
         // ficam na conta: o chamador, Davi (DEV), Plano (PLAN), Gleice (cadastro_tecidos) e Marina (DEV+PLAN+ver custos + Produto Acabado)
         await c.query("UPDATE public.users SET ativo = false WHERE tenant_id = $1 AND id <> ALL($2)", [T, [U.chama, U.davi, U.plano, U.gleice, U.marina]]);

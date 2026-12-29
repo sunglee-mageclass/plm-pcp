@@ -15,6 +15,7 @@ import { expect } from "vitest";
 import { TENANT_TESTE, USER_TESTE, um, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // Deploy F (999930): a mais nova do banco sai primeiro (LIFO)
+import { voltaPosfSePreciso } from "./posf-helpers"; // pos-F (999940, requisito Ajustes resolvidos): por cima da 999600 nas funcoes do kanban/corvo; a MAIS nova sai primeiro (LIFO)
 import { desfazE2SePreciso } from "./e2-grade-helpers";
 
 export interface ObrigEntrada {
@@ -272,6 +273,9 @@ export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[
   const menor = pos.length > 0 && pos.every((p) => p >= 0) ? Math.min(...pos) : -1;
   const idx9995 = posNaFila("999500");
   const pre = menor >= 0 && menor <= idx9995 ? SUCESSORAS_POS_OBRIG : [];
+  // pos-F (999940): redefine `_avaliar_condicoes_kanban_core` e `_corvo_mapa_permissao` POR CIMA da 999600 (o `_down` e a ida da 999600 so aceitam o texto da propria epoca). E a MAIS nova do banco: sai ANTES de qualquer outra volta,
+  // inclusive da 999930 abaixo (LIFO). So quando a volta toca a 999600 ou entrada abaixo dela. No-op sem a 999940 viva (e sem o arquivo no disco).
+  if (menor >= 0 && menor <= posNaFila("999600")) await voltaPosfSePreciso(c);
   // Deploy F (999930, trava das etapas anteriores): fica POR CIMA de todas as sucessoras abaixo (as 6 funcoes dela estao no texto novo, e o `_down` da 999730 recusa `salvar_modelo_bom`/`salvar_card_planejamento` nesse texto):
   // sai ANTES de qualquer uma delas (LIFO). Ate o fim da transacao do teste a trava fica NEUTRA (so o `exp-trava*.test.ts` a exercita). No-op sem ela viva.
   if (pre.length > 0) await voltaExpTravaSePreciso(c);

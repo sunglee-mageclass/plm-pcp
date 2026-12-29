@@ -89,6 +89,7 @@ const ESPERADO_T0: Record<string, Regra> = {
   shooting_feito: Q(PLAN, "producao_lancamentos"),
   cad_preenchido: Q(DEV),
   enviado_cad: Q(DEV), // D3
+  ajustes_prova_resolvidos: Q(DEV), // pós-F: quem resolve o ajuste é quem edita o Desenvolvimento (`prova_resolver` exige a página `criacao_desenvolvimento`)
   enviado_para_pcp: Q("producao_explosao"),
   separar_enviar_preenchido: Q("producao_explosao"),
   servico_finalizado: Q("producao_terceirizados"), // só Serviços: quem só tem `producao_etapas` não abre a tela (o link do corvo, /pcp/servicos, nega o acesso)

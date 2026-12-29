@@ -117,6 +117,9 @@ export const CONDICOES: Condicao[] = [
   { key: "ficha_medida_anexada", label: "Anexo: Ficha de Medida", modulo: "desenvolvimento", secao: "s6", descricao: "Tem a Ficha de Medida anexada." },
   { key: "shooting_feito", label: "Shooting realizado (≥ 1 cor)", modulo: "desenvolvimento", secao: "s6", descricao: "Tem ao menos uma cor marcada como foto feita no Shooting por cor." },
   { key: "enviado_cad", label: "Enviado à Explosão", modulo: "desenvolvimento", descricao: "O modelo foi enviado à Explosão.", aviso: "Produto Acabado e Importado não usam este envio — conta como não se aplica.", requer: ["criacao", "entrada_saida"] },
+  // Pós-F (29/dez/2026): ajuste da prova em aberto (fio de comentário sem resolver em "Ajustes na Prova") segura o card. Sem `requer`: a seção mora no
+  // Desenvolvimento e vale também para comprado (NÃO está em REVENDA_COND_NA); o SQL é o mesmo predicado do contador da seção (`useProvaAbertosCount`).
+  { key: "ajustes_prova_resolvidos", label: "Ajustes resolvidos", modulo: "desenvolvimento", secao: "prova", descricao: "Não há ajuste da prova em aberto. Card sem nenhum comentário também passa.", aviso: "Card com ajuste em aberto fica parado (com o kanban automático, volta) até alguém marcar “Resolver” em Ajustes na Prova. Em card já enviado à Explosão, use “Editar” para liberar a seção. Em produto comprado, a seção pode estar escondida pelo Fluxo de Revenda: com ajuste em aberto, mostre a seção lá para resolver." },
 
   // ── CAD ───────────────────────────────────────────────────────
   // `cad_confirmado` (semântica "enviado ao corte") foi APOSENTADA (ago/2026, decisão do dono):

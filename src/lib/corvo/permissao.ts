@@ -69,12 +69,12 @@ export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntrie
     ],
     qualquer(PLAN, DEV),
   ),
-  // só Desenvolvimento: equipe/cronograma, modelista/molde, REF, BOM (tecidos, aviamentos, insumos), grade (interno/importado), CAD, ficha de medida, Enviar à Explosão
+  // só Desenvolvimento: equipe/cronograma, modelista/molde, REF, BOM (tecidos, aviamentos, insumos), grade (interno/importado), CAD, ficha de medida, Enviar à Explosão, Ajustes na Prova (Resolver)
   ...regras(
     [
       "tecido_planejado", "tecido_com_variante", "aviamento_definido", "insumo_definido", "grade_preenchida", "grade_todas_variantes",
       "cad_preenchido", "modelista_definido", "molde_preenchido", "ref_preenchida", "piloteiro_definido", "data_desenho_tecnico",
-      "data_aprovacao", "ficha_medida_anexada", "enviado_cad",
+      "data_aprovacao", "ficha_medida_anexada", "enviado_cad", "ajustes_prova_resolvidos",
     ],
     qualquer(DEV),
   ),

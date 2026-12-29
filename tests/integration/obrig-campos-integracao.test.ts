@@ -12,6 +12,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, entraComo, dropObrigSePreciso, obrigViva, prepararLoja, produtoDoCard, salvarNucleo, sem999500, sem999600, vencerMarcador } from "./obrig-helpers";
 import { OBRIG_CAMPOS } from "../../src/lib/obrigatorios/catalogo";
 import { cqPcpViva } from "./cq-pcp-helpers";
+import { AV_999940, MAPA_999940, posfViva, voltaPosfSePreciso } from "./posf-helpers";
 
 const MIG = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
 const DOWN = "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql";
@@ -52,6 +53,11 @@ const NOVAS_MD5: Record<string, string> = {
 const md5 = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av), ver: await md5(c, SIGS.ver), mas: await md5(c, SIGS.mas), mapa: await md5(c, SIGS.mapa) });
+/** Pos-F (999940): por CIMA da 999600 ela redefine o avaliador do kanban e o mapa do corvo. Com ela viva (POSF_TXN=1) os 2 md5 "vivos" sao os dela; senao, os da 999600. */
+const avVivoEsperado = async (c: Client): Promise<string> => ((await posfViva(c)) ? AV_999940 : DEPOIS.av);
+const mapaVivoEsperado = async (c: Client): Promise<string> => ((await posfViva(c)) ? MAPA_999940 : DEPOIS.mapa);
+/** `DEPOIS` da 999600, com o avaliador e o mapa trocados pelos da 999940 quando ela esta viva nesta txn. */
+const depoisVivo = async (c: Client): Promise<Record<Chave, string>> => ({ ...DEPOIS, av: await avVivoEsperado(c), mapa: await mapaVivoEsperado(c) });
 /** O erro (ou null) de um comando, num savepoint (a txn do teste continua). */
 async function erro(c: Client, sql: string, p: unknown[] = []): Promise<string | null> {
   await c.query("SAVEPOINT erro_t14b");
@@ -105,7 +111,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — catálogo, lista do super ad
     await withTx(async (c) => {
       await garante(c);
       expect(await obrigViva(c, e)).toBe(true);
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c)).toEqual(await depoisVivo(c));
       for (const s of NOVAS) expect(await md5(c, s), s).toBe(NOVAS_MD5[s]);
     });
   });
@@ -341,9 +347,9 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       await aplicarArquivo(c, DOWN); // 2ª vez: no-op
       expect(await md5s(c)).toEqual(ANTES);
       await aplicarArquivo(c, MIG);
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c), "a `sem999600` tirou a 999940 antes (LIFO); a ida da 999600 refaz so o texto dela").toEqual(await depoisVivo(c));
       await aplicarArquivo(c, MIG); // idempotente
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c)).toEqual(await depoisVivo(c));
       for (const s of NOVAS) expect(await md5(c, s), s).toBe(NOVAS_MD5[s]);
     });
   });
@@ -351,6 +357,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
   it("estado_misto_e_guarda_dos_7: a ida aceita, POR FUNCAO, o texto de ANTES ou o DEPOIS (a mascara e o mapa do corvo incluidos): so a mascara e o mapa no DEPOIS e o resto no ANTES completa ate o DEPOIS; texto estranho no mapa recusa a ida e o `_down` (P0001 obrig9996_*) sem mudar nada", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await voltaPosfSePreciso(c); // o `defMapa` capturado abaixo tem de ser o da 999600 (a ida dela so aceita ANTES ou o texto dela; a 999940 fica por cima)
       const defDe = async (sig: string): Promise<string> => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
       const defMas = await defDe(SIGS.mas);
       const defMapa = await defDe(SIGS.mapa);
@@ -371,7 +378,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       expect(await md5(c, SIGS.mapa)).toBe(DEPOIS.mapa);
       expect(await md5(c, SIGS.cat)).toBe(ANTES.cat);
       expect(await tentaArq(MIG)).toBeNull();
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c)).toEqual(await depoisVivo(c));
       // (b) texto estranho no mapa, com a 999600 viva: o `_down` recusa e nada muda
       await c.query(`CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $$`);
       const estranho = await md5(c, SIGS.mapa);
@@ -410,6 +417,8 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
   it("freio_sequencia_real: da fila VIVA (com a 999600 e com a 999700 da parte c), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer nada antes, voltam tudo ao md5 DEPOIS (salvar_config_loja segue no texto da 999700, com as chaves nasce_dev_*) e a trava funciona", async () => {
     await withTx(async (c) => {
       await garante(c);
+      // Pos-F: com a 999940 viva a ida da 999600 RECUSA (o avaliador e o mapa estao no texto dela): soltar e religar o freio inteiro exige a `_down` da 999940 antes (LIFO).
+      await voltaPosfSePreciso(c);
       const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", SCL, ...NOVAS];
       const viva = Object.fromEntries(await Promise.all(sigs.map(async (s) => [s, await md5(c, s)])));
       const sclVivo = await sclVivoEsperado(c);
@@ -433,6 +442,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
   it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 RECUSA com a 999700 viva (LIFO) e, desfeita a 999700, a religada segue", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await voltaPosfSePreciso(c); // pos-F: o `_down` da 999600 recusa com a 999940 viva (LIFO)
       await aplicarArquivo(c, DOWN994);
       await aplicarArquivo(c, DOWN); // a guarda aceita o NEUTRO e a restauração não o desliga
       expect(await md5(c, SIGS.ce), "o freio continua ligado").toBe(NEUTRO_CE);
@@ -462,7 +472,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       await aplicarArquivo(c, MIG998600);
       await aplicarArquivo(c, MIG999500);
       await aplicarArquivo(c, MIG);
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c)).toEqual(await depoisVivo(c));
     });
   });
 });

@@ -72,6 +72,7 @@ const ESPERADO_T0: Record<string, [string, string | null, string]> = {
   shooting_feito: ["campo", "anexos", "shooting_feito"],
   cad_preenchido: ["secao", "cad", "cad_preenchido"],
   enviado_cad: ["botao", null, "enviar_explosao"],
+  ajustes_prova_resolvidos: ["secao", "prova", "ajustes_prova_resolvidos"],
   enviado_para_pcp: ["outra_tela", "Explosão", "/entrada-saida/explosao"],
   separar_enviar_preenchido: ["outra_tela", "Explosão", "/entrada-saida/explosao"],
   servico_finalizado: ["outra_tela", "Serviços", "/pcp/servicos/m1"],
@@ -118,8 +119,14 @@ describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seçã
         conferidas++;
       }
     }
-    // 61 condições − 12 sem seção nos mapas = 49 com seção
-    expect(conferidas).toBe(49);
+    // 62 condições − 12 sem seção nos mapas = 50 com seção (pós-F: + `ajustes_prova_resolvidos` na seção `prova`)
+    expect(conferidas).toBe(50);
+  });
+
+  it("Ajustes resolvidos leva à seção prova, sem marca de campo", () => {
+    // pós-F: o requisito mora na seção "Ajustes na Prova"; o voo cai na seção (não há campo marcável: o fio de comentários é uma lista).
+    expect(alvoDaCondicao("ajustes_prova_resolvidos")).toEqual({ tipo: "secao", secao: "prova", alvo: "ajustes_prova_resolvidos" });
+    expect(CONDICOES_SECAO_SHEET.prova).toEqual(["ajustes_prova_resolvidos"]);
   });
 
   it("cada condição aparece em NO MÁXIMO uma seção dos 2 mapas (o inverso é função)", () => {

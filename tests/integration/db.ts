@@ -438,6 +438,16 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaMural(client, ate);
     }
+    // PÓS-F (plano Exportar SLA/tecido/requisito): com POSF_TXN=1 as migrations 20261231999940 (requisito de kanban `ajustes_prova_resolvidos`: redefine `_avaliar_condicoes_kanban_core` e `_corvo_mapa_permissao`
+    // por cima da 999600 + 3 gatilhos de fila em `modelo_prova_comentarios`) e, depois dela, a 999950 (SLA), as que EXISTEM no disco (posf-helpers: `POSF_FILA`; ausente = no-op; já viva na cópia = pula) ficam vivas DENTRO desta
+    // txn, NESTA ORDEM, DEPOIS de todos os outros ganchos — ensaio do estado "depois" na suíte inteira SEM tocar a cópia (ela é a prévia 5190). Todo teste deste plano e todo anti-drift que compara o TS com a função viva roda com POSF_TXN=1.
+    // ⚠️ A ida cria gatilho: SHARE ROW EXCLUSIVE em `modelo_prova_comentarios` até o fim da txn (2ª conexão que escreva nela leva 55P03 FALSO só neste gancho): um arquivo por vez, --no-file-parallelism. O `_down_drop` (ACCESS EXCLUSIVE) só
+    // roda no teste dele, por último. Quem desfaz a 999600 (ou algo abaixo) desfaz a 999940 ANTES: `dropObrigSePreciso` → `voltaPosfSePreciso`. A ida faz SET LOCAL de lock_timeout (vale para a txn inteira): o helper o normaliza ao sair.
+    if (process.env.POSF_TXN === "1") {
+      const { aplicaPosf } = await import("./posf-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaPosf(client);
+    }
     await fn(client);
   } finally {
     try {

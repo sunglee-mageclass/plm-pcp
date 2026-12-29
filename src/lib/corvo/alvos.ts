@@ -50,6 +50,7 @@ export const ALVO_DA_CONDICAO: Record<string, AlvoCorvo> = Object.fromEntries([
   ...noSheet("secao", "insumos", ["insumo_definido"]),
   ...noSheet("secao", "grade", ["grade_preenchida", "grade_todas_variantes"]), // comprado → `grade_revenda` (alvoDaCondicao)
   ...noSheet("secao", "cad", ["cad_preenchido"]),
+  ...noSheet("secao", "prova", ["ajustes_prova_resolvidos"]), // Ajustes na Prova: o voo cai na seção (sem marca de campo)
   ...noSheet("secao", "peca_teste", ["peca_teste_aprovada"]),
   // Anexos & Shooting
   ...noSheet("campo", "anexos", ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "fotos_referencia_anexadas", "ficha_medida_anexada", "shooting_feito"]),

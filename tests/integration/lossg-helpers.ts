@@ -32,6 +32,7 @@ import { voltaExpTravaSePreciso } from "./exp-trava-volta";
 import { EXP_TRAVA_ARQUIVOS, EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados (sem vitest): a 999930 do Deploy F entra no registro das sucessoras (md5 ANTES/DEPOIS das 6 funções que ela redefine)
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaPosfSePreciso } from "./posf-helpers"; // pos-F (999940): fica por cima da 999600 no avaliador e no mapa; sai ANTES de qualquer `_down` da cadeia
 import { dropObrigSePreciso } from "./obrig-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 import { OBRIG_998000_MD5, OBRIG_998700_MD5 } from "./obrig-envio-dados";
@@ -477,6 +478,8 @@ export async function voltaSucessorasSePreciso(
 ): Promise<void> {
   // Deploy F (999930): ela redefine `salvar_card_planejamento` e `salvar_modelo_bom` POR CIMA da 999730 e fica no topo da cadeia. Lista filtrada (ex.: so a 995700 e a 999730) nao a traz, entao quem desfaz uma
   // sucessora que tem uma das 6 funcoes dela chama a volta LIFO dela antes (vale so com o `aplicarArquivo` de verdade; `aplica` injetado e o teste do proprio harness). No-op sem ela viva.
+  // Pos-F (999940): LIFO, ela e a ultima a entrar (por cima da 999600 no `_avaliar_condicoes_kanban_core` e no `_corvo_mapa_permissao`); com ela viva o `_down` da 999600 (entrada desta lista) RECUSA. No-op sem ela viva.
+  if (aplica === aplicarArquivo) await voltaPosfSePreciso(c);
   const sigsExpTrava = new Set(EXP_TRAVA_REDEFINIDAS.map((r) => r.sig));
   if (aplica === aplicarArquivo && lossgSucessoras(undefined, sucessoras).some((s) => Object.keys(s.MD5).some((sig) => sigsExpTrava.has(sig)))) await voltaExpTravaSePreciso(c);
   for (const s of lossgSucessoras(undefined, sucessoras).reverse()) {

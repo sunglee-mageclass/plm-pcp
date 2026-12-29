@@ -60,6 +60,8 @@ export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly strin
   modelista: ["modelista_definido", "molde_preenchido"],
   codigos: ["ref_preenchida", "skus_gerados"],
   cad: ["cad_preenchido"],
+  // Pós-F: o requisito "Ajustes resolvidos" mora na seção Ajustes na Prova, mas o selo dela é só o contador `SeloProvaBadge`/`seloProva` (nenhum selo de requisito: o contador já diz "N abertos"). Esta linha só alimenta o alvo do corvo (`alvos.ts`).
+  prova: ["ajustes_prova_resolvidos"],
   // F3.6 (spec 2026-09-25 §5.3) — a MO mora dentro de "Preço e Custos": as condições dela viram requisito DESTA seção.
   preco: [
     "preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido",

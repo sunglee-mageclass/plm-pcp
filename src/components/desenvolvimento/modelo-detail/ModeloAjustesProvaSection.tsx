@@ -197,7 +197,15 @@ export function ModeloAjustesProvaSection({ modeloId, somenteLeitura = false }: 
     };
   }, [comentarios]);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["prova-comentarios", modeloId] });
+  // Pós-F: comentar / resolver / excluir mexem no requisito de kanban "Ajustes resolvidos" (`ajustes_prova_resolvidos`) — o card pode andar ou voltar
+  // no quadro (o servidor reavalia na fila) e os selos "falta …" do Sheet, do Dev e do Planejamento mudam. Mesmas chaves do `useMoverEtapa`/`useEnviarExplosao`.
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["prova-comentarios", modeloId] });
+    for (const queryKey of [
+      ["modelo-condicoes-kanban", modeloId], ["plan-ficha-condicoes"], ["plan-kanban-cond"], ["desenv-condicoes"],
+      ["modelos-desenvolvimento"], ["modelos-planejamento"],
+    ]) qc.invalidateQueries({ queryKey });
+  };
 
   const comentarMut = useMutation({
     mutationFn: async ({ t, parent }: { t: string; parent: string | null }) => {

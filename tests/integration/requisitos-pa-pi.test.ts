@@ -1,7 +1,7 @@
 // Deploy D Item 3: Requisitos dos comprados (PA/PI) com TODOS os campos do Sheet + "nao se aplica" no SQL.
 // Prova:
 //  (1) Anti-drift SQL <-> TS: `_kanban_cond_na_comprado()` === `REVENDA_COND_NA` (7 chaves);
-//      `avaliar_condicoes_kanban` devolve exatamente as 61 chaves de `CONDICAO_KEYS`.
+//      `avaliar_condicoes_kanban` devolve exatamente as 61 chaves de `CONDICAO_KEYS` sem `ajustes_prova_resolvidos` (a 62ª é da 999940, por cima da 999600; este teste roda sem ela).
 //  (2) PA (`origem='revenda'`) e PI (`origem='importado'`) recebem `true` ("nao se aplica") para TODAS as 7 chaves
 //      de `_kanban_cond_na_comprado()`, mesmo sem tecido/CAD/molde/grade cortada; `origem='interno'` recebe `false`.
 //  (3) Todas as 23 novas condicoes avaliam `false -> true` corretamente no banco (incl. `fornecedor_definido` em
@@ -83,8 +83,11 @@ describe.skipIf(!RODA)("Deploy D Item 3 — requisitos PA/PI + 23 novos campos +
           [id, id],
         )
       ).v;
-      expect(Object.keys(rpc).sort()).toEqual([...CONDICAO_KEYS].sort());
-      expect(CONDICAO_KEYS).toHaveLength(61);
+      // Pós-F: `ajustes_prova_resolvidos` (62ª chave) vive na migration 999940, que fica POR CIMA da 999600; este teste roda SEM a 999600 (`garante910`),
+      // logo sem a 999940. O teste das 62 chaves está em `kanban-ajustes-prova.test.ts`.
+      const SEM_POSF = CONDICAO_KEYS.filter((k) => k !== "ajustes_prova_resolvidos");
+      expect(Object.keys(rpc).sort()).toEqual([...SEM_POSF].sort());
+      expect(SEM_POSF).toHaveLength(61);
     });
   });
 
