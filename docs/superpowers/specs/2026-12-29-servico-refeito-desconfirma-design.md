@@ -1,4 +1,4 @@
-# Serviço refeito depois do recebimento confirmado desconfirma a Expedição — desenho curto
+# Recebimento confirmado trava as etapas anteriores (era: "serviço refeito desconfirma a Expedição") — desenho curto
 
 Data: 29/dez/2026 · Frente: Deploy F (71º), junto do CQ do PCP (decisão de Claude: deploy em lote, regra do dono "um deploy por frente").
 
@@ -13,22 +13,27 @@ Data: 29/dez/2026 · Frente: Deploy F (71º), junto do CQ do PCP (decisão de Cl
 - Caminhos de desfazer: `desmarcar_cq` (status pendente, Pós pendente, `grades_reais = grades_planejadas`, `lancamentos.verificado=false`; cascata por gatilho: CQ do PCP → pendente, Lançado → false + #Erro, Direcionamento separado → pendente + #Erro), `voltar_cq_para_servico`, `reverter_corte_tecido`.
 - Lista da Expedição (tela) só mostra interno com `enviado_corte && preFinalizado` (todo serviço até costura ativo com `data_entregue`, enviada>0 e recebida>0 ou defeito>0) — `expedicao.cq.index.tsx:60-62,86,104-108`.
 
-## O que fica (regra)
-Produto INTERNO cuja Expedição (CQ Pré) está CONFIRMADA e que deixa de ter "pré finalizado" (mesma definição da lista) por qualquer mudança nos serviços até a costura — excluir, recriar, zerar recebida/defeito, tirar `data_entregue`, desativar, trocar a categoria — tem a confirmação do recebimento DESFEITA no mesmo instante, com os mesmos efeitos do "Desmarcar confirmação" de hoje (reaproveitar `_desmarcar_cq_core`; nada de terceiro caminho). Volta a Pendente na Expedição; Direcionamento, CQ do PCP e Lançado voltam pela cascata que já existe. Só avança de novo quando alguém confirmar o recebimento outra vez.
-- Vale para TODO escritor de `producao_terceirizados` (Salvar de Serviços, edição rápida das Etapas PL, `_salvar_cq_core`, Oficina desconto/multa, M.O., DELETE direto pela API/RLS): a regra mora no banco (gatilho), não só na tela.
-- Não pode quebrar nem disparar à toa nos caminhos legítimos que já desfazem tudo: `voltar_cq_para_servico`, `reverter_corte_tecido`, `excluir_cad`, nem a própria confirmação (`_salvar_cq_core` mexendo no bloco-fonte antes/depois de confirmar).
+- Correção da sondagem (29/dez, banco local): o papel `authenticated` só tem SELECT em `producao_terceirizados`, `cad`, `cad_*` e `controle_qualidade`; não existe escrita direta pela API nessas tabelas, só pelas RPCs. Em `producao_oficina` existe (INSERT/UPDATE direto).
+
+## O que fica (regra) — REVISTA em 29/dez (manhã): BLOQUEAR (decisão do dono, vale sobre o desenho anterior)
+Frase do dono: **"se foi confirmado, as etapas anteriores ficam proibidos de mudança a não ser que desconfirme"**. Não é mais "desconfirmar sozinho": enquanto o recebimento (CQ Pré da Expedição) de um produto INTERNO estiver CONFIRMADO, as etapas anteriores ficam TRAVADAS. Para mudar, alguém desconfirma antes na Expedição ("Desmarcar confirmação" ou "Voltar uma etapa", que já existem e já fazem a cascata de CQ do PCP, Direcionamento e Lançado).
+- **Travado:** (a) serviço ATÉ A COSTURA ativo: excluir, adicionar, desativar/reativar, trocar a categoria, mudar de produto, e mudar quantidade enviada/recebida/defeito, as 3 datas (enviado, prevista, entregue), "detalhado" e a grade por tamanho; (b) a Explosão do produto: Salvar, Enviar/Reenviar para PCP, refazer a baixa do corte e "Voltar uma etapa" (reverter o corte) em Serviços.
+- **Livre (não trava):** serviço PÓS-costura (vem depois); o financeiro do serviço (preço, desconto, multa, parcelas, aprovação, notas fiscais, fornecedor/colaborador/representante, interno), observação, peça de foto e peça teste, o vínculo com a linha de M.O.; o desconto/multa da Oficina lançado da própria Expedição; a aprovação de M.O. que preenche o preço; o card do Planejamento (tem a trava própria do Fechar/Lacrado); "Reprocessar faltas" do corte.
+- **Mora no BANCO** (todo escritor, inclusive escrita direta): recusa com erro ASCII `exp_recebimento_confirmado:`, que a tela traduz para **"O recebimento deste produto já foi confirmado na Expedição. Para mudar, desmarque antes a confirmação na Expedição."**
+- **Não podem ser barrados:** "Desmarcar confirmação", "Voltar uma etapa" da Expedição, Salvar/Confirmar da própria Expedição (inclusive editar um recebimento já confirmado), excluir CAD em rascunho, reset/exclusão de loja. O "Voltar uma etapa" de Serviços (reverter o corte) passa a exigir desmarcar antes.
 - Revenda e importado: fora (não dependem de serviço até costura para entrar).
-- Auditoria: uma linha com autor e hora, legível ("Desconfirmou o recebimento: serviço até a costura alterado/excluído"), e o produto mostra o #Erro/aviso que o desmarcar já mostra.
-- Tela de Serviços e edição rápida das Etapas PL: ANTES de salvar, se o produto tem recebimento confirmado e a mudança vai desfazer o "pré finalizado", perguntar: "O recebimento deste produto já foi confirmado na Expedição. Salvar assim desfaz a confirmação: o produto volta para a Expedição como Pendente e sai do Direcionamento e do CQ do PCP (e, se estava lançado, deixa de estar) até alguém confirmar de novo. Salvar mesmo assim?" Depois de salvar, avisar que foi desconfirmado.
-- Aceitação: nenhum estado possível com CQ Pré confirmado de produto interno e "pré finalizado" falso.
-- Casos que JÁ existem (ex.: calça Elara na cópia): nada é corrigido sozinho. O Passo 0 do kit conta (só leitura) quantos há em produção; o dono decide.
-- Fora do escopo: a lista da Expedição continua com o filtro de hoje (com a regra nova, confirmado sem pré finalizado deixa de existir).
+- **Tela:** Serviços, edição rápida das Etapas PL e Explosão mostram a etapa travada ANTES de a pessoa tentar (aviso com o mesmo texto + campos e botões desligados) e um atalho para a ficha do produto na Expedição. Quem só lê continua lendo.
+- **Auditoria:** a recusa não grava nada. O "Desmarcar confirmação" que libera a mudança já fica na Auditoria com autor e hora.
+- **Aceitação:** com a Expedição Pré confirmada, nenhum escritor muda o que está travado; desmarcando, tudo volta a ser editável; os caminhos legítimos seguem verdes.
+- **Casos que JÁ existem** (confirmado e pré não finalizado, ex.: calça Elara na cópia): nada muda sozinho. O Passo 0 do kit conta (só leitura) quantos há em produção; o dono decide. Depois da trava eles só se resolvem desmarcando na Expedição (pelo atalho das telas para a ficha; o plano confere no navegador que a ficha abre com o produto fora da lista e, se não abrir, a decisão volta ao dono).
+- **Regra antiga que deixa de valer para produto interno:** "editar recebida/defeito no PCP com a Expedição confirmada move a Grade Real, e zerar devolve a Expedição a pendente" (P-192 A / R13) e "Salvar a Explosão enviada com a Expedição confirmada" (Deploy B). Agora os dois pedem desmarcar antes.
 
 ## Abordagens consideradas
-- Bloquear a mudança do serviço com o recebimento confirmado — descartada: o dono escolheu B (automático, "tem que desconfirmar").
-- Regra só no `salvar_terceirizados` — descartada: há 6 outros escritores e DELETE direto por RLS.
+- Desconfirmar sozinho quando o serviço muda (gatilho chamando o núcleo do desmarcar) — era a escolhida até a manhã de 29/dez; **descartada pelo dono**: "se foi confirmado, as etapas anteriores ficam proibidos de mudança a não ser que desconfirme".
+- Regra só no `salvar_terceirizados` — descartada: há 6 outros escritores.
 - Mostrar o confirmado na lista mesmo sem pré finalizado — descartada pelo dono ("não ficar como recebimento confirmado").
-- **Escolhida:** gatilho no banco que chama o núcleo do desmarcar + aviso antes do Salvar nas 2 telas.
+- Travar também o Salvar do card do Planejamento (`_salvar_cad_completo_core`) — descartada: barraria todo Salvar do card de produto já recebido (data de lançamento, preço, fotos), e o card já tem a trava do Fechar/Lacrado.
+- **Escolhida: BLOQUEAR no banco** (gatilho em `producao_terceirizados` + recusa nas entradas da Explosão) **+ etapa travada visível nas 3 telas.**
 
-## Para o construtor decidir (com revisão Opus)
-Gatilho por linha ou por comando; como reconhecer os caminhos legítimos (ordem das operações, flag de sessão `set_config`, ou checar ausência do CQ); onde fica a função "pré finalizado" no servidor (uma só, espelhando a tela); `_down` na ordem LIFO do kit do 71º.
+## Decidido na sondagem do banco (29/dez; detalhe no plano `docs/superpowers/plans/2026-12-29-servico-refeito-desconfirma.md`)
+Gatilho por LINHA comparando valor antigo × novo numa lista fixa de colunas; a Expedição passa por uma marca de sessão ligada só pelo `salvar_cq`; a Explosão é barrada pelo auxiliar que as 5 RPCs dela já chamam; `_down` em FREIO, entrando na volta LIFO do kit do 71º logo depois do site.
