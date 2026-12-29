@@ -104,6 +104,16 @@ describe("Manual: PCP › CQ (producao_cq_pcp)", () => {
     expect(t).toMatch(/Recarregar/);
   });
 
+  it("manual_digitar_medidas: diz que vale ponto ou vírgula, que '1.234' é mil duzentos e trinta e quatro e que ao sair do campo o número aparece com vírgula nos decimais e ponto nos milhares", () => {
+    const preencher = passosDe("preencher").find((i) => i.includes("Medidas da Peça (cm)"));
+    expect(preencher, "passo de preencher as medidas").toBeTruthy();
+    expect(preencher).toContain("com vírgula ou ponto");
+    expect(preencher).toContain("“92.5” e “92,5” valem o mesmo");
+    expect(preencher).toContain("“1.234” é mil duzentos e trinta e quatro");
+    expect(preencher).toMatch(/Ao sair do campo, o número válido aparece com vírgula nos decimais e ponto nos milhares/);
+    expect(preencher).toContain("“1.234,5”");
+  });
+
   it("manual_passos: cada aviso e limite da ficha está no PASSO em que a pessoa o encontra, com o texto da própria tela", () => {
     // adicionar/renomear linha: os dois avisos (o de adicionar vem de `novaLinhaManual`; o do renomear é o do rodapé)
     let repetido = "";

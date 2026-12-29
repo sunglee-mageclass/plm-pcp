@@ -56,6 +56,7 @@ import {
   deEdit,
   estadoInicial,
   gradeRealPorCor,
+  textoNaSaida,
   type LinhaEdit,
   type ModeloParaGradeReal,
 } from "@/lib/cq-pcp-ficha";
@@ -230,6 +231,15 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
   const mexer = (fn: (l: LinhaEdit[]) => LinhaEdit[]) => setEdit(fn);
   const aoDigitar = (chave: string, tam: string, texto: string) =>
     mexer((ls) => ls.map((l) => (l.chave === chave ? { ...l, celulas: { ...l.celulas, [tam]: texto } } : l)));
+  // Ao SAIR do campo o texto válido passa para o padrão brasileiro (92.5 → 92,5; 1234.5 → 1.234,5). Só muda a forma: o valor é o mesmo, a ficha não fica "alterada". Sem mudança de texto devolve a MESMA lista (nenhum render à toa).
+  const aoSairDaCelula = (chave: string, tam: string) =>
+    mexer((ls) => {
+      const l = ls.find((x) => x.chave === chave);
+      const atual = l?.celulas[tam];
+      if (atual === undefined) return ls;
+      const novo = textoNaSaida(atual);
+      return novo === atual ? ls : ls.map((x) => (x.chave === chave ? { ...x, celulas: { ...x.celulas, [tam]: novo } } : x));
+    });
   const aoRenomear = (chave: string, nome: string) => mexer((ls) => ls.map((l) => (l.chave === chave ? { ...l, rotulo: nome } : l)));
   const aoRemover = (chave: string) => mexer((ls) => ls.filter((l) => l.chave !== chave || !l.manual));
   const aoAdicionar = (nome: string): string | null => {
@@ -332,6 +342,7 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
               travado={!podeEditar || confirmado || ocupado || saiuDaLista}
               editaLinhas={podeEditar && !confirmado}
               onCelula={aoDigitar}
+              onCelulaSair={aoSairDaCelula}
               onAdicionar={aoAdicionar}
               onRenomear={aoRenomear}
               onRemover={aoRemover}

@@ -13,9 +13,19 @@ export type LinhaEdit = { chave: string; rotulo: string; manual: boolean; celula
 /** A chave de uma célula no conjunto de inválidas: `<chave da linha>|<tam>` (a chave da linha nunca tem "|", então não há ambiguidade). */
 export const chaveDaCelula = (chave: string, tam: string): string => `${chave}|${tam}`;
 
-/** Número guardado → o texto da célula: vírgula decimal, sem zero sobrando (o servidor já guarda 38.5, não 38.50). */
+/** Número guardado → o texto da célula no padrão brasileiro: vírgula decimal e ponto de milhar, sem zero sobrando (o servidor já guarda 38.5, não 38.50): 38.5 → "38,5"; 1234.5 → "1.234,5"; 9999 → "9.999".
+ *  É o MESMO texto de quando a pessoa sai do campo (`textoNaSaida`) e de quando o valor salvo volta do servidor, então o texto não muda depois do Salvar. A ida de volta é `parseCm`. */
 export function cmParaTexto(cm: number): string {
-  return String(cm).replace(".", ",");
+  const [inteiro, decimais] = String(cm).split(".");
+  const comMilhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return decimais ? `${comMilhar},${decimais}` : comMilhar;
+}
+
+/** O que a célula passa a mostrar quando a pessoa SAI do campo: o texto válido vai para o padrão brasileiro (`cmParaTexto`: "92.5" → "92,5", "1234.5" → "1.234,5", "92,50" → "92,5"); vazio e inválido ficam como foram digitados
+ *  (o inválido segue em vermelho). Só muda a FORMA de mostrar: o número é o mesmo, então a ficha não fica "alterada" (`assinaturaDaFicha` é por valor). */
+export function textoNaSaida(texto: string): string {
+  const v = parseCm(texto);
+  return typeof v === "number" ? cmParaTexto(v) : texto;
 }
 
 /** Linhas da RPC/registro → estado em edição (objetos novos). Não completa as 5 padrão (isso é `estadoInicial`). */

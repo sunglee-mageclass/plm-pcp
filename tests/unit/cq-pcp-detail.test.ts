@@ -364,6 +364,76 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     expect(tabela().querySelector("tbody tr[data-linha] th")!.classList.contains("sticky")).toBe(true);
   });
 
+  // Ajuste da prévia (dono, 29/dez): "os campos deveriam aceitar digitar . ou , para os decimais, mas por padrão exibir , para decimais e . para milhares". Ao SAIR do campo, o texto válido passa para o padrão
+  // brasileiro (o mesmo que a ficha mostra para o valor salvo, para o texto não mudar depois do Salvar); inválido fica como foi digitado; formatar NÃO suja a ficha.
+  const sairDoCampo = (el: HTMLElement | null) => act(async () => { el!.focus(); el!.blur(); el!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+  it.each([
+    ["92.5", "92,5"],
+    ["92,5", "92,5"],
+    ["92,50", "92,5"],
+    ["92.50", "92,5"],
+    ["92", "92"],
+    ["1234.5", "1.234,5"],
+    ["1234,5", "1.234,5"],
+    ["1.234,5", "1.234,5"],
+    ["1234", "1.234"],
+    [" 38,5 ", "38,5"],
+  ])("sair do campo: %j passa a aparecer como %j", async (digitado, aparece) => {
+    await montar();
+    await digitar(celula("BUSTO", "P"), digitado);
+    expect(celula("BUSTO", "P")!.value).toBe(digitado); // enquanto digita, fica como foi digitado
+    await sairDoCampo(celula("BUSTO", "P"));
+    expect(celula("BUSTO", "P")!.value).toBe(aparece);
+    expect(celula("BUSTO", "P")!.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("sair do campo: texto inválido (ou vazio) fica EXATAMENTE como foi digitado, em vermelho, com o aviso", async () => {
+    await montar();
+    for (const invalido of ["1.234.5", "12,345", "abc", "10000"]) {
+      await digitar(celula("BUSTO", "P"), invalido);
+      await sairDoCampo(celula("BUSTO", "P"));
+      expect(celula("BUSTO", "P")!.value).toBe(invalido);
+      expect(celula("BUSTO", "P")!.getAttribute("aria-invalid")).toBe("true");
+      expect(dialogo().textContent).toContain(TEXTO_CELULA_INVALIDA);
+    }
+    await digitar(celula("BUSTO", "P"), "");
+    await sairDoCampo(celula("BUSTO", "P"));
+    expect(celula("BUSTO", "P")!.value).toBe("");
+  });
+
+  it("sair do campo só pelo FORMATO não suja a ficha: sem 'não salvo', Salvar parado e Cancelar fecha sem perguntar 'Descartar alterações?'", async () => {
+    await montar({ item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "38|P", cm: 1234.5 }]) }) }) });
+    expect(celula("BUSTO", "P")!.value).toBe("1.234,5"); // o valor salvo já aparece no padrão (o texto não muda depois do Salvar)
+    await sairDoCampo(celula("BUSTO", "P")); // sem mexer
+    expect(dialogo().textContent).not.toContain(NAO_SALVO);
+    // digita o MESMO número de outro jeito e sai: o texto vira o padrão e continua sem 'não salvo'
+    await digitar(celula("BUSTO", "P"), "1234.50");
+    expect(dialogo().textContent).not.toContain(NAO_SALVO); // já era por valor
+    await sairDoCampo(celula("BUSTO", "P"));
+    expect(celula("BUSTO", "P")!.value).toBe("1.234,5");
+    expect(dialogo().textContent).not.toContain(NAO_SALVO);
+    expect(desligado(botao("Salvar"))).toBe(true);
+    await clicar(botao("Cancelar")!);
+    expect(alerta()).toBeNull();
+    expect(fechou).toBe(1);
+  });
+
+  it("digitar de verdade (valor novo) continua sujando: 'não salvo' liga ao digitar, e o que vai na RPC é o NÚMERO (1.234,5 → 1234.5)", async () => {
+    m.respostas = { salvar_cq_pcp: { data: retorno({ linhas: cincoPadrao([{ tam: "38|P", cm: 1234.5 }]), rev: 2 }) } };
+    await montar();
+    await digitar(celula("BUSTO", "P"), "1.234,5");
+    expect(dialogo().textContent).toContain(NAO_SALVO);
+    await sairDoCampo(celula("BUSTO", "P"));
+    expect(celula("BUSTO", "P")!.value).toBe("1.234,5");
+    expect(dialogo().textContent).toContain(NAO_SALVO);
+    await clicar(botao("Salvar")!);
+    const g = gravacoes();
+    expect(g).toHaveLength(1);
+    const busto = (g[0].args._linhas as any[]).find((l) => l.chave === "busto");
+    expect(busto.medidas).toEqual([{ tam: "38|P", cm: 1234.5 }]);
+    expect(celula("BUSTO", "P")!.value).toBe("1.234,5"); // depois do Salvar o texto é o mesmo
+  });
+
   it("alinhamento (leitor): sem a coluna de remover, as colunas de tamanho das Medidas seguem com a mesma largura e no mesmo ponto da Grade Real", async () => {
     m.edita = false;
     await montar();

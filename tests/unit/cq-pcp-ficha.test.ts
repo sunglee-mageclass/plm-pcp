@@ -11,8 +11,9 @@ import {
   estadoInicial,
   gradeRealPorCor,
   paraEdit,
+  textoNaSaida,
 } from "@/lib/cq-pcp-ficha";
-import type { CqPcpLinha, CqPcpRegistro } from "@/lib/cq-pcp";
+import { parseCm, type CqPcpLinha, type CqPcpRegistro } from "@/lib/cq-pcp";
 
 const linha = (chave: string, rotulo: string, medidas: { tam: string; cm: number }[] = [], manual = false): CqPcpLinha => ({ chave, rotulo, manual, medidas });
 const registro = (linhas: CqPcpLinha[], over: Partial<CqPcpRegistro> = {}): CqPcpRegistro => ({
@@ -26,7 +27,34 @@ describe("cmParaTexto: número guardado → o que aparece na célula (vírgula, 
     expect(cmParaTexto(90)).toBe("90");
     expect(cmParaTexto(0)).toBe("0");
     expect(cmParaTexto(12.05)).toBe("12,05");
-    expect(cmParaTexto(9999)).toBe("9999");
+  });
+  // Ajuste da prévia (dono, 29/dez): "por padrão exibir , para decimais e . para milhares".
+  it("ponto de milhar: 1234.5 → '1.234,5'; 9999 → '9.999'; 1000 → '1.000'; 999 e 999,5 sem ponto", () => {
+    expect(cmParaTexto(1234.5)).toBe("1.234,5");
+    expect(cmParaTexto(9999)).toBe("9.999");
+    expect(cmParaTexto(1000)).toBe("1.000");
+    expect(cmParaTexto(9999.99)).toBe("9.999,99");
+    expect(cmParaTexto(999)).toBe("999");
+    expect(cmParaTexto(999.5)).toBe("999,5");
+  });
+  it("o texto que a ficha mostra volta ao MESMO número pelo parseCm (ida e volta, sem ambiguidade com o milhar)", () => {
+    for (const cm of [0, 0.05, 0.5, 12, 38.5, 92, 999, 999.99, 1000, 1234.5, 1234.56, 5000, 9999]) {
+      expect(parseCm(cmParaTexto(cm))).toBe(cm);
+    }
+  });
+  it("textoNaSaida: valor válido → o texto no padrão da ficha; vazio e inválido ficam como foram digitados", () => {
+    expect(textoNaSaida("92.5")).toBe("92,5");
+    expect(textoNaSaida("92,50")).toBe("92,5");
+    expect(textoNaSaida(" 1234.5 ")).toBe("1.234,5");
+    expect(textoNaSaida("1.234")).toBe("1.234");
+    expect(textoNaSaida("1234")).toBe("1.234");
+    expect(textoNaSaida("92")).toBe("92");
+    expect(textoNaSaida("0,0")).toBe("0");
+    expect(textoNaSaida("")).toBe("");
+    expect(textoNaSaida("abc")).toBe("abc");
+    expect(textoNaSaida("1.234.5")).toBe("1.234.5");
+    expect(textoNaSaida("12,345")).toBe("12,345");
+    expect(textoNaSaida("10000")).toBe("10000");
   });
 });
 

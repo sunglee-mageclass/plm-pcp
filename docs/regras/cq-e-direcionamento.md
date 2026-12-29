@@ -101,6 +101,11 @@
   e o guarda de saída "na Expedição". **Ficam como estavam** (o dono ainda não pediu): "Confirmar CQ Pós" e as abas "CQ Pré/Pós", "Desmarcar CQ", "CQ voltou a editável", o grupo "Controle de Qualidade" do kanban, o filtro da Auditoria e os nomes de RPC/tabela.
   O botão **"Oficina"** só aparece com o CQ Pré aberto E quando `cq_oficina_servico` voltou com serviço (`null` = sem serviço de Oficina = sem botão; enquanto carrega = sem botão; leitura com ERRO = botão aparece para abrir o diálogo e ver o erro).
   A leitura é a MESMA do diálogo (`useCqOficinaServico`, queryKey `["cq-oficina-servico", cadId]`): nunca duas consultas diferentes. O Direcionamento não tem botão de Oficina.
+  **Ficha "Medidas da Peça" (PCP › CQ), mesma prévia:** (a) títulos, campos e números dos tamanhos CENTRALIZADOS nas duas tabelas (Grade Real e Medidas); "Cor"/"Medida" à esquerda; as duas usam as MESMAS larguras de coluna
+  (`ColunasFicha.tsx`, `table-fixed` + `<colgroup>`, sem `w-full`: o PPP da Grade Real fica em cima do PPP das Medidas). (b) Digitar a medida (`parseCm`, SÓ desta ficha): "." ou "," como decimal; com vírgula, ela é a decimal e os pontos antes são
+  milhar ("1.234,5"); sem vírgula, 1 ponto + 1–2 dígitos é decimal ("92.5") e ponto + 3 dígitos é milhar ("1.234" = 1234); "1.234.5", "12,345" e "0.123" são inválidos; limite 0 a 9999, até 2 casas. Ao SAIR do campo o texto válido vira o padrão
+  brasileiro (`textoNaSaida`/`cmParaTexto`: "92.5" → "92,5", "1234.5" → "1.234,5"); inválido fica como digitado. O valor salvo volta já nesse padrão (o texto não muda depois do Salvar) e a ficha segue "limpa" (`assinaturaDaFicha` é por valor).
+  `parseNumeroBR` (Importar) e `NumberInput` têm regra própria e NÃO mudaram.
 
 - **Data de lançamento REAL (Deploy C Item 4; `20261231840000_modelos_data_lancamento_real` + `20261231850000_data_lancamento_real_exportar_relatorio`):**
   nova coluna `modelos.data_lancamento_real date NULL` (a planejada `modelos.data_lancamento` permanece intacta). Sempre digitada manualmente (nasce vazia, nunca auto-preenchida).

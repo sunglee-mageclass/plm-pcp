@@ -77,10 +77,28 @@ describe("parseCm", () => {
     ["00038", 38],
     ["12,3", 12.3],
     ["12,34", 12.34],
+    // Ajuste da prévia (dono, 29/dez): aceita "." OU "," como decimal e entende o ponto de milhar da forma BR. Com vírgula, ela é a decimal e os pontos antes dela são milhar; sem vírgula,
+    // UM ponto + 1 ou 2 dígitos é decimal e ponto + exatamente 3 dígitos é milhar.
+    ["92.5", 92.5],
+    ["92.50", 92.5],
+    ["1.234,5", 1234.5],
+    ["1.234,50", 1234.5],
+    ["1.234", 1234],
+    ["9.999", 9999],
+    ["9.999,00", 9999],
+    ["1234,5", 1234.5],
+    ["1234.5", 1234.5],
+    ["0.5", 0.5],
+    ["0,12", 0.12],
+    ["0.12", 0.12],
+    [" 1.234,5 ", 1234.5],
   ])("%j → %j", (texto, esperado) => {
     expect(parseCm(texto)).toBe(esperado);
   });
-  it.each(["abc", "-1", "-0", "10000", "9999,01", "1,234", "1.234", "1.2.3", "1,2,3", "1e3", "+5", ".5", "5.", "5,", "38 5", "NaN", "Infinity", "٣٨", "1,5cm"])(
+  it.each([
+    "abc", "-1", "-0", "10000", "9999,01", "1,234", "12,345", "1.2.3", "1.234.5", "1.23,5", "1.234,567", "1,234.5", "1.234,5,6", "1,2,3", "1e3", "+5", ".5", "5.", "5,", "38 5", "NaN", "Infinity", "٣٨", "1,5cm",
+    "10.000", "0.123", "01.234", "12.34.567", "1..234", "1.2345", "9.999,01", "92.500",
+  ])(
     "%j → 'invalido'",
     (texto) => {
       expect(parseCm(texto)).toBe("invalido");

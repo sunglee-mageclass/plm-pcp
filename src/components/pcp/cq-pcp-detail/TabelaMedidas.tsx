@@ -5,6 +5,7 @@
 //  • cada célula de medida leva `data-colab-path` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa. Linha padrão = `cq:<chave>:<tamanho>`
 //    (a chave é fixa e pública: `busto`, `cintura`…); linha MANUAL = `cq:m<n>:<tamanho>`, `n` = a posição entre as linhas manuais (1, 2, 3…). O nome que a pessoa digitou NUNCA entra em caminho nenhum. Limite aceito: quem
 //    remove uma linha manual sem salvar desloca as seguintes só na própria tela, e o anel/seta dos outros pode cair na vizinha (só visual).
+//  • digitar aceita "." ou "," como decimal e o ponto de milhar (`parseCm`); ao SAIR do campo o texto válido passa a aparecer no padrão brasileiro, vírgula decimal e ponto de milhar (`onCelulaSair` → `textoNaSaida`).
 //  • alinhamento (pedido do dono na prévia): título do tamanho, célula e número do campo CENTRALIZADOS; "Medida" e o nome da linha à esquerda e fixos. As larguras das colunas são as MESMAS da Grade Real (`ColunasFicha`, layout fixo),
 //    para o "PPP" daqui ficar exatamente embaixo do "PPP" de lá.
 //  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
@@ -31,7 +32,7 @@ export const TEXTO_LIMITE_DE_LINHAS = `Limite de ${CQ_PCP_LIMITES.linhas} linhas
 const FUNDO_FIXO_REPETIDA = "bg-[color-mix(in_oklab,var(--destructive)_5%,var(--background))]";
 
 export function TabelaMedidas({
-  linhas, colunas, rotuloTam, invalidas, repetidas, travado, editaLinhas, onCelula, onAdicionar, onRenomear, onRemover,
+  linhas, colunas, rotuloTam, invalidas, repetidas, travado, editaLinhas, onCelula, onCelulaSair, onAdicionar, onRenomear, onRemover,
 }: {
   linhas: LinhaEdit[];
   colunas: string[];
@@ -41,6 +42,8 @@ export function TabelaMedidas({
   travado: boolean;
   editaLinhas: boolean;
   onCelula: (chave: string, tam: string, texto: string) => void;
+  /** A pessoa saiu do campo: quem guarda o estado põe o texto válido no padrão brasileiro (`textoNaSaida`). */
+  onCelulaSair: (chave: string, tam: string) => void;
   /** Devolve o texto do erro (nome vazio, longo ou repetido) ou `null` quando a linha entrou. */
   onAdicionar: (nome: string) => string | null;
   onRenomear: (chave: string, nome: string) => void;
@@ -120,6 +123,7 @@ export function TabelaMedidas({
                             data-colab-path={caminhoColabDaCelula(l.chave, t, l.manual ? (posicaoManual.get(l.chave) ?? null) : null)}
                             value={l.celulas[t] ?? ""}
                             onChange={(e) => onCelula(l.chave, t, e.target.value)}
+                            onBlur={() => onCelulaSair(l.chave, t)}
                             placeholder="0,0"
                             aria-label={`${l.rotulo} — ${rotuloTam(t)}`}
                             aria-invalid={invalida || undefined}

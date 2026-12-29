@@ -110,13 +110,27 @@ export function entraNoCqPcp(m: { origem: string | null; grupoNome: string | nul
   return true;
 }
 
-/** Texto da célula → cm. Vazio = `null` (sem medida); vírgula ou ponto; 0 a 9999 com no máximo 2 casas (limites do servidor). O resto = "invalido"
- *  (`abc`, `-1`, `10000`, `1,234`, `1.2.3`, `1e3`). Valida o TEXTO antes de converter: `Number("")` seria 0 e `Number("1e3")` seria 1000. */
+/** Texto da célula → cm. Vazio = `null` (sem medida); 0 a 9999 com no máximo 2 casas (limites do servidor). O resto = "invalido" (`abc`, `-1`, `10000`, `12,345`, `1.234.5`, `1e3`).
+ *  Valida o TEXTO antes de converter: `Number("")` seria 0 e `Number("1e3")` seria 1000.
+ *  Aceita "." OU "," como decimal e o ponto de milhar da forma brasileira (pedido do dono na prévia, 29/dez), sem ambiguidade:
+ *   • COM vírgula: ela é a decimal (1 ou 2 dígitos depois dela) e os pontos antes dela são milhar, em grupos de 3 ("1.234,5" = 1234,5; "1234,5" também vale);
+ *   • SEM vírgula: um único ponto + 1 ou 2 dígitos é decimal ("92.5" = 92,5); ponto + exatamente 3 dígitos é milhar ("1.234" = 1234, "9.999" = 9999); "1.234.5" e "12,345" são inválidos.
+ *  O milhar não começa em 0 ("0.123" é inválido: não há 123 com zero na frente). Regra SÓ da ficha do CQ do PCP: `parseNumeroBR` (Importar) trata "1.234" sem vírgula como 1,234 e `NumberInput` não tem milhar. */
+const CM_INTEIRO_COM_MILHAR = String.raw`(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)`;
+const CM_COM_VIRGULA = new RegExp(String.raw`^(${CM_INTEIRO_COM_MILHAR}),(\d{1,2})$`);
+const CM_SO_PONTO_DECIMAL = /^(\d+)\.(\d{1,2})$/;
+const CM_SO_MILHAR = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 export function parseCm(texto: string): number | null | "invalido" {
   const t = (texto ?? "").trim();
   if (t === "") return null;
-  if (!/^\d+([.,]\d{1,2})?$/.test(t)) return "invalido";
-  const n = Number(t.replace(",", "."));
+  let normal: string;
+  const c = CM_COM_VIRGULA.exec(t);
+  const d = CM_SO_PONTO_DECIMAL.exec(t);
+  if (c) normal = `${c[1].replace(/\./g, "")}.${c[2]}`;
+  else if (d) normal = `${d[1]}.${d[2]}`;
+  else if (CM_SO_MILHAR.test(t) || /^\d+$/.test(t)) normal = t.replace(/\./g, "");
+  else return "invalido";
+  const n = Number(normal);
   return Number.isFinite(n) && n <= 9999 ? n : "invalido";
 }
 
