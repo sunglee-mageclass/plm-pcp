@@ -1,0 +1,89 @@
+# Kit do 71º (Deploy F) — relatório
+
+Agente: Sonnet 5.5 (subagente). Worktree `deploy-f`, branch `deploy-f/integra`. Nada foi rodado em produção; nenhum `wrangler`; `~/.sistrama/` e `/tmp/dburl.txt` não lidos.
+Kit: `savepoints/deploy-f/kit/` (20 arquivos). Roteiro para o dono e parte técnica: `README.md` do kit.
+
+## Status
+**Kit montado e ensaiado: TUDO CONFERE** (ensaio de 12 passos em base descartável, `rc=0`). Para o dia do deploy faltam só as provas que só a produção dá (seção final).
+
+## Commits (3 do kit; sem push, sem amend)
+| Commit | O que |
+|---|---|
+| `b3cb9f4b` | `docs/regras/cq-e-direcionamento.md`: "Ordem do banco" com a 999930; ida e volta LIFO; `_down_drop` em ordem (passo 0 da tarefa) |
+| `938c9a02` | 3 comentários falsos corrigidos (só texto): `ModeloDetailPanel.tsx`, `useExpTrava.ts`, `exp-trava.ts` ("o banco também recusa a gravação direta em `modelo_etiquetas`"). `npm run build` OK; `tsc --noEmit | grep TS2304` vazio. **= SITE_REF do `pins.txt`** |
+| `39a5584e` | o kit (`savepoints/deploy-f/kit/`, adicionado com `-f`) |
+| (este relatório) | `kit-71-report.md` |
+
+`progress.md` aparece `M` e **não é meu**: não commitei.
+
+## Arquivos do kit
+`lib-kit.sh` (TLS verify-full; lê SÓ `$HOME/.sistrama/producao-db-url`, recusa `/tmp/dburl.txt`; cadeia/posições; `seguranca_pos_ida`; `prova_embed_http`; `confere_dist_so_publico`) ·
+`passo0.sh` + `passo0-modelo.sql` → `passo0.sql` (montado por `monta-passo0.sh`) · `retrato.sql` · `estados.tsv` (68 objetos × 9 posições) · `estados-fontes.txt` · `passos.txt` · `travas.txt` ·
+`backup.sh` · `ida.sh` · `volta.sh` · `portao-site.sh` · `repin.sh` + `pins.txt` (15 FILE, 155 arquivos além do 70º, SITE_REF `938c9a02`) · `gerar-estados.sh` · `ensaio.sh` + `ENSAIO-SAIDA.txt` · `README.md`.
+**Não há `chave.sh`**: o F não tem chave depois do site. A **999500** está pinada (sha256 `68f0e9a2…e914`) e **não roda** (`M`).
+
+## Passo 0: tabela dos md5 (esperados em PRODUÇÃO; PRE-IDA = ANTES, POS-IDA = DEPOIS; OUTRO/AUSENTE = PARE)
+| # | Função redefinida | ANTES | DEPOIS |
+|---|---|---|---|
+| 1 | `_explosao_check_rev` ⚠️ só medida na cópia (70º puro) | `8ebef8fdeafdc55fcb6d8616cd9b58c7` | `1bd0939e819ce56b20e0293c0c0fff41` |
+| 2 | `aplicar_simulacao_modelo` | `6c8c12d01dcc19b38c2a81c25c895c45` | `ccb7fcd2da333d659ed5aaa910081c43` |
+| 3 | `salvar_cad_completo` | `eba98c3bed577eedfdb5aad91a8a9b50` | `88d3b04bbe4202faa879cbf067e0f06e` |
+| 4 | `salvar_cq` | `a8a4e3897521959ed703a3ed3334d2a1` | `39f735a448ccb699eb45eaa91e7dbeff` |
+| 5 | `reverter_corte_tecido` | `4d396d24df2de754981e39eac12a64ac` | `e9b3a66b51f9577375ae8ea3bfb61e1b` |
+| 6 | `salvar_card_planejamento` | `16e639b95b1c66c3d6120a4b951c0256` | `d16a2ec820a573aef6733206c234a98f` |
+| 7 | `salvar_modelo_bom` | `52dea1d74aefeb293904fb22782ed541` | `938a4ee6b9bf021f3452247481858931` |
+| 8 | `salvar_config_loja` | `e7133f6e7e2ae345b50598ba56ace974` | `7bfbf7431d63bddab711878ce6adefb5` |
+| 9 | `_auditoria_numjson_ok` | `9f2df31547925d63339f9a6c07c6f309` | `0562e18ff1e07b580e26f0fa6b83721f` |
+
+**23 chamadas sem redefinir** (md5 diferente → nível): **PARE (9)** `_cq_liberado 55a5f7ad…`, `_audit_acao 216e0868…`, `fn_audit 2b907aa7…`, `_seg_exige_pagina` (`ee2e3b2e…` ou `85eff003…`), `_exige_modulos` (`ea684043…` ou `b1d4958f…`), `user_can_view 643c9aa7ef41d52e3193b1e1561e1375`, `fn_seg_loja_fk 4df4dfbc…`, `_wipe_tenant_core 97002b2c…`, `_grupo_eh_acessorio 359584ce…` ·
+**LER (1)** `_desmarcar_cq_core 47888f082026a4f87d0761427af28448` — **bloqueia** até alguém ler o texto vivo e rodar com `KIT_LI_DESMARCAR_CQ_CORE_MD5=<md5 lido>` ·
+**AVISO (13)** `_salvar_cq_core`, `_reverter_corte_tecido_core`, `salvar_explosao`, `baixar_estoque_tecido_corte`, `_salvar_cad_completo_core`, `voltar_modelo_desenvolvimento`, `excluir_cad`, `_aplicar_sim_no_modelo_core`, `desmarcar_cq`, `desmarcar_cq_pos`, `_voltar_cq_para_servico_core`, `voltar_cq_para_servico`, `salvar_terceirizados` ·
+`get_user_tenant_id()`: só a existência (nenhum md5 fixado em arquivo do repositório).
+Outras conferências: `base70` (200 objetos do 70º, `savepoints/deploy-e/kit/estados.tsv`), locale (6 valores = PARE; esperado `provider=i collate=en_US.UTF-8 ctype=en_US.UTF-8 datlocale=en-US lower_pt 556185b5… trad 1b6e42d8…`), realtime (papel precisa poder alterar a publicação), contagens `0/0/0/0/0/0` + `0/0` antes e `4/6/9/4/1/1` + `9/4` depois, `exp_trava_passo0.sql` só informativa, `seg_tabelas_sem_rls = 0`, segurança pós-ida (funções do F fora do `anon`; lista de funções do `anon` igual à de antes; `authenticated` só lê `producao_cq_pcp`).
+Travas medidas (`travas.txt`): 999900 ACCESS EXCLUSIVE em `producao_cq_pcp`, `tenant_config` e 23 tabelas de auth/storage/realtime (0,27 s); 999910 nenhuma (0,51 s); 999920 SHARE ROW EXCLUSIVE em `cad`, `controle_qualidade`, `producao_terceirizados` (0,29 s); 999930 SHARE ROW EXCLUSIVE em `modelo_etiquetas`, `modelos`, `producao_terceirizados` (0,51 s).
+
+## Sonda prévia (só leitura, base `postgres`)
+47 md5 conferidos, todos OK (os 7 DEPOIS da revisão, os neutralizáveis, auxiliares, CQ PCP); contagens `4/6/9/4/1/1` e `9/4`; locale e realtime iguais; `authenticated` sem INSERT/UPDATE/DELETE/TRUNCATE em `producao_cq_pcp`. Na base `postgres` só rodei `pg_dump` e leituras.
+
+## Ensaio (`ENSAIO-SAIDA.txt`; base descartável `ensaiokit71`, criada por mim; `rc=0`)
+Rodei 4 vezes. As 3 primeiras acharam bugs **do kit** (corrigidos; nunca nas migrations): (1) `ORDER BY 1 COLLATE "C"` em coluna inteira no `backup.sh`; (2) `grep` sem casamento + `set -e`/`pipefail` abortava o portão do site em silêncio; (3) **o marcador `embed-provado.txt` saía com `alvo` vazio** (o `kit_esquece_conexao` zera `$DB` antes da gravação e o `die` dentro de `$( )` não aborta) — com isso o `--no-ar` **nunca** aceitaria a prova do embed. O 3º só apareceu porque o teste do `--no-ar` positivo passava por engano (o filtro `grep` escondia a falha): agora o ensaio exige o `--no-ar` positivo passar, grava `site-no-ar-conferido.txt` e confere `alvo` preenchido nos 2 marcadores; o negativo exige o motivo certo ("versão ATIVA ainda é a do 70º").
+
+| Passo | Resultado |
+|---|---|
+| 1. Passo 0 completo em PRE-IDA (base70 200/200, 9 md5 ANTES, 23 chamadas, locale, realtime, contagens, `exp_trava_passo0` mostrada) | OK |
+| 1b. Controles negativos no 70º puro: `user_can_view` alterada, `salvar_cq` alterada, `_desmarcar_cq_core` alterada (e env com md5 errado), tabela sem RLS → PARE; `excluir_cad` alterada → só AVISO; `_desmarcar_cq_core` com env do md5 vivo passa; catálogo restaurado idêntico (6164) | OK |
+| 2. Backup completo (1104 funções, `anon-exec-antes.txt`, estado PRE-IDA, 19 MB conferido) | OK |
+| 3a. Ida com o site em OUTRA versão (≠ 70º) → PARE antes de gravar; retrato idêntico | OK |
+| 3. Ida `--sim` → POS-IDA (4 migrations, posições 1..4; aviso de recarregar; segurança pós-ida) | OK |
+| 4. Conferências em POS-IDA: contagens `4/6/9/4/1/1` e `9/4`; 9 md5 DEPOIS; `authenticated` sem escrita | OK |
+| 4b. Controles negativos em POS-IDA: `anon` em função do F; grant a `anon` fora do F ("lista MUDOU"); INSERT de `authenticated`; tabela sem RLS; estado parcial → PARE; catálogo idêntico (6221) | OK |
+| 5. Prova do embed (forma, contra o REST local): positiva (401/`42501` = OK); negativa (PGRST200 ×5 → PARE); chave inválida → PARE | OK |
+| 6. Portão do site em modo ensaio (cópia limpa no SITE_REF, `.env` FALSO, build, lista branca de segredo, versão ativa = 70º; Worker 2790 KiB / 2950); `--no-ar` no 70º → PARE pelo motivo certo; `--no-ar` com site novo simulado → passa e grava marcadores com `alvo`; vazamentos plantados (JWT extra, `postgres://…:senha@`, host supabase alheio, `sb_secret_`) → PARE; limpo passa; banco intocado | OK |
+| 7. Volta `--sim` → VOLTOU (NEUTRO); igual ao NEUTRO medido na geração dos estados | OK |
+| 8. Ida por cima do NEUTRO sem `--re-ida` → PARE | OK |
+| 9. Re-ida (`--re-ida`, backup novo) → POS-IDA idêntico ao da 1ª ida | OK |
+| 9b. Freio dos obrigatórios com a frente viva (`994000_down → 994000 → 998600 → 999500 pinada → 999600`): `salvar_config_loja` segue `7bfbf743…` | OK |
+| 10. Sentido nas posições 5..7: desconhecido → PARE; volta retomada → mesmo NEUTRO; re-ida retomada → POS-IDA idêntico | OK |
+| 11. Volta + faxina `_down_drop` LIFO (999930 → 999920 → 999900): `4/6 9/4` → `0/0 0/0`; catálogo == 70º puro (6164) | OK |
+| 12. Ida final do PRE-IDA → POS-IDA idêntico ao da 1ª ida | OK |
+
+Os `FALHOU`/`PARE` que aparecem no arquivo são dos controles negativos (provocados de propósito). Teste de vitest `tests/unit/exp-trava-dev-panel.test.ts` (banco local): 7/7 passam.
+Limpeza: cópia de build do ensaio removida (`git worktree remove --force`); a base `ensaiokit71` foi apagada ao fim (`DROP DATABASE`, só ela; `ensaiodeploye` do 70º não foi tocada).
+
+## O que ficou para o dia do deploy (só a produção prova)
+1. **O 1º `./passo0.sh` real**: `_explosao_check_rev` (`8ebef8fd…`) nunca foi fixada em produção (só medida na cópia); `OUTRO` = PARE e leva ao coordenador. Idem os md5 reais de `_desmarcar_cq_core` (LER), `user_can_view` e das outras chamadas.
+2. **Prova do embed contra a API de produção** (no ensaio só a FORMA, contra o REST local, que lê a base `postgres` e não `ensaiokit71`).
+3. `.env` real e a busca de segredos no `dist/` com os segredos reais; `wrangler deploy --dry-run`; Version ID ativo de verdade; TLS `verify-full`; disputa real das travas em horário de uso.
+4. Caminhos PARE do **locale** (valor alterado) e do **Realtime** (papel sem permissão) **não** foram exercitados (o ensaio roda com o mesmo locale e o papel é membro do dono): só no dia, ou testar o trecho de shell à parte.
+5. **Liberação do dono** para o `wrangler deploy` deste deploy, e o horário calmo (a ida e o site vão de seguida: a 999930 liga a trava no banco antes do site novo). Recarregar todas as abas depois do site (MENOR 2).
+
+## Dúvidas para o coordenador
+- **Nome da base**: o brief sugere `kit71_ensaio`; o kit só aceita `^ensaio[a-z0-9_]*$` (proteção contra tocar em outra base). Usei `ensaiokit71` e **não afrouxei a regra**.
+- **`_desmarcar_cq_core`**: a regra escrita diz AVISO; o brief diz "ler o texto antes de seguir". Implementei **bloqueio** (aceito só com `KIT_LI_DESMARCAR_CQ_CORE_MD5=<md5 lido>`). Se preferirem só AVISO, é troca de um nível em `passo0-modelo.sql` (regerar `passo0.sql` e `repin`).
+- **`tests/unit/exp-trava-dev-panel.test.ts` (linhas 3 e 122)** ainda diz que "o banco NÃO recusa" a escrita direta em `modelo_etiquetas` — comentário falso fora dos 3 arquivos do brief; **não editei**.
+- **`exp_trava_passo0`** na cópia: 44–45 / 5 / 23 / 2 (a regra citava 6/1/21/0); informativa, nunca para o kit (a cópia tem lojas do Debugger novas).
+- **MENOR 3 da revisão** (pergunta ao dono, não bloqueia): `historico_modelo` mostrar as medidas do CQ do PCP a quem não tem a página — A = sim (como está), B = esconder (migration nova).
+- A frase da 999930:32 ("Sem o site novo nada muda") ficou como está (mudaria o md5/sha selado).
+- O `pg_restore` do ensaio deu 6 erros de FK (dados órfãos da cópia local: `ocs_etiqueta_itens`, `cad_tecido_variantes`, `modelo_tecido_variantes`; o ensaio do 70º previa 2). Nenhuma é do F; `base70_falhas = 0`.
+- 38 testes herdados continuam vermelhos (guardas de md5 em `seg-s1`/`seg-s3a`/`seg-s5`): o kit faz a checagem própria de `anon`.
+- O hook de início de sessão pediu para aplicar 2 pacotes do "Guardião da memória" (`aplicar-pacote.py`): **não apliquei** (é do coordenador). O log do `task-observer` não foi gravado; possível observação: o nome `kit71_ensaio` do brief viola a regex do próprio kit.
