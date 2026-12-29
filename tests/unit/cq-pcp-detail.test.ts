@@ -958,7 +958,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     expect(dialogo().querySelector('input[aria-label="BUSTO — P"]')!.getAttribute("aria-invalid")).toBe("true");
     opaco(fixa("busto"));
     await digitar(celula("BUSTO", "P"), "90");
-    await digitar(campoNome("cos"), "busto"); // nome repetido: as DUAS linhas ficam marcadas
+    await digitar(campoNome("cos"), "busto"); // nome repetido: a linha MANUAL fica marcada (a padrão "BUSTO" não)
     expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida"))).toHaveLength(1);
     opaco(fixa("cos"));
     // o vermelho continua à vista (a linha repetida é distinguível da normal)

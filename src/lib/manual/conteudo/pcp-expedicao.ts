@@ -314,7 +314,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
         p("Se houver medida sem salvar e você sair do painel (pelo botão “Cancelar”, pelo “×”, pela tecla Esc, pelo item “CQ” no topo ou pelo botão Voltar do navegador), o sistema pergunta “Descartar alterações?”. Você escolhe entre continuar editando e descartar. Nada é descartado sem a sua resposta."),
       ] },
       { campo: "auditoria", rotulo: "O que fica registrado", ajuda: [
-        p("Toda ação deixa quem fez e quando na Auditoria: salvar o rascunho, confirmar, reabrir e a volta a Pendente por Expedição desfeita. As medidas aparecem em centímetros, e a tela mostra só o que mudou (por exemplo, “BUSTO 38/P: 92 → 92,5 cm”, com o tamanho pelos dois nomes, número e letra). As 5 linhas fixas que ficam sem medida não aparecem como “linha adicionada”; uma linha que você mesmo adicionou, sim."),
+        p("Toda ação deixa quem fez e quando na Auditoria: salvar o rascunho, confirmar, reabrir e a volta a Pendente por Expedição desfeita. As medidas aparecem em centímetros, e a tela mostra só o que mudou (por exemplo, “BUSTO 38/P: 92 → 92,5 cm”, com o tamanho pelos dois nomes, número e letra). As 5 linhas fixas que ficam sem medida não aparecem como “linha adicionada”; uma linha que você adicionou, sim."),
       ] },
     ],
   },
