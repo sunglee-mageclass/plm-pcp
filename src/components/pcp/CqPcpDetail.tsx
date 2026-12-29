@@ -6,7 +6,7 @@
 //  • semeia UMA vez, do `item.registro` (a ficha é remontada por produto: `key` no pai) e NUNCA se re-sincroniza das props por efeito: o Salvar invalida a lista, e até a nova leitura
 //    chegar a prop ainda tem o `rev` velho — sincronizar apagaria o retorno da RPC e o próximo Salvar bateria em P0409 contra a própria pessoa;
 //  • depois de Salvar/Confirmar/Reabrir o estado passa a ser o RETORNO da RPC, inclusive o `rev` (rascunho idêntico mantém o mesmo `rev`; nada soma 1 por conta própria);
-//  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
+//  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 / `cq_pcp_duplicado` no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
 //  • o produto sair da Expedição com a ficha aberta (`cq_pcp_expedicao_pendente`) = a mesma coisa: mensagem, digitado mantido (o pai guarda o último item, a ficha não some).
 // Colaboração: só `rev` + P0409 (acima). Presença, anel e setas ao vivo desta tela são a Tarefa 15 (`docs/superpowers/plans/2026-12-28-cq-pcp.md`).
 import { useMemo, useState } from "react";
@@ -148,7 +148,9 @@ export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo
   }
   function tratarErro(e: unknown, reserva: string) {
     const texto = mensagemErro(e, reserva);
-    const conflito = (e as { code?: string } | null)?.code === "P0409" || texto === TEXTOS_CQ_PCP.conflito || texto === TEXTOS_CQ_PCP.ja_confirmado || texto === TEXTOS_CQ_PCP.nao_confirmado;
+    // Conflito = o registro mudou por baixo (outra pessoa salvou, confirmou ou reabriu; ou DUAS gravaram a 1ª vez do mesmo produto e a 2ª bateu em `cq_pcp_duplicado`): o caminho é "Recarregar".
+    const conflito = (e as { code?: string } | null)?.code === "P0409"
+      || texto === TEXTOS_CQ_PCP.conflito || texto === TEXTOS_CQ_PCP.ja_confirmado || texto === TEXTOS_CQ_PCP.nao_confirmado || texto === TEXTOS_CQ_PCP.duplicado;
     setAviso({ texto, recarregar: conflito });
     // O digitado fica; só a lista é relida (quem entra nela e o `rev` dela mudaram).
     if (conflito || texto === TEXTOS_CQ_PCP.expedicao_pendente) void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });

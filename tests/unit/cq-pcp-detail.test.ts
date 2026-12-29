@@ -501,6 +501,29 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     expect(dialogo().textContent).not.toContain("cq_pcp_ja_confirmado");
   });
 
+  it("duplicado: 2 pessoas gravando a 1ª vez do mesmo produto (`cq_pcp_duplicado`) é conflito — aviso com Recarregar, o digitado fica, a lista é relida; Recarregar adota o registro da outra pessoa", async () => {
+    await montar();
+    await digitar(celula("BUSTO", "P"), "38,5");
+    m.respostas.salvar_cq_pcp = { error: { code: "P0001", message: "cq_pcp_duplicado" } };
+    const invalida = vi.spyOn(qc, "invalidateQueries");
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.duplicado);
+    expect(botao("Recarregar")).not.toBeNull();
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+    expect(gravacoes()).toHaveLength(1);
+    expect(invalida).toHaveBeenCalledWith({ queryKey: CHAVE_LISTA_CQ_PCP });
+    m.recarga = { data: { id: "r9", status: "pendente", linhas: cincoPadrao([{ tam: "38|P", cm: 55 }]), rev: 1, confirmado_em: null, confirmado_por_nome: null, reaberto_em: null, reaberto_por_nome: null }, error: null };
+    await clicar(botao("Recarregar"));
+    await flush();
+    expect(celula("BUSTO", "P")!.value).toBe("55");
+    await digitar(celula("BUSTO", "P"), "56");
+    m.respostas.salvar_cq_pcp = { data: retorno({ id: "r9", rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 56 }]) }) };
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(gravacoes()[1].args._rev_base).toBe(1); // agora existe registro: parte do `rev` dele, não de "primeira gravação"
+  });
+
   it("rotulo_repetido (resposta do servidor): a mensagem em português, o digitado fica", async () => {
     await montar();
     await digitar(celula("BUSTO", "P"), "38,5");
@@ -659,6 +682,30 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha cós"]'), "Barra");
     expect(linhasDaTabela().some((tr) => tr.hasAttribute("data-repetida"))).toBe(false);
     expect(motivo()).toBeNull();
+  });
+
+  it("rotulo_repetido (peça comum): uma linha MANUAL com o nome de uma linha padrão (sem caixa) é marcada — a manual, não a padrão — e desliga Salvar/Confirmar", async () => {
+    await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }] }) }) });
+    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Cós"]'), "  busto ");
+    expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida")).map((tr) => tr.getAttribute("data-linha"))).toEqual(["cos"]);
+    expect(motivo()).toBe(TEXTOS_CQ_PCP.rotulo_repetido);
+    expect(desligado(botao("Salvar"))).toBe(true);
+  });
+
+  it("rotulo_repetido (acessório): como no servidor, a manual só conta contra OUTRA manual — 'busto' manual ao lado do BUSTO padrão que ficou salvo NÃO é repetido, e esse pacote pode ser salvo", async () => {
+    await montar({ item: item({ grupoNome: "Acessórios", registro: registro({ linhas: [linhaPadrao("busto", "BUSTO", [{ tam: "38|P", cm: 90 }]), { chave: "m-cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "m-barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
+    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Cós"]'), "busto");
+    expect(linhasDaTabela().some((tr) => tr.hasAttribute("data-repetida"))).toBe(false);
+    expect(motivo()).toBeNull();
+    expect(desligado(botao("Salvar"))).toBe(false);
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 1, linhas: [linhaPadrao("busto", "BUSTO", [{ tam: "38|P", cm: 90 }]), { chave: "m-cos", rotulo: "busto", manual: true, medidas: [] }, { chave: "m-barra", rotulo: "Barra", manual: true, medidas: [] }] }) };
+    await clicar(botao("Salvar"));
+    await flush();
+    // o pacote vai inteiro (a padrão salva continua, com a medida em 38|P; a manual com o nome novo) — o servidor aceita padrão em acessório
+    expect(gravacoes()[0].args._linhas.map((l: any) => [l.chave, l.rotulo, l.manual])).toEqual([["busto", "BUSTO", false], ["m-cos", "busto", true], ["m-barra", "Barra", true]]);
+    // e duas manuais iguais continuam repetidas no acessório
+    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Barra"]'), "BUSTO");
+    expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida")).map((tr) => tr.getAttribute("data-linha")).sort()).toEqual(["m-barra", "m-cos"]);
   });
 
   it("rotulo_vazio: apagar o nome de uma linha manual avisa ANTES do Salvar e desliga os botões", async () => {
