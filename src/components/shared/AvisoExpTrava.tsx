@@ -1,6 +1,7 @@
 // Aviso ÚNICO da trava da Expedição (Deploy F / 71º): o mesmo texto e o mesmo atalho em Serviços, Etapas PL, Explosão e no card.
 // O atalho "Abrir na Expedição" só aparece para quem pode ver a Expedição (`producao_cq`); abre a ficha do produto (funciona mesmo
-// para o produto que não aparece na lista da Expedição).
+// para o produto que não aparece na lista da Expedição). Abre em ABA NOVA (`target="_blank" rel="noopener noreferrer"`): trocar a rota desta
+// tela perderia a edição não salva (Sheet sem `blockNav`, rota com formulário), e o aviso aparece justamente em telas de edição.
 import { Link } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -19,7 +20,13 @@ export function AvisoExpTrava({ modeloId, className, texto }: { modeloId: string
       <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">{texto ?? TEXTO_EXP_TRAVA}</span>
       {podeAbrir && (
-        <Link {...linkFichaExpedicao(modeloId as string)} data-testid="aviso-exp-trava-abrir" className="shrink-0 font-medium underline underline-offset-2">
+        <Link
+          {...linkFichaExpedicao(modeloId as string)}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="aviso-exp-trava-abrir"
+          className="shrink-0 font-medium underline underline-offset-2"
+        >
           Abrir na Expedição
         </Link>
       )}
