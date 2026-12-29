@@ -1,0 +1,9 @@
+# passos.txt — gerado por ./gerar-estados.sh --gerar. passo | objetos do retrato que ele muda | primeiros nomes
+1 | 40 | cnt frente_cq_pcp col producao_cq_pcp.confirmado_em col producao_cq_pcp.confirmado_por col producao_cq_pcp.confirmado_por_nome col producao_cq_pcp.created_at col producao_cq_pcp.id
+2 | 1 | fn public._auditoria_numjson_ok(_tabela text, _chave text)
+3 | 7 | cnt frente_cq_pcp fn public.fn_rebaixa_cq_pcp() trg cad trg_rebaixa_cq_pcp_cad trg controle_qualidade trg_rebaixa_cq_pcp trg controle_qualidade trg_rebaixa_cq_pcp_del trg producao_terceirizados trg_rebaixa_cq_pcp_serv_ins
+4 | 21 | cnt exp_trava fn public._exp_explosao_retrato(_modelo_id uuid) fn public._exp_pre_finalizado(_cad_id uuid) fn public._exp_recebimento_confirmado(_cad_id uuid) fn public._exp_recebimento_confirmado_origem(_cad_id uuid, _origem text) fn public._exp_trava_exigir(_cad_id uuid)
+5 | 12 | fn public._exp_trava_exigir(_cad_id uuid) fn public._explosao_check_rev(_cad_id uuid, _rev_base integer) fn public.aplicar_simulacao_modelo(_modelo_id uuid, _oc_id uuid, _variantes jsonb, _grade jsonb) fn public.fn_exp_trava_devolucao() fn public.fn_exp_trava_modelo_etiquetas() fn public.fn_exp_trava_origem()
+6 | 1 | fn public.fn_rebaixa_cq_pcp()
+7 | 1 | fn public._auditoria_numjson_ok(_tabela text, _chave text)
+8 | 6 | fn public._producao_cq_pcp_unico() fn public._reabrir_cq_pcp_core(_tenant uuid, _modelo_id uuid, _rev_base integer) fn public._salvar_cq_pcp_core(_tenant uuid, _modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer) fn public.reabrir_cq_pcp(_modelo_id uuid, _rev_base integer) fn public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean) fn public.salvar_cq_pcp(_modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)
