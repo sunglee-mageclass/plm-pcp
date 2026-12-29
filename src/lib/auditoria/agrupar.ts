@@ -4,6 +4,7 @@ import { TABELA_CQ_PCP, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, contemMarc
 import { rotuloArea } from "@/lib/auditoria/areas";
 import { lerDado, type DadoAuditoria, type GrupoAuditoria, type LinhaAuditoria, type OrigemAuditoria, type PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
+import { CQ_PCP_LINHAS_PADRAO } from "@/lib/cq-pcp";
 
 const SEPARADOR_DESCRICAO = " — ";
 const NUMERO = new Intl.NumberFormat("pt-BR");
@@ -199,6 +200,17 @@ function lerLinhasDoCq(v: unknown): MedidasDaLinhaCq[] | null {
   return out;
 }
 
+/**
+ * O tamanho de uma medida do CQ do PCP como a Auditoria o mostra. O banco guarda a chave CHEIA da grade ("38|P" = número|letra); a Auditoria não sabe se o produto usa número ou letra, então mostra OS DOIS
+ * NOMES separados por barra ("38/P"). Chave sem "|" (ex.: "UN" do acessório) fica como está. Só o TEXTO muda: o `campo` do par (chave do React) segue com a chave crua.
+ */
+export function tamanhoNaAuditoria(tam: string): string {
+  return tam.includes("|") ? tam.split("|").join("/") : tam;
+}
+
+/** As chaves das linhas padrão do CQ do PCP (as que a ficha cria sozinha; a linha manual tem chave própria). */
+const CHAVES_FIXAS_DO_CQ: ReadonlySet<string> = new Set(CQ_PCP_LINHAS_PADRAO.map((l) => l.chave));
+
 /** Centímetros em pt-BR (vírgula, até 2 casas, sem separador de milhar): 92 → "92", 92.5 → "92,5". */
 const CENTIMETROS = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2, useGrouping: false });
 
@@ -229,9 +241,10 @@ function paresDasMedidasDoCq(dado: DadoAuditoria): ParDaLinha[] | null {
       const antes = a?.medidas.get(tam);
       const depois = b?.medidas.get(tam);
       if (antes === depois) continue;
-      par(`${chave}:${tam}`, `${rotulo} ${tam}`, antes === undefined ? "—" : depois === undefined ? `${CENTIMETROS.format(antes)} cm` : CENTIMETROS.format(antes), depois === undefined ? "—" : `${CENTIMETROS.format(depois)} cm`);
+      par(`${chave}:${tam}`, `${rotulo} ${tamanhoNaAuditoria(tam)}`, antes === undefined ? "—" : depois === undefined ? `${CENTIMETROS.format(antes)} cm` : CENTIMETROS.format(antes), depois === undefined ? "—" : `${CENTIMETROS.format(depois)} cm`);
     }
-    if (tams.length === 0 && (!a || !b)) par(chave, rotulo, a ? "linha existente" : "—", a ? "—" : "linha adicionada");
+    // Linha FIXA (uma das padrão do CQ) vazia que entra ou sai não é "linha adicionada": o 1º Salvar grava as 5 padrão de uma vez e quem salvou não adicionou nada (Debugger S7a). Linha MANUAL vazia continua aparecendo.
+    if (tams.length === 0 && (!a || !b) && !CHAVES_FIXAS_DO_CQ.has(chave)) par(chave, rotulo, a ? "linha existente" : "—", a ? "—" : "linha adicionada");
   }
   if (pares.length === 0) {
     const ordemDe = de.map((l) => l.chave).filter((c) => daLinhaPara.has(c));

@@ -59,7 +59,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const BUSTO = (cm: number) => ({ chave: "busto", rotulo: "BUSTO", manual: false, medidas: [{ tam: "38", cm }] });
+const BUSTO = (cm: number) => ({ chave: "busto", rotulo: "BUSTO", manual: false, medidas: [{ tam: "38|P", cm }] });
 
 // Formato REAL que o banco grava (`_audit_acao` das migrations 999900/999920) e que `historico_modelo` devolve: entidade 'CQ do PCP', acao 'editar' nas 4 ações.
 const cq = (quando: string, dados: EventoHistorico["dados"]): EventoHistorico => ({ tipo: "audit", entidade: "CQ do PCP", acao: "editar", quem: "cq editor", quando, dados });
@@ -124,7 +124,7 @@ describe("historico_cq_pcp_selo: a frase da ação no selo e a seção", () => {
 });
 
 describe("historico_cq_pcp_campos: o que cada ação mostra ao expandir", () => {
-  it("Confirmou: 'Status: Pendente → Confirmado' e 'BUSTO 38: 92 → 92,5 cm' (2 alterações), sem 'N item(s)'", async () => {
+  it("Confirmou: 'Status: Pendente → Confirmado' e 'BUSTO 38/P: 92 → 92,5 cm' (2 alterações), sem 'N item(s)'", async () => {
     await abrir([CONFIRMOU]);
     expect(itens()[0].textContent).toContain("2 alterações");
     await expandirTodos();
@@ -132,7 +132,7 @@ describe("historico_cq_pcp_campos: o que cada ação mostra ao expandir", () => 
     expect(t).toContain("Status:");
     expect(t).toContain("Pendente");
     expect(t).toContain("Confirmado");
-    expect(t).toContain("BUSTO 38:");
+    expect(t).toContain("BUSTO 38/P:");
     expect(t).toContain("92,5 cm");
     expect(t).not.toContain("item(s)");
     expect(t).not.toMatch(/pendente|confirmado\b/); // nada cru em minúscula
@@ -149,12 +149,12 @@ describe("historico_cq_pcp_campos: o que cada ação mostra ao expandir", () => 
     expect(t).not.toContain("expedicao_desfeita");
   });
 
-  it("Salvou (1º rascunho): só as medidas ('BUSTO 38: — → 92 cm'), 1 alteração, sem linha de status", async () => {
+  it("Salvou (1º rascunho): só as medidas ('BUSTO 38/P: — → 92 cm'), 1 alteração, sem linha de status", async () => {
     await abrir([SALVOU]);
     expect(itens()[0].textContent).toContain("1 alteração");
     await expandirTodos();
     const t = itens()[0].textContent ?? "";
-    expect(t).toContain("BUSTO 38:");
+    expect(t).toContain("BUSTO 38/P:");
     expect(t).toContain("92 cm");
     expect(t).not.toContain("Status");
   });
@@ -177,7 +177,7 @@ describe("historico_cq_pcp_mascara: a máscara de custo segue como era", () => {
     expect(itens()[0].textContent).toContain("Confirmou CQ do PCP");
     await expandirTodos();
     const t = itens()[0].textContent ?? "";
-    expect(t).toContain("BUSTO 38:");
+    expect(t).toContain("BUSTO 38/P:");
     expect(t).toContain("92,5 cm");
     expect(t).not.toContain(TEXTO_VALOR_OCULTO);
   });

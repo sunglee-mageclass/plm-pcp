@@ -16,7 +16,7 @@ import {
   textoComNomesDoMural,
   valLegivel,
 } from "@/lib/audit-legivel";
-import { paresDaLinha, paresDoCqPcpNoHistorico, partesDaDescricao, tituloDoGrupo } from "@/lib/auditoria/agrupar";
+import { paresDaLinha, paresDoCqPcpNoHistorico, partesDaDescricao, tamanhoNaAuditoria, tituloDoGrupo } from "@/lib/auditoria/agrupar";
 import { linhasDoExcel, COLUNAS_EXCEL } from "@/lib/auditoria/exportar";
 import { lerListar, type GrupoAuditoria, type LinhaAuditoria } from "@/lib/auditoria/leitor";
 import { textoDoPar } from "@/lib/auditoria/ficha";
@@ -52,15 +52,15 @@ const resumo = (l: Pick<LinhaAuditoria, "dados" | "tabela">) => paresDaLinha(l, 
 
 const L_CONFIRMOU = linhaBruta({
   descricao: "Confirmou CQ do PCP",
-  dados: { status: { de: "pendente", para: "confirmado" }, linhas: { de: [BUSTO(["38", 92])], para: [BUSTO(["38", 92.5])] } },
+  dados: { status: { de: "pendente", para: "confirmado" }, linhas: { de: [BUSTO(["38|P", 92])], para: [BUSTO(["38|P", 92.5])] } },
 });
-const L_CONFIRMOU_PRIMEIRA_VEZ = linhaBruta({ dados: { status: { de: null, para: "confirmado" }, linhas: { de: null, para: [BUSTO(["38", 92.5])] } } });
+const L_CONFIRMOU_PRIMEIRA_VEZ = linhaBruta({ dados: { status: { de: null, para: "confirmado" }, linhas: { de: null, para: [BUSTO(["38|P", 92.5])] } } });
 const L_REABRIU = linhaBruta({ descricao: "Reabriu CQ do PCP", dados: { status: { de: "confirmado", para: "pendente" } } });
 const L_REABRIU_EXPEDICAO = linhaBruta({
   descricao: "Reabriu CQ do PCP (Expedicao desfeita)",
   dados: { status: { de: "confirmado", para: "pendente" }, motivo: { de: null, para: "expedicao_desfeita" } },
 });
-const L_SALVOU = linhaBruta({ descricao: "Salvou CQ do PCP", verbo: "salvou", dados: { linhas: { de: null, para: [BUSTO(["38", 92.5])] } } });
+const L_SALVOU = linhaBruta({ descricao: "Salvou CQ do PCP", verbo: "salvou", dados: { linhas: { de: null, para: [BUSTO(["38|P", 92.5])] } } });
 
 describe("frases: as 4 descrições do CQ do PCP saem legíveis", () => {
   it("as 3 frases iguais ficam como o banco escreveu e a 4ª ganha o acento de 'Expedição'", () => {
@@ -141,7 +141,7 @@ describe("excel_acao: a coluna Ação do Excel traz a frase", () => {
       expect(l.join(" | ")).not.toContain("producao_cq_pcp");
     }
     expect(expedicao[COL_DESC]).toBe("Reabriu CQ do PCP (Expedição desfeita)");
-    expect(confirmou[COL_ALT]).toBe("Status: Pendente → Confirmado | BUSTO 38: 92 → 92,5 cm");
+    expect(confirmou[COL_ALT]).toBe("Status: Pendente → Confirmado | BUSTO 38/P: 92 → 92,5 cm");
     expect(expedicao[COL_ALT]).toBe("Status: Confirmado → Pendente | Motivo: — → Expedição desfeita");
   });
   it("outras_tabelas_iguais (Excel): a linha 'editou' de outra tabela segue 'Editou' (e 'salvou', 'Salvou')", () => {
@@ -170,7 +170,7 @@ describe("selo_do_detalhe: AuditoriaDetalhe (render) mostra a frase no selo", ()
       expect(texto).toContain("Status:");
       expect(texto).toContain("Pendente");
       expect(texto).toContain("Confirmado");
-      expect(texto).toContain("BUSTO 38:");
+      expect(texto).toContain("BUSTO 38/P:");
       expect(texto).toContain("92,5 cm");
       expect(texto).not.toContain("producao_cq_pcp");
     } finally {
@@ -209,11 +209,11 @@ describe("selo_do_detalhe: AuditoriaDetalhe (render) mostra a frase no selo", ()
 });
 
 describe("legivel_confirmou / legivel_reabriu_por_expedicao: o estado e o motivo", () => {
-  it("legivel_confirmou: 'Status: Pendente → Confirmado' vem ANTES das medidas, que saem 'BUSTO 38: 92 → 92,5 cm'", () => {
-    expect(resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_CONFIRMOU) })).toEqual(["Status: Pendente → Confirmado", "BUSTO 38: 92 → 92,5 cm"]);
+  it("legivel_confirmou: 'Status: Pendente → Confirmado' vem ANTES das medidas, que saem 'BUSTO 38/P: 92 → 92,5 cm'", () => {
+    expect(resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_CONFIRMOU) })).toEqual(["Status: Pendente → Confirmado", "BUSTO 38/P: 92 → 92,5 cm"]);
   });
   it("Confirmar na primeira vez: o estado nasce de '—' (nada antes) e a medida nova sai '— → 92,5 cm'", () => {
-    expect(resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_CONFIRMOU_PRIMEIRA_VEZ) })).toEqual(["Status: — → Confirmado", "BUSTO 38: — → 92,5 cm"]);
+    expect(resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_CONFIRMOU_PRIMEIRA_VEZ) })).toEqual(["Status: — → Confirmado", "BUSTO 38/P: — → 92,5 cm"]);
   });
   it("Reabrir: 'Status: Confirmado → Pendente' e nenhuma linha de medida (o banco não manda `linhas`)", () => {
     expect(resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_REABRIU) })).toEqual(["Status: Confirmado → Pendente"]);
@@ -225,7 +225,7 @@ describe("legivel_confirmou / legivel_reabriu_por_expedicao: o estado e o motivo
   });
   it("primeiro rascunho salvo: 'Salvou CQ do PCP' + as medidas, SEM linha de status", () => {
     const t = resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_SALVOU) });
-    expect(t).toEqual(["BUSTO 38: — → 92,5 cm"]);
+    expect(t).toEqual(["BUSTO 38/P: — → 92,5 cm"]);
     expect(t.join(" ")).not.toMatch(/status/i);
   });
   it("controle: 'status' e 'motivo' de OUTRAS tabelas não mudam (parcela aberta → paga; motivo digitado do Mural)", () => {
@@ -243,29 +243,59 @@ describe("legivel_confirmou / legivel_reabriu_por_expedicao: o estado e o motivo
 describe("legivel_linhas_de_para: as medidas por linha e tamanho", () => {
   const medidas = (de: unknown, para: unknown) => resumo({ tabela: "producao_cq_pcp", dados: lerDadosDe(linhaBruta({ dados: { linhas: { de, para } } })) });
 
-  it("legivel_linhas_de_para: 'BUSTO 38: 92 → 92,5 cm' (o número com vírgula) e medida nova '— → 92,5 cm'", () => {
-    expect(medidas([BUSTO(["38", 92])], [BUSTO(["38", 92.5])])).toEqual(["BUSTO 38: 92 → 92,5 cm"]);
-    expect(medidas([BUSTO(["38", 92])], [BUSTO(["38", 92], ["40", 95.25])])).toEqual(["BUSTO 40: — → 95,25 cm"]);
+  it("legivel_linhas_de_para: 'BUSTO 38/P: 92 → 92,5 cm' (o número com vírgula) e medida nova '— → 92,5 cm'", () => {
+    expect(medidas([BUSTO(["38|P", 92])], [BUSTO(["38|P", 92.5])])).toEqual(["BUSTO 38/P: 92 → 92,5 cm"]);
+    expect(medidas([BUSTO(["38|P", 92])], [BUSTO(["38|P", 92], ["40|M", 95.25])])).toEqual(["BUSTO 40/M: — → 95,25 cm"]);
   });
   it("só o que mudou: tamanho igual não entra; várias linhas e tamanhos saem na ordem do 'para'", () => {
-    expect(medidas([BUSTO(["38", 92], ["40", 94]), GOLA(["38", 10])], [BUSTO(["38", 93], ["40", 94]), GOLA(["38", 10.5], ["40", 11])])).toEqual([
-      "BUSTO 38: 92 → 93 cm",
-      "GOLA 38: 10 → 10,5 cm",
-      "GOLA 40: — → 11 cm",
+    expect(medidas([BUSTO(["38|P", 92], ["40|M", 94]), GOLA(["38|P", 10])], [BUSTO(["38|P", 93], ["40|M", 94]), GOLA(["38|P", 10.5], ["40|M", 11])])).toEqual([
+      "BUSTO 38/P: 92 → 93 cm",
+      "GOLA 38/P: 10 → 10,5 cm",
+      "GOLA 40/M: — → 11 cm",
     ]);
   });
-  it("medida que sumiu: 'BUSTO 40: 95 cm → —' (a unidade fica no último número que aparece)", () => {
-    expect(medidas([BUSTO(["38", 92], ["40", 95])], [BUSTO(["38", 92])])).toEqual(["BUSTO 40: 95 cm → —"]);
+  it("medida que sumiu: 'BUSTO 40/M: 95 cm → —' (a unidade fica no último número que aparece)", () => {
+    expect(medidas([BUSTO(["38|P", 92], ["40|M", 95])], [BUSTO(["38|P", 92])])).toEqual(["BUSTO 40/M: 95 cm → —"]);
   });
   it("linha manual nova, removida e renomeada: nunca sai vazio", () => {
-    expect(medidas([BUSTO(["38", 92])], [BUSTO(["38", 92]), GOLA(["38", 10.5])])).toEqual(["GOLA 38: — → 10,5 cm"]);
-    expect(medidas([BUSTO(["38", 92]), GOLA(["38", 10.5])], [BUSTO(["38", 92])])).toEqual(["GOLA 38: 10,5 cm → —"]);
-    expect(medidas([BUSTO(["38", 92]), GOLA()], [BUSTO(["38", 92]), GOLA(), { ...GOLA(), chave: "m-manga", rotulo: "MANGA" }])).toEqual(["MANGA: — → linha adicionada"]);
-    expect(medidas([BUSTO(["38", 92]), GOLA()], [BUSTO(["38", 92])])).toEqual(["GOLA: linha existente → —"]);
-    expect(medidas([GOLA(["38", 10])], [{ ...GOLA(["38", 10]), rotulo: "GOLA ALTA" }])).toEqual(["Nome da linha: GOLA → GOLA ALTA"]);
+    expect(medidas([BUSTO(["38|P", 92])], [BUSTO(["38|P", 92]), GOLA(["38|P", 10.5])])).toEqual(["GOLA 38/P: — → 10,5 cm"]);
+    expect(medidas([BUSTO(["38|P", 92]), GOLA(["38|P", 10.5])], [BUSTO(["38|P", 92])])).toEqual(["GOLA 38/P: 10,5 cm → —"]);
+    expect(medidas([BUSTO(["38|P", 92]), GOLA()], [BUSTO(["38|P", 92]), GOLA(), { ...GOLA(), chave: "m-manga", rotulo: "MANGA" }])).toEqual(["MANGA: — → linha adicionada"]);
+    expect(medidas([BUSTO(["38|P", 92]), GOLA()], [BUSTO(["38|P", 92])])).toEqual(["GOLA: linha existente → —"]);
+    expect(medidas([GOLA(["38|P", 10])], [{ ...GOLA(["38|P", 10]), rotulo: "GOLA ALTA" }])).toEqual(["Nome da linha: GOLA → GOLA ALTA"]);
+  });
+  it("tamanho (Debugger E2): a chave do banco '38|P' sai 'BUSTO 38/P' (os DOIS nomes); chave sem '|' (UN, ou legado '38') fica como está", () => {
+    expect(medidas([BUSTO(["38|P", 92])], [BUSTO(["38|P", 92.5])])).toEqual(["BUSTO 38/P: 92 → 92,5 cm"]);
+    expect(medidas(null, [BUSTO(["UN", 95])])).toEqual(["BUSTO UN: — → 95 cm"]);
+    expect(medidas(null, [BUSTO(["38", 95])])).toEqual(["BUSTO 38: — → 95 cm"]);
+    expect(tamanhoNaAuditoria("38|P")).toBe("38/P");
+    expect(tamanhoNaAuditoria("UN")).toBe("UN");
+    // o `campo` do par (a chave do React) segue com a chave crua e única
+    const campos = paresDaLinha({ tabela: "producao_cq_pcp", dados: lerDadosDe(linhaBruta({ dados: { linhas: { de: null, para: [BUSTO(["38|P", 92], ["40|M", 94])] } } })) }, ctx).map((p) => p.campo);
+    expect(new Set(campos).size).toBe(campos.length);
+    expect(campos.every((c) => c.includes("|"))).toBe(true);
+  });
+  const FIXAS_VAZIAS = () => [
+    { chave: "ombro_a_ombro", rotulo: "OMBRO A OMBRO", manual: false, medidas: [] },
+    BUSTO(),
+    { chave: "cintura", rotulo: "CINTURA", manual: false, medidas: [] },
+    { chave: "quadril", rotulo: "QUADRIL", manual: false, medidas: [] },
+    { chave: "comprimento_total", rotulo: "COMPRIMENTO TOTAL", manual: false, medidas: [] },
+  ];
+  it("linha FIXA vazia (Debugger S7a): o 1º Salvar não mostra as fixas sem medida como 'linha adicionada'; só a medida digitada aparece", () => {
+    const comMedida = FIXAS_VAZIAS().map((l) => (l.chave === "busto" ? BUSTO(["38|P", 92.5]) : l));
+    expect(medidas(null, comMedida)).toEqual(["BUSTO 38/P: — → 92,5 cm"]);
+    // nenhuma medida digitada (só uma linha manual vazia): a manual aparece, as fixas não
+    expect(medidas(null, [...FIXAS_VAZIAS(), GOLA()])).toEqual(["GOLA: — → linha adicionada"]);
+    // as fixas vazias saindo (registro novo sem elas) também não geram "linha existente → —"
+    expect(medidas(FIXAS_VAZIAS(), [GOLA()])).toEqual(["GOLA: — → linha adicionada"]);
+    // linha MANUAL vazia saindo continua aparecendo
+    expect(medidas([...FIXAS_VAZIAS(), GOLA()], FIXAS_VAZIAS())).toEqual(["GOLA: linha existente → —"]);
+    // nada de novo no 1º Salvar com tudo vazio: nenhuma linha (a ordem das 5 fixas não é "alterada")
+    expect(medidas(null, FIXAS_VAZIAS())).toEqual([]);
   });
   it("mudou só a ordem das linhas: um aviso, não uma linha vazia; nada mudou de verdade: nenhuma linha", () => {
-    expect(medidas([BUSTO(["38", 92]), GOLA(["38", 10])], [GOLA(["38", 10]), BUSTO(["38", 92])])).toEqual(["Medidas: · → ordem das linhas alterada"]);
+    expect(medidas([BUSTO(["38|P", 92]), GOLA(["38|P", 10])], [GOLA(["38|P", 10]), BUSTO(["38|P", 92])])).toEqual(["Medidas: · → ordem das linhas alterada"]);
     expect(medidas([], [])).toEqual([]);
     expect(medidas(null, [])).toEqual([]);
   });
@@ -274,14 +304,14 @@ describe("legivel_linhas_de_para: as medidas por linha e tamanho", () => {
     expect(medidas(null, [esquisita])).toEqual(["Cava — a enviar: criado_at 38: — → 5 cm"]);
   });
   it("cada medida tem um `campo` próprio (é a chave do React na lista)", () => {
-    const pares = paresDaLinha({ tabela: "producao_cq_pcp", dados: lerDadosDe(linhaBruta({ dados: { linhas: { de: null, para: [BUSTO(["38", 92], ["40", 94]), GOLA(["38", 10])] } } })) }, ctx);
+    const pares = paresDaLinha({ tabela: "producao_cq_pcp", dados: lerDadosDe(linhaBruta({ dados: { linhas: { de: null, para: [BUSTO(["38|P", 92], ["40|M", 94]), GOLA(["38|P", 10])] } } })) }, ctx);
     expect(new Set(pares.map((p) => p.campo)).size).toBe(pares.length);
     expect(pares).toHaveLength(3);
   });
   it("valor escondido pelo banco (quem não pode ver) continua escondido, no campo todo", () => {
     const oculto = lerDadosDe(linhaBruta({ dados: { linhas: { de: null, para: null, oculto: true } } }));
     expect(paresDaLinha({ tabela: "producao_cq_pcp", dados: oculto }, ctx).map((p) => [p.rotulo, p.oculto])).toEqual([["Linhas", true]]);
-    const dentro = lerDadosDe(linhaBruta({ dados: { linhas: { de: [BUSTO(["38", 92])], para: [{ ...BUSTO(["38", 92.5]), medidas: [{ tam: "38", cm: { de: null, para: null, oculto: true } }] }] } } }));
+    const dentro = lerDadosDe(linhaBruta({ dados: { linhas: { de: [BUSTO(["38|P", 92])], para: [{ ...BUSTO(["38|P", 92.5]), medidas: [{ tam: "38", cm: { de: null, para: null, oculto: true } }] }] } } }));
     const pares = paresDaLinha({ tabela: "producao_cq_pcp", dados: dentro }, ctx);
     expect(pares).toHaveLength(1);
     expect(pares[0].para).toBe("sem permissão para ver valores");
@@ -295,7 +325,7 @@ describe("legivel_linhas_de_para: as medidas por linha e tamanho", () => {
   });
   it("o texto do Excel junta o rótulo, o antes e o depois (mesma frase da tela)", () => {
     const p = paresDaLinha({ tabela: "producao_cq_pcp", dados: lerDadosDe(L_CONFIRMOU) }, ctx);
-    expect(p.map((x) => textoDoPar("alterado", x))).toEqual(["Status: Pendente → Confirmado", "BUSTO 38: 92 → 92,5 cm"]);
+    expect(p.map((x) => textoDoPar("alterado", x))).toEqual(["Status: Pendente → Confirmado", "BUSTO 38/P: 92 → 92,5 cm"]);
   });
 });
 
@@ -312,7 +342,7 @@ describe("legivel_excluiu: a exclusão do CQ do PCP não mostra o nome técnico 
   });
   it("a ficha do excluído (formato real do `_audit_ficha`): rótulos legíveis, data e hora no fuso da loja, medidas por linha; sem o id do modelo nem o id da pessoa", () => {
     const ficha = {
-      linhas: { de: [BUSTO(["38", 93], ["40", 95.25]), GOLA(["38", 10.5])], para: null },
+      linhas: { de: [BUSTO(["38|P", 93], ["40|M", 95.25]), GOLA(["38|P", 10.5])], para: null },
       status: { de: "confirmado", para: null },
       modelo_id: { de: MODELO, para: null },
       confirmado_em: { de: "2026-12-29T01:23:13.266122+00:00", para: null },
@@ -326,9 +356,9 @@ describe("legivel_excluiu: a exclusão do CQ do PCP não mostra o nome técnico 
       .map((p) => textoDoPar("excluido", p));
     expect(t).toEqual([
       "Status: Confirmado",
-      "BUSTO 38: 93 cm",
-      "BUSTO 40: 95,25 cm",
-      "GOLA 38: 10,5 cm",
+      "BUSTO 38/P: 93 cm",
+      "BUSTO 40/M: 95,25 cm",
+      "GOLA 38/P: 10,5 cm",
       "Confirmado em: 28/12/2026 22:23",
       "Confirmado por: cq editor",
       "Reaberto em: 30/12/2026 09:00",
@@ -416,14 +446,14 @@ describe("historico_cq_pcp_pares: os campos de um evento do CQ no Histórico, le
   const campos = (l: Record<string, unknown>) => Object.entries(l.dados as Record<string, unknown>) as [string, unknown][];
   const texto = (l: Record<string, unknown>) => paresDoCqPcpNoHistorico(campos(l), ctx).map((p) => `${p.rotulo}: ${p.de ?? "·"} → ${p.para}`);
   it("Confirmou: o estado primeiro, depois as medidas que mudaram por linha e tamanho", () => {
-    expect(texto(L_CONFIRMOU)).toEqual(["Status: Pendente → Confirmado", "BUSTO 38: 92 → 92,5 cm"]);
+    expect(texto(L_CONFIRMOU)).toEqual(["Status: Pendente → Confirmado", "BUSTO 38/P: 92 → 92,5 cm"]);
   });
   it("Reabriu e Reabriu por Expedição desfeita: estado e motivo em texto (o código `expedicao_desfeita` nunca aparece)", () => {
     expect(texto(L_REABRIU)).toEqual(["Status: Confirmado → Pendente"]);
     expect(texto(L_REABRIU_EXPEDICAO)).toEqual(["Status: Confirmado → Pendente", "Motivo: — → Expedição desfeita"]);
   });
   it("Salvou (1º rascunho): só as medidas, sem linha de status", () => {
-    expect(texto(L_SALVOU)).toEqual(["BUSTO 38: — → 92,5 cm"]);
+    expect(texto(L_SALVOU)).toEqual(["BUSTO 38/P: — → 92,5 cm"]);
   });
   it("campo escondido pelo banco vira o aviso (nunca '—'); `modelo_id` e os ids da ficha não aparecem", () => {
     const pares = paresDoCqPcpNoHistorico([["linhas", { de: null, para: null, oculto: true }], ["modelo_id", { de: "x", para: null }], ["confirmado_por", { de: "u1", para: null }]], ctx);
