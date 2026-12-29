@@ -1942,7 +1942,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       // versão da outra pessoa em silêncio).
       const MSG_CONFLITOS = "Resolva os conflitos listados no aviso no topo antes de salvar.";
       if (conflitosRef.current.length > 0 || conflitoBomRef.current) throw new Error(MSG_CONFLITOS);
-      // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno): o BOM, as etiquetas e o CAD NÃO são regravados. A escrita direta em `modelo_etiquetas` o banco NÃO recusa, então a decisão
+      // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno): o BOM, as etiquetas e o CAD NÃO são regravados. O banco também recusa a gravação direta em `modelo_etiquetas` (gatilho da 999930); a releitura continua só para evitar Salvar pela metade: a decisão
       // não pode vir da leitura da tela (carregando, em erro ou velha): relê NA HORA, antes de gravar QUALQUER coisa (nem o cabeçalho). Sem resposta = fecha na dúvida: Salvar abortado com aviso.
       const lidaTrava = await reLerExpTrava(qc, modeloId, "dev");
       if (!lidaTrava) throw new Error(TEXTO_EXP_TRAVA_NAO_CONFERIDA);

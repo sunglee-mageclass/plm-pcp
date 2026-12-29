@@ -59,8 +59,8 @@ export function expTravaQueryKey(modeloId: string | null | undefined, tela: stri
 }
 
 /**
- * Relê a trava NA HORA (staleTime 0, mesma queryKey do hook, então o cache da tela também se atualiza). Para quem vai GRAVAR MATERIAL por um caminho que o banco
- * NÃO recusa (ex.: `modelo_etiquetas`): "leitura carregando, em erro ou velha" não pode valer como "destravado". Devolve `null` quando a leitura falhou ou não veio
+ * Relê a trava NA HORA (staleTime 0, mesma queryKey do hook, então o cache da tela também se atualiza). Para quem vai GRAVAR MATERIAL em várias chamadas separadas (o banco
+ * também recusa a gravação direta em `modelo_etiquetas`, gatilho da 999930; a releitura evita o Salvar pela metade): "leitura carregando, em erro ou velha" não pode valer como "destravado". Devolve `null` quando a leitura falhou ou não veio
  * (o chamador FECHA na dúvida: nada de material é gravado e o Salvar é abortado com `TEXTO_EXP_TRAVA_NAO_CONFERIDA`).
  */
 export async function reLerExpTrava(qc: QueryClient, modeloId: string, tela: string): Promise<{ trava: boolean; congelada: boolean } | null> {
