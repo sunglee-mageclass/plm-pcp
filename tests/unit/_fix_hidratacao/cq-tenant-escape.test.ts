@@ -95,7 +95,7 @@ describe("[fix hidratação rodada 4] N5 — CQ Pré não salva sem a loja ident
     expect(txt()).toContain("Não foi possível carregar");
     expect(txt()).toContain("Tentar de novo");
     expect(salvar()?.disabled ?? true).toBe(true);
-    expect(document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Controle de Qualidade"]')?.disabled ?? true).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Recebimento"]')?.disabled ?? true).toBe(true);
     expect(document.querySelector<HTMLButtonElement>('button[aria-label="Editar"]')).toBeNull();
 
     // Nunca chama o RPC de salvar com esse estado.

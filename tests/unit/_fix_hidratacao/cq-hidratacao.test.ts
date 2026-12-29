@@ -72,7 +72,7 @@ describe("[fix hidratação] CQ Pré — Salvar/Confirmar travam ANTES da hidrat
     const m = await montar(createElement(QueryClientProvider, { client: qc }, createElement(SidebarProvider, null, createElement(C))));
     desmontar = m.desmontar;
     const salvar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Salvar"]');
-    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Controle de Qualidade"]');
+    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Recebimento"]');
     await aguardar(() => !!salvar() && !!confirmar(), "botões na tela");
     await esperar(50);
     expect(salvar()!.disabled).toBe(true); // ← fix: travado enquanto controle_qualidade não hidratou
@@ -95,7 +95,7 @@ describe("[fix hidratação] CQ Pré — Salvar/Confirmar travam ANTES da hidrat
     const m = await montar(createElement(QueryClientProvider, { client: qc }, createElement(SidebarProvider, null, createElement(C))));
     desmontar = m.desmontar;
     const salvar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Salvar"]');
-    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Controle de Qualidade"]');
+    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Recebimento"]');
     await aguardar(() => !!salvar() && !!confirmar(), "botões na tela");
     await esperar(80);
     expect(salvar()!.disabled).toBe(true); // ← I1: nunca hidrata a partir de um erro
@@ -120,7 +120,7 @@ describe("[fix hidratação] CQ Pré — Salvar/Confirmar travam ANTES da hidrat
     desmontar = m.desmontar;
     const salvar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Salvar"]');
     await aguardar(() => !!salvar() && salvar()!.disabled === false, "hidratou (Salvar habilitado)");
-    expect(document.body.textContent).toContain("Observações do Controle de Qualidade");
+    expect(document.body.textContent).toContain("Observações da Expedição");
     expect(document.body.textContent).not.toContain("Não foi possível carregar");
 
     FAKE.falhar("controle_qualidade", 4);
@@ -128,7 +128,7 @@ describe("[fix hidratação] CQ Pré — Salvar/Confirmar travam ANTES da hidrat
     await esperar(150);
 
     // O corpo continua na tela e o Salvar continua HABILITADO (hydrated não regride).
-    expect(document.body.textContent).toContain("Observações do Controle de Qualidade");
+    expect(document.body.textContent).toContain("Observações da Expedição");
     expect(document.body.textContent).not.toContain("Não foi possível carregar");
     expect(salvar()!.disabled).toBe(false);
   });

@@ -106,7 +106,7 @@ describe("[R14 round 5 / QA 19] retry do P0409 manda o form MESCLADO (não o sta
   it("Confirmar: mesmo cenário pelo botão Confirmar (_confirmar = true nas 2 chamadas)", async () => {
     instalarSalvarCq(1);
     await abrirEDigitarPecas();
-    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Controle de Qualidade"]')!;
+    const confirmar = () => document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Recebimento"]')!;
     await clicar(confirmar());
     // o Confirmar pode abrir um diálogo de confirmação — confirma se aparecer
     await esperar(30);

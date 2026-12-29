@@ -106,7 +106,7 @@ describe("[fix hidratação rodada 5] N5b — tenant some DEPOIS de hidratado", 
     await aguardar(() => !!document.querySelector('button[aria-label="Editar"]'), "Editar", 3000);
     await clicar(document.querySelector<HTMLButtonElement>('button[aria-label="Editar"]')!);
     await aguardar(() => salvar()?.disabled === false, "Salvar habilitado", 3000);
-    expect(txt()).toContain("Observações do Controle de Qualidade");
+    expect(txt()).toContain("Observações da Expedição");
 
     // [backend F1] Falha de REDE no refetch NÃO tira mais a loja (o hook lança o erro e o RQ mantém o `tenantId` — ver o
     // teste seguinte). A defesa `|| !tenantId` segue valendo para o `tenantId` realmente vazio: aqui a linha do usuário
@@ -116,10 +116,10 @@ describe("[fix hidratação rodada 5] N5b — tenant some DEPOIS de hidratado", 
     await esperar(150);
 
     // N1 continua valendo: o formulário NÃO some (refetch com erro/engolido não esconde o corpo).
-    expect(txt()).toContain("Observações do Controle de Qualidade");
+    expect(txt()).toContain("Observações da Expedição");
     // Mas agora (fix N5b) o Salvar/Confirmar TRAVAM — antes desta rodada ficavam habilitados.
     expect(salvar()?.disabled).toBe(true);
-    expect(document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Controle de Qualidade"]')?.disabled ?? true).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('button[aria-label="Confirmar Recebimento"]')?.disabled ?? true).toBe(true);
 
     // Mesmo clicando (o teste tenta, mas o botão disabled não dispara o handler em DOM real —
     // ainda assim confirmamos que NENHUM salvar_cq foi disparado com o tenant sumido).
@@ -139,7 +139,7 @@ describe("[backend F1] refetch de foco do tenant FALHA (rede) — a loja anterio
     await act(async () => { await QC.invalidateQueries({ queryKey: ["active-tenant-id"] }); });
     await esperar(150);
 
-    expect(txt()).toContain("Observações do Controle de Qualidade");
+    expect(txt()).toContain("Observações da Expedição");
     expect(txt()).not.toContain("Não foi possível carregar a sua loja");
     expect(salvar()?.disabled).toBe(false);
   });

@@ -40,6 +40,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useReadOnly } from "@/components/RequirePermission";
 import { VerificarRevisao } from "@/components/producao/RevisaoErro";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { botaoOficinaVisivel, chaveOficinaServico, useCqOficinaServico } from "@/hooks/useCqOficinaServico";
 import { useAuth } from "@/hooks/useAuth";
 import { CqPosView, type CqPosHandle, type CqPosStatus } from "@/components/producao/CqPosView";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -64,7 +65,7 @@ const ETAPAS: Etapa[] = ["recebimento", "conserto", "lavagem", "defeito"];
 
 // Colab (spec 2026-08-07): rótulos PT dos paths do banner de resolução genérica.
 const ROTULO_CONFLITO: Record<string, string> = {
-  observacoes_cq: "Observações do CQ",
+  observacoes_cq: "Observações da Expedição",
   pecas_incompletas: "Peças incompletas",
   pecas_faltantes: "Peças faltantes",
   pecas_sem_etiqueta: "Peças sem etiqueta",
@@ -471,6 +472,8 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
   const colabScopeRef = useRef<HTMLDivElement>(null);
   // Abas Pré/Pós DENTRO do item (como em Serviços). Pré = CQ da costura (atual); Pós = acabamento.
   const [view, setView] = useState<"pre" | "pos">("pre");
+  // O botão "Oficina" só aparece quando o produto TEM serviço de Oficina (ou a leitura falhou: aí a pessoa abre e vê o erro). Mesma leitura (queryKey e função) do `OficinaServicoDialog`.
+  const oficinaServicoQ = useCqOficinaServico(cad?.id, view === "pre");
   // As ações do Pós vivem no CqPosView; espelhamos o estado + ref p/ renderizar os
   // botões do Pós na MESMA barra do topo que os do Pré.
   const cqPosRef = useRef<CqPosHandle>(null);
@@ -1132,7 +1135,7 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
   const confirmMut = useMutation({
     mutationFn: () => saveCq(true),
     onSuccess: async () => {
-      toast.success("Controle de Qualidade confirmado — enviado ao Direcionamento");
+      toast.success("Recebimento confirmado — enviado ao Direcionamento");
       setStatus("confirmado");
       setEditing(false); // N3: volta ao modo travado (um manterEdicao anterior não pode ficar preso)
       posSaveReset(); // reseedingRef=true (merge effect fora até a re-baseline manual)
@@ -1237,7 +1240,7 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
   );
   const actionButtons = (
     <div className="ml-auto flex items-center gap-2">
-      {view === "pre" && cad?.id && (
+      {view === "pre" && cad?.id && botaoOficinaVisivel(oficinaServicoQ) && (
         <Button variant="outline" onClick={() => setOficinaOpen(true)}>
           <Wrench className="h-4 w-4 md:mr-2" /> <span className="max-md:sr-only">Oficina</span>
         </Button>
@@ -1261,8 +1264,8 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
               fonte pode sumir, mas nada disso reabre o banner (N1 esconde erro de REFETCH). Sem
               esta trava, o Salvar mandaria `_reais` zerado com o CQ já confirmado. Num refetch
               NORMAL (sem falha), o `tenantId` antigo continua em cache — sem flicker. */}
-          <Button onClick={() => confirmMut.mutate()} disabled={confirmMut.isPending || saveMut.isPending || permReadOnly || !cad?.id || !hydrated || !tenantId} aria-label="Confirmar Controle de Qualidade">
-            <CheckCircle2 className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Confirmar Controle de Qualidade</span>
+          <Button onClick={() => confirmMut.mutate()} disabled={confirmMut.isPending || saveMut.isPending || permReadOnly || !cad?.id || !hydrated || !tenantId} aria-label="Confirmar Recebimento">
+            <CheckCircle2 className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Confirmar Recebimento</span>
           </Button>
           <Button variant="outline" onClick={() => saveMut.mutate()} disabled={saveMut.isPending || permReadOnly || !hydrated || !tenantId} aria-label="Salvar">
             <Save className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Salvar</span>
@@ -1682,7 +1685,7 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
           </div>
         </div>
         <div>
-          <Label className="text-xs">Observações do Controle de Qualidade</Label>
+          <Label className="text-xs">Observações da Expedição</Label>
           <Textarea rows={3} value={form.observacoes_cq}
             onChange={(e) => setFormTracked((f) => ({ ...f, observacoes_cq: e.target.value }))}
             data-colab-path="observacoes_cq" />
@@ -1717,7 +1720,7 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
       {/* Full-page: guarda o "sair sem salvar" (bloqueia navegação de rota). No modal
           (Sheet no index) o guarda é renderizado pelo pai — aqui não duplica. */}
       {!onClose && (
-        <UnsavedChangesGuard confirm={confirm} message="Há alterações não salvas no Controle de Qualidade." />
+        <UnsavedChangesGuard confirm={confirm} message="Há alterações não salvas na Expedição." />
       )}
       </div>
 
@@ -1861,16 +1864,8 @@ export function OficinaServicoDialog({ cadId, open, onClose }: { cadId: string; 
   // [camada C3 · F5] `serv` tem 3 estados que a tela NÃO pode confundir: `undefined` = carregando (ou 1ª carga com erro),
   // `null` = a leitura voltou OK e não há serviço de Oficina externa, objeto = há serviço. Antes `!serv` mostrava
   // "Nenhum serviço…" também enquanto carregava e depois de uma falha. Refetch com erro após sucesso mantém o último dado.
-  const { data: serv, isError: servErrored, isFetching: servFetching, refetch: refetchServ } = useQuery({
-    queryKey: ["cq-oficina-servico", cadId],
-    enabled: open && !!cadId,
-    retry: 1, // [camada C3 · B1] aviso honesto em ~1s, não nos 3 retries padrão (~7s)
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("cq_oficina_servico" as any, { _cad_id: cadId });
-      if (error) throw error;
-      return (data ?? null) as any;
-    },
-  });
+  // A leitura é a MESMA do botão "Oficina" da barra de ações (`useCqOficinaServico`: mesma queryKey e mesma função); aqui só com o diálogo aberto.
+  const { data: serv, isError: servErrored, isFetching: servFetching, refetch: refetchServ } = useCqOficinaServico(cadId, open);
   const servErro = servErrored && serv === undefined;
   const [desc, setDesc] = useState(0);
   const [multa, setMulta] = useState(0);
@@ -1928,8 +1923,8 @@ export function OficinaServicoDialog({ cadId, open, onClose }: { cadId: string; 
     onSuccess: (_d, v) => {
       // [fix2 N1] Grava no cache o que acabou de ser SALVO ANTES do invalidate/onClose: o `onClose` re-semeia o rascunho do `serv` em
       // cache; se o refetch pós-Salvar falhar, o cache ainda teria o valor de ANTES e a reabertura (e o próximo Salvar) o reverteria.
-      qc.setQueryData(["cq-oficina-servico", cadId], (old: any) => (old ? { ...old, desconto: v.desc, multa: v.multa } : old));
-      qc.invalidateQueries({ queryKey: ["cq-oficina-servico", cadId] });
+      qc.setQueryData(chaveOficinaServico(cadId), (old: any) => (old ? { ...old, desconto: v.desc, multa: v.multa } : old));
+      qc.invalidateQueries({ queryKey: chaveOficinaServico(cadId) });
       qc.invalidateQueries({ queryKey: ["servicos-financeiro"] });
       // O desconto/multa grava em producao_terceirizados: invalida os caches de
       // terceirizados p/ a tela de Serviços não reescrever por cima com valor antigo

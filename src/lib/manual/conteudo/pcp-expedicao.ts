@@ -235,14 +235,14 @@ const CQ: SecaoConteudoManual[] = [
       ] },
       { campo: "confirmar", rotulo: "Confirmar o recebimento", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Confirmar Controle de Qualidade” (ou “Confirmar CQ Pós”, na aba Pós).",
+          "Clique em “Confirmar Recebimento” (ou “Confirmar CQ Pós”, na aba Pós).",
           "Não dá para confirmar com a grade zerada (sem nenhuma peça contada) — é preciso contar ao menos uma peça.",
           "Confirmado, o produto é liberado para o Direcionamento (aparece lá e nos Lançamentos).",
           "Para reabrir, use “Editar” / “Desmarcar confirmação” (pede confirmação; desmarcar o Pré também rebaixa o Pós).",
         ] },
       ] },
       { campo: "voltar", rotulo: "Devolver para Serviços ou ajustar a oficina", ajuda: [
-        p("O botão “Voltar uma etapa” devolve o produto para os Serviços (ex.: faltou algo na produção; pede confirmação). O botão “Oficina” abre o diálogo de desconto/multa da oficina, mostrando o custo bruto e o líquido.")] },
+        p("O botão “Voltar uma etapa” devolve o produto para os Serviços (ex.: faltou algo na produção; pede confirmação). O botão “Oficina” só aparece quando o produto tem um serviço de Oficina (externo) nos Serviços; ele abre o diálogo de desconto/multa da oficina, mostrando o custo bruto e o líquido.")] },
     ],
   },
   {

@@ -246,7 +246,7 @@ export const PAGES_CATALOG: ModuleDef[] = [
     gate: "producao",
     pages: [
       // Rename (dono, 11/12/2026): a página CQ passou a se chamar "Expedição" na NAVEGAÇÃO (menu, hub, permissões, caminhos). A chave `producao_cq`, o
-      // texto das AÇÕES ("Confirmar Controle de Qualidade", "CQ Pré/Pós"), o grupo "Controle de Qualidade" do kanban e o filtro da Auditoria NÃO mudam.
+      // texto das AÇÕES ("CQ Pré/Pós"), o grupo "Controle de Qualidade" do kanban e o filtro da Auditoria NÃO mudam. (O botão principal da tela, antes "Confirmar Controle de Qualidade", agora é "Confirmar Recebimento" — ajuste da prévia do Deploy F; "Confirmar CQ Pós", na aba Pós, segue.)
       { key: "producao_cq", label: "Expedição", description: "Recebimento, conserto, lavagem, defeito." },
       { key: "producao_direcionamento", label: "Direcionamento", description: "E-commerce vs Loja Física." },
       { key: "producao_lancamentos", label: "Lançamentos", description: "Produtos finalizados." },

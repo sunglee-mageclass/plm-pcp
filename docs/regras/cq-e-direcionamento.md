@@ -97,6 +97,10 @@
 
 - **CQ → "Expedição" (59º, só rótulo):** a página `producao_cq` passou a se chamar "Expedição" (`permissions-catalog.ts`, Home e título da
   lista); chave de permissão, rotas `expedicao.cq.*` e o grupo "Expedição & Logística" NÃO mudaram.
+  Deploy F (prévia do dono, 29/dez): o botão principal da ficha passou a **"Confirmar Recebimento"** (antes "Confirmar Controle de Qualidade"), com o aviso "Recebimento confirmado — enviado ao Direcionamento", "Observações da Expedição"
+  e o guarda de saída "na Expedição". **Ficam como estavam** (o dono ainda não pediu): "Confirmar CQ Pós" e as abas "CQ Pré/Pós", "Desmarcar CQ", "CQ voltou a editável", o grupo "Controle de Qualidade" do kanban, o filtro da Auditoria e os nomes de RPC/tabela.
+  O botão **"Oficina"** só aparece com o CQ Pré aberto E quando `cq_oficina_servico` voltou com serviço (`null` = sem serviço de Oficina = sem botão; enquanto carrega = sem botão; leitura com ERRO = botão aparece para abrir o diálogo e ver o erro).
+  A leitura é a MESMA do diálogo (`useCqOficinaServico`, queryKey `["cq-oficina-servico", cadId]`): nunca duas consultas diferentes. O Direcionamento não tem botão de Oficina.
 
 - **Data de lançamento REAL (Deploy C Item 4; `20261231840000_modelos_data_lancamento_real` + `20261231850000_data_lancamento_real_exportar_relatorio`):**
   nova coluna `modelos.data_lancamento_real date NULL` (a planejada `modelos.data_lancamento` permanece intacta). Sempre digitada manualmente (nasce vazia, nunca auto-preenchida).

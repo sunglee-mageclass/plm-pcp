@@ -64,7 +64,7 @@ quantidade_folhas OU metragem_planejada > 0**. Testado transacionalmente: CAD se
 CAD com ≥1 folha/metragem → true; sem CAD → false. **Rótulos revisados contra as telas atuais**
 (ago/2026): `enviado_cad` → "Enviado à Explosão" (bate com filtro/tooltip do kanban),
 `servico_finalizado` → "Serviços finalizados" (bate com o badge "Finalizado" de PCP > Serviços),
-`cq_confirmado`/`cq_pos_confirmado` → batem com os botões "Confirmar Controle de Qualidade"/
+`cq_confirmado`/`cq_pos_confirmado` → batem com os botões "Confirmar Recebimento" (antes "Confirmar Controle de Qualidade", renomeado no Deploy F)/
 "Confirmar CQ Pós" e as abas "Pré (costura)"/"Pós (acabamento)" — sem mudança. `direcionamento_feito`
 (key mantida) teve o label trocado p/ **"Direcionamento — separado"**, alinhado ao badge "Separado"/
 toast "Direcionamento confirmado — Separado" de `expedicao.direcionamento.$modeloId.tsx`.

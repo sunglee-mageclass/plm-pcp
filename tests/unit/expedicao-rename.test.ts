@@ -93,11 +93,30 @@ describe("telas: Home, título, caminho no topo e subtítulo do hub mostram 'Exp
 });
 
 describe("o que NÃO muda", () => {
-  it("textos de ação do CQ seguem ('Confirmar Controle de Qualidade', obs, guarda de alterações)", () => {
+  // Ajuste da prévia do Deploy F (dono, 29/dez): "mudou para expedição, o botão deveria ser chamado de confirmar recebimento". Os textos da AÇÃO nesta tela passam a falar "Recebimento"/"Expedição";
+  // o resto do CQ (abas "CQ Pré/Pós", "Confirmar CQ Pós", grupo do kanban, dado da Auditoria) segue como estava (testes abaixo).
+  it("textos de ação da ficha da Expedição: 'Confirmar Recebimento', aviso, observações e guarda de alterações falam de Recebimento/Expedição", () => {
     const det = ler("src/routes/_authenticated/expedicao.cq.$modeloId.tsx");
-    expect(det).toContain("Confirmar Controle de Qualidade");
-    expect(det).toContain("Observações do Controle de Qualidade");
-    expect(det).toContain("Há alterações não salvas no Controle de Qualidade.");
+    expect(det).toContain('aria-label="Confirmar Recebimento"');
+    expect(det).toContain(">Confirmar Recebimento</span>");
+    expect(det).toContain("Recebimento confirmado — enviado ao Direcionamento");
+    expect(det).toContain("Observações da Expedição");
+    expect(det).toContain("Há alterações não salvas na Expedição.");
+    expect(ler("src/routes/_authenticated/expedicao.cq.index.tsx")).toContain("Há alterações não salvas na Expedição.");
+    // o texto antigo do botão e do aviso saiu de verdade
+    expect(det).not.toContain("Confirmar Controle de Qualidade");
+    expect(det).not.toContain("Controle de Qualidade confirmado");
+    expect(det).not.toContain("Observações do Controle de Qualidade");
+    expect(det).not.toContain("no Controle de Qualidade.");
+    // o que ficou de propósito: a aba Pós
+    expect(det).toContain("Confirmar CQ Pós");
+  });
+  it("Manual e comentário do catálogo citam o botão novo; nenhum trecho do Manual cita 'Confirmar Controle de Qualidade'", () => {
+    const manual = ler("src/lib/manual/conteudo/pcp-expedicao.ts");
+    expect(manual).toContain("Clique em “Confirmar Recebimento” (ou “Confirmar CQ Pós”, na aba Pós).");
+    expect(manual).not.toContain("Confirmar Controle de Qualidade");
+    expect(manual).toContain("só aparece quando o produto tem um serviço de Oficina");
+    expect(ler("src/lib/permissions-catalog.ts")).toContain('agora é "Confirmar Recebimento"');
   });
   it("grupo 'Controle de Qualidade' dos requisitos do kanban segue", () => {
     expect(MODULOS.find((m) => m.key === "cq")?.label).toBe("Controle de Qualidade");
