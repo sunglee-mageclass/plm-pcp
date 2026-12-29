@@ -14,6 +14,8 @@ export const TELAS: Array<{ arquivo: string; tela: TelaCursor; registro: string;
   { arquivo: "src/routes/_authenticated/entrada-saida.oc-tecido.tsx", tela: "oc-tecido", registro: "ocId", ref: "colabScopeRef" },
   { arquivo: "src/components/oc-p-acabado/OcPaDialog.tsx", tela: "oc-pa", registro: "ocId", ref: "colabScopeRef" },
   { arquivo: "src/components/oc-p-importado/OcImpDialog.tsx", tela: "oc-imp", registro: "ocId", ref: "colabScopeRef" },
+  // Deploy F, Tarefa 15: o Sheet "Medidas da Peça" do CQ do PCP (o corpo que rola é o scope; o registro é o produto, `modeloId`)
+  { arquivo: "src/components/pcp/CqPcpDetail.tsx", tela: "cq-pcp", registro: "modeloId", ref: "colabScopeRef" },
 ];
 
 const ler = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -54,9 +56,9 @@ describe("setas ao vivo: as telas montam o CursoresDoRegistro", () => {
     });
   }
 
-  it("são 6 telas ao todo: card, Plan. Tecido, Explosão e as 3 OCs (Tecido, Acabado, Importado)", () => {
-    expect(TELAS).toHaveLength(6);
-    expect(TELAS.map((t) => t.tela).sort()).toEqual(["explosao", "modelo", "oc-imp", "oc-pa", "oc-tecido", "plan-tecido"]);
+  it("são 7 telas ao todo: card, Plan. Tecido, Explosão, as 3 OCs (Tecido, Acabado, Importado) e o CQ do PCP", () => {
+    expect(TELAS).toHaveLength(7);
+    expect(TELAS.map((t) => t.tela).sort()).toEqual(["cq-pcp", "explosao", "modelo", "oc-imp", "oc-pa", "oc-tecido", "plan-tecido"]);
   });
 
   it("nenhum valor de `tela` repete entre os arquivos (cada tela tem o seu canal)", () => {

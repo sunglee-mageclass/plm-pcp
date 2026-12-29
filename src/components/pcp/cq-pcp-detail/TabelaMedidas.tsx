@@ -2,6 +2,7 @@
 //  • `travado` (quem só vê, CQ confirmado ou gravação em andamento) = o `fieldset` desabilita toda célula; os valores seguem visíveis.
 //  • `editaLinhas` (pendente + quem edita) = "+ Adicionar linha", renomear e remover linha MANUAL. Linha padrão nunca se remove nem se renomeia.
 //  • célula inválida e linha de nome repetido ficam marcadas (`aria-invalid` + borda/fundo); o motivo da célula inválida está escrito embaixo da tabela (`ID_AVISO_CELULA_INVALIDA`, ligado por `aria-describedby`) e o rodapé do Sheet repete o bloqueio.
+//  • cada célula de medida leva `data-colab-path="cq:<chave da linha>:<tamanho>"` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa; a chave é a da linha (a do estado), nunca o nome digitado.
 //  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -11,6 +12,8 @@ import { CQ_PCP_LIMITES } from "@/lib/cq-pcp";
 import { chaveDaCelula, type LinhaEdit } from "@/lib/cq-pcp-ficha";
 import { cn } from "@/lib/utils";
 
+/** O caminho colaborativo de uma célula: a chave da linha + o tamanho da coluna (único na tela; a chave da linha não muda ao renomear). */
+export const caminhoColabDaCelula = (chave: string, tam: string): string => `cq:${chave}:${tam}`;
 export const TEXTO_CELULA_INVALIDA = "Digite de 0 a 9999, com até 2 casas decimais.";
 /** O id do texto que explica a célula inválida (as células inválidas o apontam por `aria-describedby`). */
 export const ID_AVISO_CELULA_INVALIDA = "cq-pcp-celula-invalida";
@@ -102,6 +105,7 @@ export function TabelaMedidas({
                           <Input
                             inputMode="decimal"
                             autoComplete="off"
+                            data-colab-path={caminhoColabDaCelula(l.chave, t)}
                             value={l.celulas[t] ?? ""}
                             onChange={(e) => onCelula(l.chave, t, e.target.value)}
                             placeholder="0,0"

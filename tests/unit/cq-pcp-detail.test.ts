@@ -14,6 +14,8 @@
 // Rodada 1 da correção (revisão da T14): o Voltar do NAVEGADOR com medida não salva pergunta "Descartar alterações?" (`useBlocker` capturado: `shouldBlockFn` + `status`/`proceed`/`reset`
 // controláveis, e o `onClose` do teste faz o papel do roteador); coluna extra que não some; cabeçalho completo; varredura exata do leitor; toast de erro; acessibilidade (descrição da célula inválida,
 // rótulo estável da linha renomeável).
+// Tarefa 15 (presença e setas ao vivo): `useColabRegistro`, `ColabPresenceOverlay` e `CursoresDoRegistro` são SIMULADOS (o de verdade abre canal no Supabase); o teste confere o que o Sheet passa a eles
+// (canal, tabela, filtro, registro, scope = o corpo que rola, campo focado), o que mostra de quem está junto e que o aviso "outra pessoa salvou" convive com o digitado.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -39,6 +41,8 @@ const m = vi.hoisted(() => ({
   foto: null as string | null,
   /** O `useBlocker` simulado: guarda o ÚLTIMO argumento (o `shouldBlockFn` troca quando `dirty` muda) e o `status` que o roteador diria; `proceed`/`reset` o devolvem a "idle" como o roteador. */
   blocker: { arg: null as any, status: "idle" as "idle" | "blocked", proceeds: 0, resets: 0 },
+  /** Presença ao vivo simulada (Tarefa 15): as chamadas ao `useColabRegistro`, quem está junto, e as props do overlay e das setas a cada desenho. */
+  colab: { chamadas: [] as any[], presentes: [] as { userId: string; nome: string; campoFocado: string | null }[], overlays: [] as any[], cursores: [] as any[] },
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -74,6 +78,11 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
   useActiveTenantId: () => "loja-1",
 }));
+vi.mock("@/hooks/useColabRegistro", () => ({
+  useColabRegistro: (o: any) => { m.colab.chamadas.push(o); return { presentes: m.colab.presentes, presenceKey: "u1::aba" }; },
+}));
+vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: (p: any) => { m.colab.overlays.push(p); return null; } }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: (p: any) => { m.colab.cursores.push(p); return null; } }));
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: () => null }));
 vi.mock("@/hooks/useFotoUrl", () => ({ useFotoUrl: () => ({ url: m.foto, carregando: false }) }));
 vi.mock("sonner", () => ({ toast: { success: (t: string) => m.toasts.push(t), error: (t: string) => m.toasts.push(`erro: ${t}`), info: () => {}, message: () => {} } }));
@@ -195,6 +204,7 @@ beforeEach(() => {
   m.respostas = {}; m.chamadas = []; m.leituras = []; m.toasts = [];
   m.foto = null;
   m.blocker.arg = null; m.blocker.status = "idle"; m.blocker.proceeds = 0; m.blocker.resets = 0;
+  m.colab.chamadas = []; m.colab.presentes = []; m.colab.overlays = []; m.colab.cursores = [];
   fechou = 0;
 });
 afterEach(() => {
@@ -1044,6 +1054,110 @@ describe("CQ do PCP › produto indisponível (`?modelo=` de um produto que não
   });
 });
 
+// ═══════════════════════════ 6b. Presença e setas ao vivo (Tarefa 15) ═══════════════════════════
+describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () => {
+  const corpo = () => dialogo().querySelector<HTMLElement>('[data-testid="cq-pcp-corpo"]')!;
+  const ultima = () => m.colab.chamadas[m.colab.chamadas.length - 1];
+  const focar = (el: HTMLElement | null) => act(async () => { el!.focus(); el!.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+  const desfocar = (el: HTMLElement | null) => act(async () => { el!.blur(); el!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+
+  it("colab_canal: o Sheet escuta `producao_cq_pcp` filtrada por `modelo_id` do produto (o id existe antes do 1º gravar), no canal próprio da tela", async () => {
+    await montar();
+    expect(m.colab.chamadas.length).toBeGreaterThan(0);
+    expect(ultima()).toMatchObject({ canal: "colab:cq-pcp:m1", tabela: "producao_cq_pcp", filtroColuna: "modelo_id", registroId: "m1" });
+    expect(typeof ultima().onMudancaServidor).toBe("function");
+  });
+
+  it("colab_campos: toda célula de medida tem `data-colab-path=\"cq:<chave da linha>:<tamanho>\"`, único na tela", async () => {
+    await montar();
+    const celulas = Array.from(tabela().querySelectorAll<HTMLInputElement>("tbody tr[data-linha] td input[inputmode='decimal']"));
+    expect(celulas).toHaveLength(CHAVES.length * 6);
+    const caminhos = celulas.map((c) => c.getAttribute("data-colab-path"));
+    expect(new Set(caminhos).size).toBe(caminhos.length);
+    expect(caminhos).toContain("cq:busto:38|P");
+    expect(caminhos).toContain("cq:ombro_a_ombro:44|GG");
+    for (const c of celulas) {
+      const chave = c.closest("tr")!.getAttribute("data-linha")!;
+      expect(c.getAttribute("data-colab-path")!.startsWith(`cq:${chave}:`)).toBe(true);
+    }
+  });
+
+  it("colab_campos: a linha manual também marca as células (a chave dela, não o nome digitado)", async () => {
+    await montar();
+    await clicar(botao("+ Adicionar linha"));
+    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da nova linha"]'), "Cós");
+    await clicar(botao("Adicionar"));
+    const tr = linhasDaTabela().find((l) => l.getAttribute("data-linha")!.startsWith("manual") || !CHAVES.includes(l.getAttribute("data-linha")!))!;
+    const chave = tr.getAttribute("data-linha")!;
+    const c = tr.querySelector<HTMLInputElement>("td input[inputmode='decimal']")!;
+    expect(c.getAttribute("data-colab-path")).toMatch(new RegExp(`^cq:${chave.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`));
+  });
+
+  it("colab_foco: focar uma célula manda o caminho dela como campo focado; sair do campo manda null", async () => {
+    await montar();
+    expect(ultima().campoFocado ?? null).toBeNull();
+    await focar(celula("BUSTO", "P"));
+    expect(ultima().campoFocado).toBe("cq:busto:38|P");
+    await desfocar(celula("BUSTO", "P"));
+    expect(ultima().campoFocado ?? null).toBeNull();
+  });
+
+  it("colab_setas: monta o anel e as setas, as setas logo depois do anel, as duas no CORPO que rola (o mesmo `scopeRef`) e `registroId` = o produto", async () => {
+    await montar();
+    const ov = m.colab.overlays[m.colab.overlays.length - 1];
+    const cu = m.colab.cursores[m.colab.cursores.length - 1];
+    expect(cu).toMatchObject({ tela: "cq-pcp", registroId: "m1" });
+    expect(ov.scopeRef).toBe(cu.scopeRef);
+    expect(cu.scopeRef.current).toBe(corpo());
+  });
+
+  it("colab_leitor: quem só vê também aparece e vê as setas (sem condição de leitura)", async () => {
+    m.edita = false;
+    await montar();
+    expect(m.colab.cursores[m.colab.cursores.length - 1]).toMatchObject({ tela: "cq-pcp", registroId: "m1" });
+    expect(m.colab.overlays.length).toBeGreaterThan(0);
+  });
+
+  it("colab_banner: sozinho, sem faixa de presença", async () => {
+    await montar();
+    expect(dialogo().textContent).not.toContain("nesta tela");
+  });
+
+  it("colab_banner: quem está junto aparece como 'X também está nesta tela', no topo (fora do corpo que rola)", async () => {
+    m.colab.presentes = [{ userId: "u2", nome: "Ana", campoFocado: null }];
+    await montar();
+    expect(dialogo().textContent).toContain("Ana");
+    expect(dialogo().textContent).toContain("também está nesta tela");
+    expect(corpo().textContent).not.toContain("também está nesta tela");
+  });
+
+  it("colab_aviso: outra pessoa salvou → a lista é relida e o aviso com Recarregar convive com o banner; o digitado fica e NADA grava nem relê a tabela sozinho", async () => {
+    m.colab.presentes = [{ userId: "u2", nome: "Ana", campoFocado: "cq:busto:38|P" }];
+    const t = await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    const invalida = vi.spyOn(qc, "invalidateQueries");
+    const leiturasAntes = m.leituras.length;
+    await act(async () => { ultima().onMudancaServidor(); });
+    expect(invalida).toHaveBeenCalledWith({ queryKey: CHAVE_LISTA_CQ_PCP });
+    // a lista chega com o `rev` novo (é o que a relida traria): o aviso de sempre, com o botão
+    await t.rerender({ item: item({ registro: registro({ rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 77 }]) }) }) });
+    expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.conflito);
+    expect(botao("Recarregar")).not.toBeNull();
+    expect(dialogo().textContent).toContain("também está nesta tela");
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+    expect(gravacoes()).toHaveLength(0);
+    expect(m.leituras.length).toBe(leiturasAntes);
+  });
+
+  it("colab_1o_gravar: sem registro salvo (null), a outra pessoa gravar a 1ª vez (a lista traz `rev` 1) é 'alguém salvou' também", async () => {
+    const t = await montar({ item: item({ registro: null }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    await t.rerender({ item: item({ registro: registro({ rev: 1 }) }) });
+    expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.conflito);
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+  });
+});
+
 // ═══════════════════════════ 7. Fonte ═══════════════════════════
 describe("CQ do PCP › Sheet Medidas da Peça: fonte", () => {
   const raiz = process.cwd();
@@ -1069,5 +1183,18 @@ describe("CQ do PCP › Sheet Medidas da Peça: fonte", () => {
     expect(t).toContain('"salvar_cq_pcp"');
     expect(t).toContain('"reabrir_cq_pcp"');
     expect(t.match(/_rev_base/g)!.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("colab_tabela: `ColabTabela` inclui 'producao_cq_pcp' e o Sheet chama useColabRegistro com tabela 'producao_cq_pcp' e filtroColuna 'modelo_id' (sem efeito novo no Sheet)", () => {
+    const hook = ler("src/hooks/useColabRegistro.ts");
+    const tipo = hook.match(/export type ColabTabela\s*=([^;]*);/)?.[1] ?? "";
+    expect(tipo).toContain('"producao_cq_pcp"');
+    const t = ler("src/components/pcp/CqPcpDetail.tsx");
+    const chamada = t.match(/useColabRegistro\(\{[\s\S]*?\n  \}\);/)?.[0] ?? "";
+    expect(chamada).toContain('tabela: "producao_cq_pcp"');
+    expect(chamada).toContain('filtroColuna: "modelo_id"');
+    expect(t).toMatch(/import \{ useColabRegistro \} from "@\/hooks\/useColabRegistro"/);
+    expect(t).not.toMatch(/useEffect|useLayoutEffect/);
+    expect(ler("src/components/pcp/cq-pcp-detail/TabelaMedidas.tsx")).toContain("data-colab-path");
   });
 });

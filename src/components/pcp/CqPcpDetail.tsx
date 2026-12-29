@@ -8,12 +8,20 @@
 //  • depois de Salvar/Confirmar/Reabrir o estado passa a ser o RETORNO da RPC, inclusive o `rev` (rascunho idêntico mantém o mesmo `rev`; nada soma 1 por conta própria);
 //  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 / `cq_pcp_duplicado` no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
 //  • o produto sair da Expedição com a ficha aberta (`cq_pcp_expedicao_pendente`) = a mesma coisa: mensagem, digitado mantido (o pai guarda o último item, a ficha não some).
-// Colaboração: só `rev` + P0409 (acima). Presença, anel e setas ao vivo desta tela são a Tarefa 15 (`docs/superpowers/plans/2026-12-28-cq-pcp.md`).
+// Colaboração: `rev` + P0409 (acima) e, ao vivo (Tarefa 15), a presença e as setas de quem abriu o MESMO produto (`docs/regras/colaboracao-e-carga.md`):
+//  • `useColabRegistro` escuta `producao_cq_pcp` filtrada por `modelo_id` (o id do produto existe antes do 1º gravar; ouvindo `modelos` o aviso de "outra pessoa salvou" nunca viria). Mudança alheia só RELÊ a lista: é ela que
+//    faz o `defasado` acender (o aviso com "Recarregar"). Nada regrava nem relê a tabela sozinho: o digitado fica, e quem troca o estado pelo do servidor é a pessoa, no "Recarregar".
+//  • o CORPO que rola é o `scope` do anel de presença e das setas (`colabScopeRef`); cada célula de medida leva `data-colab-path="cq:<chave>:<tamanho>"` (`TabelaMedidas`); o foco da pessoa sobe para os outros pelo `campoFocado`.
+//  • a faixa "X também está nesta tela" (`ColabBanner`) fica no topo, fora do corpo que rola. Aqui não há merge por campo (a ficha inteira é de quem salvou por último com o `rev` certo), então a faixa só mostra quem está junto.
+//  • quem só vê também aparece e vê as setas (nenhuma das duas peças olha a permissão de edição).
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
+import { ColabBanner } from "@/components/shared/ColabBanner";
+import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { BotaoLeitura, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -23,10 +31,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { CHAVE_LISTA_CQ_PCP, montarRegistro, type ModeloDoCq, type RegistroCru } from "@/hooks/useCqPcpLista";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useAuth } from "@/hooks/useAuth";
+import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useTamanhosDaLoja } from "@/hooks/useTamanhosDaLoja";
 import { fmtDataHoraFuso } from "@/lib/audit-legivel";
+import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import {
   chavesComRotuloRepetido,
   colunasDoSheet,
@@ -80,6 +90,19 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
   const fuso = useStoreTimezone();
   const grade = useTamanhosDaLoja();
   const acessorio = ehGrupoAcessorio(item.grupoNome);
+  const modeloId = item.modeloId;
+
+  // ── Presença e setas ao vivo (Tarefa 15): quem abriu este produto, o campo que cada um foca e o aviso de "outra pessoa salvou" (só relê a lista; o `defasado` abaixo faz o resto) ──
+  const colabScopeRef = useRef<HTMLDivElement>(null);
+  const [campoFocadoColab, setCampoFocadoColab] = useState<string | null>(null);
+  const { presentes } = useColabRegistro({
+    canal: modeloId ? `colab:cq-pcp:${modeloId}` : null,
+    tabela: "producao_cq_pcp",
+    filtroColuna: "modelo_id",
+    registroId: modeloId,
+    campoFocado: campoFocadoColab,
+    onMudancaServidor: () => { void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP }); },
+  });
 
   // ── O estado: semeado uma vez do registro da lista; depois só o retorno da RPC (ou "Recarregar") o troca ──
   const [registro, setRegistro] = useState<CqPcpRegistro | null>(item.registro);
@@ -115,10 +138,10 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
   const gravar = useMutation({
     mutationFn: async (confirmar: boolean): Promise<CqPcpRegistro> => {
       const { data, error } = await supabase.rpc("salvar_cq_pcp" as any, {
-        _modelo_id: item.modeloId, _linhas: paraRpc(linhas), _confirmar: confirmar, _rev_base: registro?.rev ?? null,
+        _modelo_id: modeloId, _linhas: paraRpc(linhas), _confirmar: confirmar, _rev_base: registro?.rev ?? null,
       } as any);
       if (error) throw error;
-      return lerRetorno(item.modeloId, data);
+      return lerRetorno(modeloId, data);
     },
     onMutate: () => setAviso(null),
     onSuccess: (reg, confirmar) => {
@@ -130,9 +153,9 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
   });
   const reabrir = useMutation({
     mutationFn: async (): Promise<CqPcpRegistro> => {
-      const { data, error } = await supabase.rpc("reabrir_cq_pcp" as any, { _modelo_id: item.modeloId, _rev_base: registro?.rev ?? null } as any);
+      const { data, error } = await supabase.rpc("reabrir_cq_pcp" as any, { _modelo_id: modeloId, _rev_base: registro?.rev ?? null } as any);
       if (error) throw error;
-      return lerRetorno(item.modeloId, data);
+      return lerRetorno(modeloId, data);
     },
     onMutate: () => setAviso(null),
     onSuccess: (reg) => {
@@ -172,10 +195,10 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
     try {
       const { data, error } = await (supabase.from("producao_cq_pcp" as any) as any)
         .select("id, status, linhas, rev, confirmado_em, confirmado_por_nome, reaberto_em, reaberto_por_nome")
-        .eq("modelo_id", item.modeloId)
+        .eq("modelo_id", modeloId)
         .maybeSingle();
       if (error) throw error;
-      adotar(data ? montarRegistro(item.modeloId, data as RegistroCru) : null);
+      adotar(data ? montarRegistro(modeloId, data as RegistroCru) : null);
       void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
     } catch (e) {
       setAviso({ texto: mensagemErro(e, "Não foi possível recarregar. Tente de novo."), recarregar: true });
@@ -238,9 +261,21 @@ export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPc
               Reaberto{registro?.reaberto_por_nome ? ` por ${registro.reaberto_por_nome}` : ""} em {reabertoEm}.
             </p>
           )}
+          <ColabBanner presentes={presentes} ultimoMerge={null} />
         </SheetHeader>
 
-        <div data-testid="cq-pcp-corpo" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <div
+          ref={colabScopeRef}
+          data-testid="cq-pcp-corpo"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4"
+          onFocusCapture={(e) => {
+            const scope = colabScopeRef.current;
+            setCampoFocadoColab(scope ? pathDoElemento(e.target as HTMLElement, scope) : null);
+          }}
+          onBlurCapture={() => setCampoFocadoColab(null)}
+        >
+          <ColabPresenceOverlay presentes={presentes} scopeRef={colabScopeRef} />
+          <CursoresDoRegistro tela="cq-pcp" registroId={modeloId} scopeRef={colabScopeRef} />
           <Cabecalho item={item} modelo={modelo} proporcao={proporcao} grade={gradeReal} colunas={colunasGradeReal} rotuloTam={rotuloTam} />
 
           {textoAviso && (

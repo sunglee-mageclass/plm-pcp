@@ -24,7 +24,7 @@ import { opcoesCanalDados, opcoesCanalPresenca, resolverTopico, type EscopoCanal
 
 export type PresencaColab = { userId: string; nome: string; campoFocado: string | null };
 
-export type ColabTabela = "ocs_tecido" | "ocs_aviamento" | "ocs_etiqueta" | "ocs_p_acabado" | "ocs_importado" | "modelos" | "colecoes" | "producao_terceirizados" | "controle_qualidade" | "direcionamento_controle" | "produtos_acabados" | "produtos_importados" | "mix_padroes" | "cad" | "producao_oficina" | "artigos" | "linhas";
+export type ColabTabela = "ocs_tecido" | "ocs_aviamento" | "ocs_etiqueta" | "ocs_p_acabado" | "ocs_importado" | "modelos" | "colecoes" | "producao_terceirizados" | "controle_qualidade" | "direcionamento_controle" | "produtos_acabados" | "produtos_importados" | "mix_padroes" | "cad" | "producao_oficina" | "artigos" | "linhas" | "producao_cq_pcp";
 export type ColabListener = { tabela: ColabTabela; filtroColuna: string; valor: string };
 
 /** Teto de focos guardados de chaves que ainda não apareceram na presença (a chave vem da rede: não pode encher a memória). */
