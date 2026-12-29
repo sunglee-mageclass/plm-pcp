@@ -125,6 +125,16 @@ describe("Manual: PCP › CQ (producao_cq_pcp)", () => {
     expect(confirmar).toContain(TEXTO_CELULA_INVALIDA);
     // quem salva antes de você: o aviso de conflito (a 1ª frase do texto da tela) está na seção de quem pode editar
     expect(textoSecao("quem-pode")).toContain(TEXTOS_CQ_PCP.conflito.split(".")[0]);
+    // "Recarregar" descarta o digitado de quem recarrega (de propósito, Debugger S4): o Manual diz
+    expect(textoSecao("quem-pode")).toMatch(/Ao clicar em “Recarregar”, o que você digitou e não salvou é descartado e a ficha mostra a versão salva/);
+  });
+
+  it("manual_auditoria_debugger: a frase de exemplo usa o tamanho pelos dois nomes (38/P) e diz que linha fixa sem medida não vira 'linha adicionada'; o grupo sem tecido não cita mais 'Comprado'", () => {
+    const t = textoSecao("como-usar");
+    expect(t).toContain("BUSTO 38/P: 92 → 92,5 cm");
+    expect(t).not.toContain("BUSTO 38: 92");
+    expect(t).toMatch(/5 linhas fixas que ficam sem medida não aparecem como “linha adicionada”/);
+    expect(texto).not.toMatch(/Sem tecido — Comprado/);
   });
 
   it("manual_revisao_final: 'Ela vem' (a Expedição), quem fica marcado ao renomear linha (igual a `chavesComRotuloRepetido`) e o botão que sai da ficha (Cancelar × Voltar, como no Rodape)", () => {

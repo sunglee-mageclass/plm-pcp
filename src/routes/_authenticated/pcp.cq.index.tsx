@@ -40,6 +40,8 @@ const OPCOES_AGRUPAMENTO: { id: CqPcpAgrupamento; nome: string }[] = [
   { id: "lista", nome: "Sem agrupar" },
 ];
 const AGRUPAMENTO_PADRAO: CqPcpAgrupamento = "status";
+/** O nome do modo de agrupar que aparece no seletor fechado. */
+const nomeDoAgrupamento = (v: string): string => OPCOES_AGRUPAMENTO.find((o) => o.id === v)?.nome ?? OPCOES_AGRUPAMENTO[0].nome;
 /** A preferência salva é texto livre: valor desconhecido (de uma versão antiga, ou estragado) cai no padrão. */
 const agrupamentoValido = (v: string | undefined): CqPcpAgrupamento =>
   OPCOES_AGRUPAMENTO.find((o) => o.id === v)?.id ?? AGRUPAMENTO_PADRAO;
@@ -124,10 +126,14 @@ function CqPcpListaPage() {
         {/* Padrão de toolbar: LUPA à esquerda · Agrupar e Filtros à direita (ml-auto). */}
         <div className="flex flex-wrap items-center gap-2">
           <SearchToggle value={q} onChange={setQ} placeholder={`${fl("ref")} ou nome…`} ariaLabel="Buscar no CQ" />
-          <div className="ml-auto flex items-center gap-2">
+          {/* No celular (<640 px) o seletor ocupa a LINHA INTEIRA (o botão Filtros fica ao lado dele): com a largura fixa de antes o texto do modo era cortado seco (Debugger E3). */}
+          <div className="ml-auto flex items-center gap-2 max-sm:w-full">
             <Select value={modo} onValueChange={(v) => setPrefAgrupar([agrupamentoValido(v)])}>
-              <SelectTrigger aria-label="Agrupar por" className="h-9 w-[15rem] max-sm:w-44">
-                <SelectValue />
+              <SelectTrigger aria-label="Agrupar por" className="h-9 w-[15rem] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
+                {/* `truncate` no VALOR: o `line-clamp-1` do `ui/select.tsx` com `whitespace-nowrap` corta seco; assim, se o texto não couber, termina em reticências. */}
+                <SelectValue>
+                  <span className="block truncate">{nomeDoAgrupamento(modo)}</span>
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {OPCOES_AGRUPAMENTO.map((o) => (

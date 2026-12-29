@@ -31,7 +31,7 @@
 5. **Lista de `PCP › CQ` (`/pcp/cq`):**
    - Busca por **REF** ou **Nome**.
    - **5 filtros:** *Coleção* (`rotuloColecaoDoModelo` + `colecoes(nome)`), *Subcoleção* (`modelos.subcolecao`), *Lançamento* (`modelos.semana`), *Categoria* (`categorias_produto.nome`), *Subcategoria* (`subcategorias1_produto.nome`).
-   - **Agrupamentos:** seletor na barra da lista com *Pendente × Confirmado* (padrão), *Por tecido* (Tecido 1 `artigos.nome` nos internos; Categoria do tecido / Material do aviamento ou `"Sem tecido — Comprado"` em PA/PI), *Status + Tecido* e *Lista simples*.
+   - **Agrupamentos:** seletor na barra da lista com *Pendente × Confirmado* (padrão), *Por tecido* (Tecido 1 `artigos.nome` nos internos; Categoria do tecido / Material do aviamento ou `"Sem tecido"` em PA/PI), *Status + Tecido* e *Lista simples*.
 6. **Sheet do item (`Medidas da Peça`):**
    - **Cabeçalho (somente leitura):** miniatura da foto com zoom (`ModeloResumoFoto`), **Nome**, **REF** (+ `VersaoBadge`), **Referência do molde** (`modelos.molde`, `"—"` quando vazio), **Proporção** (formatada em número ou letra conforme `modelos.tamanho_tipo`, ou `"UN"` em Acessórios) e **Grade Real** (`cad_grades.grades_reais`, por cor/variante × tamanhos visíveis no `tamanho_tipo` do produto, com total real).
    - **Tabela digitável `"Medidas da Peça"` (em cm):**

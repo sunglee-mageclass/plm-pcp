@@ -314,7 +314,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
         p("Se houver medida sem salvar e você sair do painel (pelo botão “Cancelar”, pelo “×”, pela tecla Esc, pelo item “CQ” no topo ou pelo botão Voltar do navegador), o sistema pergunta “Descartar alterações?”. Você escolhe entre continuar editando e descartar. Nada é descartado sem a sua resposta."),
       ] },
       { campo: "auditoria", rotulo: "O que fica registrado", ajuda: [
-        p("Toda ação deixa quem fez e quando na Auditoria: salvar o rascunho, confirmar, reabrir e a volta a Pendente por Expedição desfeita. As medidas aparecem em centímetros, e a tela mostra só o que mudou (por exemplo, “BUSTO 38: 92 → 92,5 cm”)."),
+        p("Toda ação deixa quem fez e quando na Auditoria: salvar o rascunho, confirmar, reabrir e a volta a Pendente por Expedição desfeita. As medidas aparecem em centímetros, e a tela mostra só o que mudou (por exemplo, “BUSTO 38/P: 92 → 92,5 cm”, com o tamanho pelos dois nomes, número e letra). As 5 linhas fixas que ficam sem medida não aparecem como “linha adicionada”; uma linha que você mesmo adicionou, sim."),
       ] },
     ],
   },
@@ -327,7 +327,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
         "Ver: abre a lista e a ficha. Quem só vê o CQ do PCP aparece com o aviso “Somente leitura.”, não edita nada e não vê os botões Salvar, Confirmar e Reabrir; só consegue voltar.",
         "Editar: preenche, salva, confirma e reabre. É uma só permissão para as três ações: quem pode confirmar também pode reabrir.",
       ]),
-      p("Se outra pessoa estiver com o mesmo produto aberto, a faixa no topo mostra o nome dela, e o campo em que ela está aparece com um anel colorido. Se ela salvar antes de você, a tela avisa “Outra pessoa alterou este CQ” e oferece “Recarregar”."),
+      p("Se outra pessoa estiver com o mesmo produto aberto, a faixa no topo mostra o nome dela, e o campo em que ela está aparece com um anel colorido. Se ela salvar antes de você, a tela avisa “Outra pessoa alterou este CQ” e oferece “Recarregar”. Ao clicar em “Recarregar”, o que você digitou e não salvou é descartado e a ficha mostra a versão salva."),
     ],
   },
   {

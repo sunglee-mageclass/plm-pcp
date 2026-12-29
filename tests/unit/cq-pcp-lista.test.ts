@@ -110,7 +110,7 @@ describe("useCqPcpLista: monta_item (linha crua da consulta → CqPcpItem)", () 
     // PI (importado), acessório: material do aviamento
     const acess = { categorias_produto: { nome: "Cinto", grupos_produto: { nome: "Acessórios" } } };
     expect(montarItemCq(modelo({ origem: "importado", cad: cadComprado, produtos_importados: [prod], ...acess }) as any).tecido).toBe("Metal");
-    // PA sem a chave do grupo = null (grupo "Sem tecido — Comprado" da lista)
+    // PA sem a chave do grupo = null (grupo "Sem tecido" da lista)
     expect(montarItemCq(modelo({ origem: "revenda", cad: cadComprado, produtos_acabados: [{ categorias_tecido: null, materiais_aviamento: { nome: "Metal" } }] }) as any).tecido).toBeNull();
     // sem produto vinculado
     expect(montarItemCq(modelo({ origem: "revenda", cad: cadComprado, produtos_acabados: [] }) as any).tecido).toBeNull();
@@ -599,7 +599,7 @@ describe("PCP › CQ (a tela): cabeçalho, busca, filtros e agrupamento", () => 
     await t2.desmontar();
   });
 
-  it("trocar o agrupamento: por tecido (A–Z, 'Sem tecido — Comprado' por último), Pendente/Confirmado por tecido e Sem agrupar (sem título)", async () => {
+  it("trocar o agrupamento: por tecido (A–Z, 'Sem tecido' por último), Pendente/Confirmado por tecido e Sem agrupar (sem título)", async () => {
     poeItens([
       item({ modeloId: "m1", tecido: "Linho" }), item({ modeloId: "m2", ref: "R-002", tecido: null, origem: "revenda" }),
       item({ modeloId: "m3", ref: "R-003", tecido: "Algodão", status: "confirmado" }),
@@ -607,9 +607,9 @@ describe("PCP › CQ (a tela): cabeçalho, busca, filtros e agrupamento", () => 
     const t = await montarTela();
     const grupos = () => Array.from(t.container.querySelectorAll("[data-grupo]")).map((g) => g.getAttribute("data-grupo"));
     await clicar(t.container.querySelector("[data-item=tecido]"));
-    expect(grupos()).toEqual(["Algodão", "Linho", "Sem tecido — Comprado"]);
+    expect(grupos()).toEqual(["Algodão", "Linho", "Sem tecido"]);
     await clicar(t.container.querySelector("[data-item=status_tecido]"));
-    expect(grupos()).toEqual(["Pendente · Linho", "Pendente · Sem tecido — Comprado", "Confirmado · Algodão"]);
+    expect(grupos()).toEqual(["Pendente · Linho", "Pendente · Sem tecido", "Confirmado · Algodão"]);
     await clicar(t.container.querySelector("[data-item=lista]"));
     expect(grupos()).toEqual([]); // 1 grupo sem título: nenhum cabeçalho de grupo
     expect(linhasDaTela(t.container)).toHaveLength(3);
@@ -914,5 +914,18 @@ describe("PCP › CQ: fonte", () => {
     expect(tel).not.toContain("supabase");
     expect(tel).toContain('"pcp-cq"');
     expect(tel).not.toMatch(/useFilterState\("cq"/);
+  });
+
+  it("fonte (Debugger E3): 'Agrupar por' no celular ocupa a linha inteira (largura fixa de 11rem sai), nenhum texto de modo é cortado seco (o valor tem `truncate`) e o `ui/select.tsx` não foi editado", () => {
+    const tel = lerFonte("src/routes/_authenticated/pcp.cq.index.tsx");
+    const gatilho = tel.match(/<SelectTrigger aria-label="Agrupar por" className="([^"]*)"/)?.[1] ?? "";
+    expect(gatilho).not.toMatch(/max-sm:w-44|max-sm:w-\d/); // a largura fixa que cortava o texto
+    expect(gatilho).toContain("max-sm:flex-1");
+    expect(gatilho).toContain("max-sm:min-w-0");
+    expect(tel).toMatch(/className="ml-auto flex items-center gap-2 max-sm:w-full"/); // a faixa do seletor ocupa a linha inteira no celular
+    expect(tel).toMatch(/<SelectValue>\s*<span className="block truncate">\{nomeDoAgrupamento\(modo\)\}<\/span>/); // reticências, nunca corte seco
+    // o nome mostrado fechado é o MESMO da lista de opções (um só lugar), para os 4 modos
+    for (const nome of ["Pendente × Confirmado", "Por tecido", "Pendente × Confirmado, por tecido", "Sem agrupar"]) expect(tel).toContain(`nome: "${nome}"`);
+    expect(lerFonte("src/components/ui/select.tsx")).toContain("whitespace-nowrap"); // o shadcn segue como veio (o conserto é no uso)
   });
 });

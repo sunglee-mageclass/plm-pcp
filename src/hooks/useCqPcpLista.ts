@@ -107,7 +107,7 @@ function grupoDoModelo(m: ModeloDoCq): string | null {
 }
 
 /** O tecido da linha da lista. PP: o nome do artigo do Tecido 1. PA/PI: decide o GRUPO (acessório = material do aviamento; senão categoria do tecido) — a chave do outro
- *  grupo pode ficar gravada no produto (o `CategoriaTecidoField` não a apaga) e NÃO vale. Sem o dado = `null` (a lista agrupa em "Sem tecido — Comprado"). */
+ *  grupo pode ficar gravada no produto (o `CategoriaTecidoField` não a apaga) e NÃO vale. Sem o dado = `null` (a lista agrupa em "Sem tecido"). */
 function tecidoDoModelo(m: ModeloDoCq, grupoNome: string | null): string | null {
   const familia = familiaDaOrigem(m.origem);
   if (familia === "pp") {

@@ -21,8 +21,8 @@ export const CQ_PCP_LINHAS_PADRAO = [
 ] as const;
 /** A única coluna de tamanho do acessório (grade única). */
 export const CQ_PCP_TAM_UN = "UN";
-/** Título do grupo dos itens sem tecido (PA/PI sem categoria de tecido nem material de aviamento). */
-export const CQ_PCP_SEM_TECIDO = "Sem tecido — Comprado";
+/** Título do grupo dos itens sem tecido: o PP sem Tecido 1 e o PA/PI sem categoria de tecido nem material de aviamento (decisão do dono, Debugger S6: sem o "— Comprado", que só valia para PA/PI). */
+export const CQ_PCP_SEM_TECIDO = "Sem tecido";
 /** Decisão do dono: Confirmar sem NENHUMA medida é RECUSADO (o servidor recusa com `cq_pcp_sem_medida`; a tela desabilita o botão). */
 export const CQ_PCP_CONFIRMAR_SEM_MEDIDA: "permitido" | "recusado" = "recusado";
 
@@ -324,7 +324,7 @@ const tecidoDoItem = (i: CqPcpItem): string => {
   return t === "" ? CQ_PCP_SEM_TECIDO : t;
 };
 
-/** Agrupa por tecido: A–Z (sem ligar para caixa nem acento), o grupo "Sem tecido — Comprado" por último; o item mantém a ordem de entrada. */
+/** Agrupa por tecido: A–Z (sem ligar para caixa nem acento), o grupo "Sem tecido" por último; o item mantém a ordem de entrada. */
 function porTecido(itens: CqPcpItem[], prefixo: string): { titulo: string; itens: CqPcpItem[] }[] {
   const mapa = new Map<string, CqPcpItem[]>();
   for (const i of itens) {

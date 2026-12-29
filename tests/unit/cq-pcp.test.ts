@@ -44,7 +44,7 @@ describe("constantes", () => {
   });
   it("UN e o rótulo do grupo sem tecido", () => {
     expect(CQ_PCP_TAM_UN).toBe("UN");
-    expect(CQ_PCP_SEM_TECIDO).toBe("Sem tecido — Comprado");
+    expect(CQ_PCP_SEM_TECIDO).toBe("Sem tecido");
   });
   it("Confirmar sem nenhuma medida é RECUSADO (decisão do dono; o servidor recusa com cq_pcp_sem_medida)", () => {
     expect(CQ_PCP_CONFIRMAR_SEM_MEDIDA).toBe("recusado");
@@ -473,7 +473,7 @@ describe("agrupar", () => {
     expect(agrupar([], "status")).toEqual([]);
   });
 
-  it("'tecido' → por tecido A–Z; null → 'Sem tecido — Comprado' por último", () => {
+  it("'tecido' → por tecido A–Z; null → 'Sem tecido' por último", () => {
     const g = agrupar(itens, "tecido");
     expect(g.map((x) => x.titulo)).toEqual(["Algodão", "Linho", "Viscose", CQ_PCP_SEM_TECIDO]);
     expect(ids(g[1])).toEqual(["2", "5", "6"]);
