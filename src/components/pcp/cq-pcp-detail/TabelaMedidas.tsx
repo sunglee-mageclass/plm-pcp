@@ -21,6 +21,11 @@ export const TEXTO_CELULA_INVALIDA = "Digite de 0 a 9999, com até 2 casas decim
 /** O id do texto que explica a célula inválida (as células inválidas o apontam por `aria-describedby`). */
 export const ID_AVISO_CELULA_INVALIDA = "cq-pcp-celula-invalida";
 export const TEXTO_LIMITE_DE_LINHAS = `Limite de ${CQ_PCP_LIMITES.linhas} linhas atingido. Remova uma linha para adicionar outra.`;
+/**
+ * Fundo da 1ª coluna FIXA (`sticky`) na linha de nome repetido: o tom vermelho MISTURADO com o `--background`, então é OPACO (Debugger E4). O `bg-destructive/5` de antes era translúcido (alfa 0,05): ao rolar a tabela
+ * na horizontal as células passavam por baixo do nome da linha. O mesmo tom vermelho da linha (`bg-destructive/5` sobre o fundo da ficha), só que sem deixar nada aparecer por baixo.
+ */
+const FUNDO_FIXO_REPETIDA = "bg-[color-mix(in_oklab,var(--destructive)_5%,var(--background))]";
 
 export function TabelaMedidas({
   linhas, colunas, rotuloTam, invalidas, repetidas, travado, editaLinhas, onCelula, onAdicionar, onRenomear, onRemover,
@@ -86,7 +91,7 @@ export function TabelaMedidas({
                 const renomeia = editaLinhas && l.manual;
                 return (
                   <tr key={l.chave} data-linha={l.chave} data-repetida={repetida ? "" : undefined} className={cn("border-t", repetida && "bg-destructive/5")}>
-                    <th scope="row" className={cn("sticky left-0 z-10 px-3 py-1 text-left font-medium", repetida ? "bg-destructive/5" : "bg-background")}>
+                    <th scope="row" className={cn("sticky left-0 z-10 px-3 py-1 text-left font-medium", repetida ? FUNDO_FIXO_REPETIDA : "bg-background")}>
                       {renomeia ? (
                         <Input
                           value={l.rotulo}

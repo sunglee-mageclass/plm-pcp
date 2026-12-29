@@ -584,6 +584,77 @@ describe("CQ do PCP › Sheet Medidas da Peça: gravar", () => {
   });
 });
 
+// ═══════════════════════════ 3b. Duplo clique (Debugger E1) ═══════════════════════════
+// Dois cliques no MESMO tick (sem `await` entre eles) não podem mandar 2 gravações: o `isPending` só chega no render seguinte, então a trava é um ref síncrono (precedente: `enviandoRef` da Explosão, `savingRef` do Planejamento).
+// Antes: a 2ª RPC saía com o mesmo `_rev_base`, voltava P0409 e a tela mostrava "Medidas salvas." JUNTO do aviso "Outra pessoa alterou este CQ" contra a própria pessoa.
+describe("CQ do PCP › Sheet Medidas da Peça: duplo clique (trava síncrona)", () => {
+  const doisCliques = (el: Element | null) => act(async () => { (el as HTMLElement).click(); (el as HTMLElement).click(); });
+  const chamadasDe = (nome: string) => m.chamadas.filter((c) => c.nome === nome);
+
+  it("salvar: 2 cliques no mesmo tick = 1 RPC e nenhum aviso de 'outra pessoa'; terminando, o botão grava de novo", async () => {
+    await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    const seg = segurada({ data: retorno({ rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 38.5 }]) }) });
+    m.respostas.salvar_cq_pcp = seg.resposta as any;
+    await doisCliques(botao("Salvar"));
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(1);
+    seg.soltar();
+    await flush();
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(1);
+    expect(m.toasts).toEqual(["Medidas salvas."]);
+    expect(aviso()).toEqual([]);
+    // a trava soltou no fim: uma nova edição grava normalmente, com o `rev` do retorno
+    await digitar(celula("BUSTO", "P"), "39");
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 3, linhas: cincoPadrao([{ tam: "38|P", cm: 39 }]) }) };
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(2);
+    expect(chamadasDe("salvar_cq_pcp")[1].args._rev_base).toBe(2);
+  });
+
+  it("salvar com ERRO: a trava também solta no erro (a pessoa tenta de novo e a 2ª RPC sai)", async () => {
+    await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    m.respostas.salvar_cq_pcp = { error: { code: "08006", message: "connection failure" } };
+    await doisCliques(botao("Salvar"));
+    await flush();
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(1);
+    expect(desligado(botao("Salvar"))).toBe(false);
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 2, linhas: cincoPadrao([{ tam: "38|P", cm: 38.5 }]) }) };
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(2);
+  });
+
+  it("confirmar: 2 cliques no mesmo tick = 1 RPC com _confirmar true", async () => {
+    await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    const seg = segurada({ data: retorno({ rev: 2, status: "confirmado", linhas: cincoPadrao([{ tam: "38|P", cm: 38.5 }]), confirmado_em: "2026-12-28T10:00:00Z", confirmado_por_nome: "Ana" }) });
+    m.respostas.salvar_cq_pcp = seg.resposta as any;
+    await doisCliques(botao("Confirmar"));
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(1);
+    expect(chamadasDe("salvar_cq_pcp")[0].args._confirmar).toBe(true);
+    seg.soltar();
+    await flush();
+    expect(chamadasDe("salvar_cq_pcp")).toHaveLength(1);
+    expect(m.toasts).toEqual(["CQ confirmado."]);
+    expect(aviso()).toEqual([]);
+  });
+
+  it("reabrir: 2 cliques no mesmo tick = 1 RPC `reabrir_cq_pcp`", async () => {
+    await montar({ item: item({ status: "confirmado", registro: registro({ status: "confirmado", rev: 3, linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]), confirmado_em: "2026-12-28T10:00:00Z", confirmado_por_nome: "Ana" }) }) });
+    const seg = segurada({ data: retorno({ rev: 4, status: "pendente", linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]), reaberto_em: "2026-12-28T12:30:00Z", reaberto_por_nome: "Bia" }) });
+    m.respostas.reabrir_cq_pcp = seg.resposta as any;
+    await doisCliques(botao("Reabrir"));
+    expect(chamadasDe("reabrir_cq_pcp")).toHaveLength(1);
+    seg.soltar();
+    await flush();
+    expect(chamadasDe("reabrir_cq_pcp")).toHaveLength(1);
+    expect(m.toasts).toEqual(["CQ reaberto."]);
+    expect(aviso()).toEqual([]);
+  });
+});
+
 // ═══════════════════════════ 4. Conflito e erros ═══════════════════════════
 describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", () => {
   it("p0409_mantem_o_digitado: 'salvo por outra pessoa' mostra o aviso com Recarregar, o digitado FICA e nada regrava sozinho; Recarregar lê a tabela e troca o estado", async () => {
@@ -872,6 +943,26 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     await digitar(campoNome("barra"), "Barra");
     expect(linhasDaTabela().some((tr) => tr.hasAttribute("data-repetida"))).toBe(false);
     expect(motivo()).toBeNull();
+  });
+
+  it("coluna_fixa_opaca (Debugger E4): a 1ª coluna fixa tem fundo OPACO em todo estado — normal, nome repetido e célula inválida; o tom vermelho da linha repetida não é só um alfa (/5), que deixaria as células passarem por baixo ao rolar", async () => {
+    await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }] }) }) });
+    const fixa = (chave: string) => dialogo().querySelector(`tr[data-linha="${chave}"] th[scope="row"]`)!.className;
+    const opaco = (cls: string) => {
+      // um fundo "bg-…/NN" (alfa) sozinho é translúcido; só vale `bg-background` ou o tom misturado COM o `--background` (opaco)
+      expect(cls, cls).not.toMatch(/(^|\s)bg-[a-z-]+\/\d+/);
+      expect(/(^|\s)bg-background(\s|$)/.test(cls) || /bg-\[color-mix\([^\]]*var\(--background\)\)\]/.test(cls), cls).toBe(true);
+    };
+    opaco(fixa("busto")); // normal
+    await digitar(celula("BUSTO", "P"), "9x"); // célula inválida numa linha normal: a coluna fixa segue opaca
+    expect(dialogo().querySelector('input[aria-label="BUSTO — P"]')!.getAttribute("aria-invalid")).toBe("true");
+    opaco(fixa("busto"));
+    await digitar(celula("BUSTO", "P"), "90");
+    await digitar(campoNome("cos"), "busto"); // nome repetido: as DUAS linhas ficam marcadas
+    expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida"))).toHaveLength(1);
+    opaco(fixa("cos"));
+    // o vermelho continua à vista (a linha repetida é distinguível da normal)
+    expect(fixa("cos")).not.toBe(fixa("ombro_a_ombro"));
   });
 
   it("rotulo_repetido (peça comum): uma linha MANUAL com o nome de uma linha padrão (sem caixa) é marcada — a manual, não a padrão — e desliga Salvar/Confirmar", async () => {

@@ -143,6 +143,15 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
   const avisosDeLimite = useMemo(() => limitesDoEnvio(paraRpc(linhas)), [linhas]);
 
   const hidratado = !!tenantId && !grade.erro && !grade.carregando;
+  // Trava SÍNCRONA de gravação em curso (Debugger E1; precedente: `enviandoRef` da Explosão, `savingRef` do Planejamento). O `isPending` só chega no render seguinte: dois cliques no mesmo tick
+  // (duplo clique rápido, máquina lenta) mandariam 2 RPCs com o MESMO `_rev_base`; a 2ª voltaria P0409 e a tela acusaria "outra pessoa" contra a própria pessoa. Vale para Salvar, Confirmar e Reabrir
+  // (uma gravação por vez); liga ao disparar e solta no fim (`onSettled`: sucesso OU erro).
+  const emVooRef = useRef(false);
+  function disparar(comecar: () => void) {
+    if (emVooRef.current) return;
+    emVooRef.current = true;
+    comecar();
+  }
   const gravar = useMutation({
     mutationFn: async (confirmar: boolean): Promise<CqPcpRegistro> => {
       const { data, error } = await supabase.rpc("salvar_cq_pcp" as any, {
@@ -158,6 +167,7 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
       void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
     },
     onError: (e) => tratarErro(e, "Não foi possível salvar o CQ. Tente de novo."),
+    onSettled: () => { emVooRef.current = false; },
   });
   const reabrir = useMutation({
     mutationFn: async (): Promise<CqPcpRegistro> => {
@@ -172,6 +182,7 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
       void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
     },
     onError: (e) => tratarErro(e, "Não foi possível reabrir o CQ. Tente de novo."),
+    onSettled: () => { emVooRef.current = false; },
   });
   const gravando: GravandoCq = gravar.isPending ? (gravar.variables ? "confirmar" : "salvar") : reabrir.isPending ? "reabrir" : null;
   const ocupado = gravando !== null;
@@ -333,9 +344,9 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
           podeEditar={podeEditar}
           gravando={gravando}
           onVoltar={requestClose}
-          onSalvar={() => gravar.mutate(false)}
-          onConfirmar={() => gravar.mutate(true)}
-          onReabrir={() => reabrir.mutate()}
+          onSalvar={() => disparar(() => gravar.mutate(false))}
+          onConfirmar={() => disparar(() => gravar.mutate(true))}
+          onReabrir={() => disparar(() => reabrir.mutate())}
           salvarDesabilitado={salvarDesabilitado}
           confirmarDesabilitado={confirmarDesabilitado}
           reabrirDesabilitado={reabrirDesabilitado}
