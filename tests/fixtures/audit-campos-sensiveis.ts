@@ -209,6 +209,8 @@ export const AREAS_POR_TABELA: Record<string, AreaAudit> = {
   cad: "explosao", cad_tecidos: "explosao", cad_tecido_variantes: "explosao", cad_grades: "explosao", cad_aviamentos: "explosao", cad_etiquetas: "explosao",
   // pcp e serviços
   producao_terceirizados: "pcp_servicos", producao_oficina: "pcp_servicos", producao_acabamento: "pcp_servicos",
+  // CQ do PCP (999900/999920, Deploy F): a `_auditoria_area` manda `producao_cq_pcp` para a área dos serviços do PCP
+  producao_cq_pcp: "pcp_servicos",
   // cq e expedição
   controle_qualidade: "cq_expedicao", cq_variantes: "cq_expedicao", cq_pos_variantes: "cq_expedicao", direcionamento: "cq_expedicao", direcionamento_lojas: "cq_expedicao", direcionamento_controle: "cq_expedicao",
   lancamentos: "cq_expedicao", loja_direcionamento_base_linha: "cq_expedicao",
@@ -266,6 +268,8 @@ export const JSON_CHAVES_INTERNAS: Record<string, string[]> = {
   "ocs_etiqueta.nfs": ["data", "url"],
   "ocs_tecido.nfs": ["data", "url"],
   "ocs_tecido.nf_historico": ["data", "url"],
+  // CQ do PCP (999900): a lista de linhas do CQ, `[{chave, rotulo, manual, medidas: [{tam, cm}]}]` (o `tam` é o tamanho da grade; `cm` é a medida em centímetros)
+  "producao_cq_pcp.linhas": ["chave", "cm", "manual", "medidas", "rotulo", "tam"],
   "producao_terceirizados.nf_entrada": ["data", "url"],
   "producao_terceirizados.nf_saida": ["data", "url"],
   "ocs_aviamento.parcelas_recebimento": ["data", "recebido"],
@@ -338,6 +342,8 @@ export const NUMJSON_SEGURAS: string[] = [
   "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
   // Campos obrigatórios (998800): o mapa campo → coluna (`jsonb`) e a lista dos campos que a loja pode exigir (`text[]`) NÃO são custo (decisão do coordenador, Task 8). `tenant_config.obrig_exige_envio` é booleano: este crivo não o julga, fica fora.
   "tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos",
+  // CQ do PCP (999910, Deploy F): as medidas em centímetros por linha e tamanho (`linhas`) e o contador de revisão (`rev`) NÃO são custo. São COLUNAS do catálogo (o teste de deriva as exige lá).
+  "producao_cq_pcp.linhas", "producao_cq_pcp.rev",
 ];
 /**
  * Chaves do registro `Fotos de referência reorganizadas` do Mural (`_audit_acao` na tabela `mural_referencias_arranjo`; 991000): a contagem e as listas de CAMINHOS das fotos. NÃO são colunas da tabela, por isso ficam

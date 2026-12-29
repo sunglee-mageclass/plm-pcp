@@ -50,8 +50,10 @@ const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_l
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
 /** A 991000 (Mural: a Auditoria mostra posição, tamanho e listas de fotos e a Versão do card): redefine `_auditoria_numjson_ok` com o texto da 650000 + 9 itens no fim da lista + a condição da Versão no fim do RETURN. */
 const SQL_MURAL_AUDITORIA = readFileSync("supabase/migrations/20261231991000_mural_auditoria.sql", "utf8");
-/** A 998800 (campos obrigatórios, Task 8B): redefine `_auditoria_numjson_ok` com o texto da 991000 + 2 itens no fim da lista (`tenant_config.obrig_colunas`, `tenant_config_obrig_permitidos.campos`). É a função VIGENTE. */
+/** A 998800 (campos obrigatórios, Task 8B): redefine `_auditoria_numjson_ok` com o texto da 991000 + 2 itens no fim da lista (`tenant_config.obrig_colunas`, `tenant_config_obrig_permitidos.campos`). Desde a 999910 é o ANTES dela. */
 const SQL_OBRIG_AUDITORIA = readFileSync("supabase/migrations/20261231998800_obrig_auditoria_valores.sql", "utf8");
+/** A 999910 (CQ do PCP, Deploy F, Task 12): redefine `_auditoria_numjson_ok` com o texto da 998800 + 2 itens no fim da lista (`producao_cq_pcp.linhas`, `producao_cq_pcp.rev`). É a função VIGENTE. */
+const SQL_CQ_AUDITORIA = readFileSync("supabase/migrations/20261231999910_cq_pcp_auditoria_valores.sql", "utf8");
 /** A 999600 (Task 16): redefine `_auditoria_dados_mascarados` com a isencao estreita das 4 chaves de dinheiro do catalogo dentro do mapa `tenant_config.obrig_colunas`. */
 const SQL_OBRIG_CAMPOS_INTEGRACAO = readFileSync("supabase/migrations/20261231999600_obrig_campos_integracao.sql", "utf8");
 
@@ -71,10 +73,15 @@ function corpoFuncaoNumjson991(): string {
   const i = SQL_MURAL_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_MURAL_AUDITORIA.slice(i, SQL_MURAL_AUDITORIA.indexOf("$function$;", i));
 }
-/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 998800 (a 991000 + as 2 chaves dos campos obrigatórios). É a que o espelho do site copia. */
-function corpoFuncaoNumjson(): string {
+/** Corpo da função `_auditoria_numjson_ok` na 998800 (a 991000 + as 2 chaves dos campos obrigatórios): o ANTES da 999910. */
+function corpoFuncaoNumjson998(): string {
   const i = SQL_OBRIG_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_OBRIG_AUDITORIA.slice(i, SQL_OBRIG_AUDITORIA.indexOf("$function$;", i));
+}
+/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 999910 (a 998800 + as 2 chaves do CQ do PCP). É a que o espelho do site copia. */
+function corpoFuncaoNumjson(): string {
+  const i = SQL_CQ_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
+  return SQL_CQ_AUDITORIA.slice(i, SQL_CQ_AUDITORIA.indexOf("$function$;", i));
 }
 /** O corpo sem a UMA condição da Versão do card (revisão final A-M1): o que sobra é o texto anterior da 991000 (md5 `d5137cad…`, superado) com as 9 chaves. */
 const CONDICAO_VERSAO = "\n      OR (_tabela = 'modelos' AND v_k = U&'Vers\\00E3o')";
@@ -227,7 +234,7 @@ describe("linhas do Histórico do produto (qualquer ação do registro): entidad
       for (const m of t.matchAll(/v_ent := '([^']+)';\s*v_tab := '([a-z_0-9]+)'/g)) achados.set(m[1], m[2]);
     }
     expect([...achados.keys()].sort()).toEqual([
-      "Auditoria", "Categorias da Empresa", "Categorias do Tecido", "Explosão", "Faltas do corte", "Grade", "Integração",
+      "Auditoria", "CQ do PCP", "Categorias da Empresa", "Categorias do Tecido", "Explosão", "Faltas do corte", "Grade", "Integração",
       "Itens da OC de Aviamento", "Itens da OC de Insumo", "Itens da OC de Tecido", "Itens do Armário",
       "Linhas do Padrão do Mix", "Loja", "Markup", "Mural", "Mão de obra", "Papel", "Permissões de Usuário",
       "Permissões do Papel", "Plan. Tecido", "Poder de Venda", "Semanas do OTB",
@@ -320,13 +327,13 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
 
   it("Campos obrigatórios (998800): a lista vigente é a da 991000 INTEIRA, na mesma ordem, mais as 2 chaves dos campos obrigatórios no fim; o resto do texto da função é byte a byte o da 991000", () => {
     const antes = listaColunas(corpoFuncaoNumjson991());
-    const depois = listaColunas(corpoFuncaoNumjson());
+    const depois = listaColunas(corpoFuncaoNumjson998());
     const obrig = ["tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos"];
     expect(depois).toEqual([...antes, ...obrig]);
     // o booleano `obrig_exige_envio` NÃO entra (este crivo só julga número, JSON e lista; o valor dele já aparecia)
     expect(depois).not.toContain("tenant_config.obrig_exige_envio");
     // tirando as 2 chaves do fim da lista, o texto inteiro (finais de rótulo, versão da grade, SKU, Versão do card, guardas) é IDÊNTICO ao da 991000
-    const semObrig = corpoFuncaoNumjson().replace(", 'tenant_config.obrig_colunas', 'tenant_config_obrig_permitidos.campos']", "]");
+    const semObrig = corpoFuncaoNumjson998().replace(", 'tenant_config.obrig_colunas', 'tenant_config_obrig_permitidos.campos']", "]");
     expect(semObrig).toBe(corpoFuncaoNumjson991());
     // o espelho do site reconhece cada uma (e só elas) para quem não vê custo
     for (const m of obrig) {
@@ -343,6 +350,42 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("tenant_config", "preco_markup")).toBe(false);
     expect(numeroOuJsonPermitido("modelos", "preco_venda")).toBe(false);
     expect(numeroOuJsonPermitido("tenant_config", "kanban_transicoes")).toBe(true); // o que já passava segue passando
+  });
+
+  it("CQ do PCP (999910): a lista vigente é a da 998800 INTEIRA, na mesma ordem, mais as 2 chaves do CQ do PCP no fim; o resto do texto da função é byte a byte o da 998800", () => {
+    const antes = listaColunas(corpoFuncaoNumjson998());
+    const depois = listaColunas(corpoFuncaoNumjson());
+    const cq = ["producao_cq_pcp.linhas", "producao_cq_pcp.rev"];
+    expect(depois).toEqual([...antes, ...cq]);
+    expect(depois.slice(-4)).toEqual(["tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos", ...cq]);
+    // tirando as 2 chaves do fim da lista, o texto inteiro (finais de rótulo, versão da grade, SKU, Versão do card, guardas) é IDÊNTICO ao da 998800
+    expect(corpoFuncaoNumjson().replace(", 'producao_cq_pcp.linhas', 'producao_cq_pcp.rev']", "]")).toBe(corpoFuncaoNumjson998());
+    // as 2 estão no espelho do site (e nenhuma outra coluna da tabela: `status`, datas e nomes são texto, que este crivo não julga)
+    expect([...NUMJSON_PERMITIDAS].slice(-2)).toEqual(cq);
+    for (const m of cq) {
+      const [t, c] = m.split(".");
+      expect(numeroOuJsonPermitido(t, c), m).toBe(true);
+    }
+    // par EXATO tabela + coluna: a mesma coluna em outra tabela, e o que não é número nem JSON da tabela, seguem como eram
+    expect(numeroOuJsonPermitido("modelos", "linhas")).toBe(false);
+    expect(numeroOuJsonPermitido("tenant_config", "linhas")).toBe(false);
+    expect(numeroOuJsonPermitido("producao_cq_pcp", "linhas_novas")).toBe(false);
+    expect(numeroOuJsonPermitido("producao_cq_pcp", "preco_venda")).toBe(false);
+  });
+
+  it("mascara: as 2 chaves do CQ do PCP ficam visíveis para quem não vê custo — as medidas em cm e a revisão não são custo (o Histórico do produto também)", () => {
+    expect(tabelaDaEntidade("CQ do PCP")).toBe("producao_cq_pcp");
+    const linhas = { de: [{ chave: "busto", rotulo: "BUSTO", manual: false, medidas: [{ tam: "38", cm: 92 }] }], para: [{ chave: "busto", rotulo: "BUSTO", manual: false, medidas: [{ tam: "38", cm: 92.5 }] }] };
+    expect(valorEscondidoNaFicha("CQ do PCP", "linhas", linhas)).toBe(false);
+    expect(valorEscondidoNaFicha("CQ do PCP", "linhas", { de: null, para: linhas.para })).toBe(false);
+    expect(valorEscondidoNaFicha("CQ do PCP", "rev", { de: 1, para: 2 })).toBe(false);
+    expect(valorEscondidoNaFicha("CQ do PCP", "status", { de: "pendente", para: "confirmado" })).toBe(false);
+    expect(valorSensivelNaFicha("CQ do PCP", "linhas")).toBe(false);
+    // controle: dinheiro numa linha do CQ do PCP segue escondido pelo NOME da chave, e o resto do que já era escondido continua
+    expect(valorEscondidoNaFicha("CQ do PCP", "preco_venda", { de: 1, para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("CQ do PCP", "linhas", { de: null, para: [{ chave: "x", rotulo: "X", manual: true, medidas: [], custo: 5 }] })).toBe(true);
+    expect(valorEscondidoNaFicha("Produto Acabado", "linhas", linhas)).toBe(true);
+    expect(valorEscondidoNaFicha("Entidade que o site nao conhece", "linhas", linhas)).toBe(true);
   });
 
   it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado`, `inicio` (999500) e as chaves EXATAS do catálogo; só as 4 com palavra de dinheiro no nome (preco_*) a máscara esconde PELO NOME (dentro do mapa a 999600 as isenta: teste abaixo)", () => {

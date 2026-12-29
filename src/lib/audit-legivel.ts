@@ -81,6 +81,13 @@ export const CAMPO_LABEL: Record<string, string> = {
   nasce_dev_pp: "Nascer no Desenvolvimento — PP (Produção Própria)",
   nasce_dev_pa: "Nascer no Desenvolvimento — PA (Produto Acabado)",
   nasce_dev_pi: "Nascer no Desenvolvimento — PI (Produto Importado)",
+  // CQ do PCP (Deploy F, Task 12): os 4 interruptores da Configuração da Loja (iguais aos de `rotuloColuna`, `config-loja-colab.ts`; teste de paridade em `audit-legivel-cq-pcp.test.ts`) e as colunas da ficha do CQ do PCP excluído
+  // (`confirmado_em`/`reaberto_em` saem como data e hora no fuso da loja — ver `CAMPOS_DATA_HORA_NEGOCIO` —, e os ids `confirmado_por`/`reaberto_por` ficam escondidos — ver `CAMPOS_OCULTOS_SO_NA_EXIBICAO`; o NOME de quem fez está em `*_por_nome`).
+  cq_pcp_pp: "CQ do PCP — PP (Produção Própria)",
+  cq_pcp_pa: "CQ do PCP — PA (Produto Acabado)",
+  cq_pcp_pi: "CQ do PCP — PI (Produto Importado)",
+  cq_pcp_acessorios: "CQ do PCP — Acessórios",
+  confirmado_em: "Confirmado em", confirmado_por_nome: "Confirmado por", reaberto_em: "Reaberto em", reaberto_por_nome: "Reaberto por",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   data_lancamento: "Data de lançamento (planejada)", data_lancamento_real: "Data de lançamento real",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
@@ -153,12 +160,56 @@ export const NOME_DA_TABELA_DE_CONFIG: Readonly<Record<string, string>> = {
 };
 
 /**
+ * CQ do PCP (Deploy F, migrations 999900 e 999920). A tabela é `producao_cq_pcp`; as ações (`salvar_cq_pcp`, `reabrir_cq_pcp` e a Expedição desfeita) gravam por `_audit_acao` com a entidade já escrita "CQ do PCP",
+ * e a exclusão (apagar o produto apaga o CQ do PCP em cascata) sai pelo gatilho de campo, que grava o NOME DA TABELA ("Excluiu producao_cq_pcp"): aqui ela ganha o nome que a pessoa entende.
+ */
+export const TABELA_CQ_PCP = "producao_cq_pcp";
+export const ENTIDADE_CQ_PCP = "CQ do PCP";
+
+/**
+ * As 4 frases FIXAS que as funções do CQ do PCP gravam na `descricao` (só ASCII: mensagem de banco não leva acento) → o texto que a tela mostra no selo da ação, no título do grupo e na coluna Ação do Excel.
+ * Verbo e ação do banco são `editou`/`editar` (Confirmar, Reabrir, Expedição desfeita) e `salvou`/`editar` (rascunho): sem esta frase os 3 leitores do rótulo escreveriam "Editou". FRASE INTEIRA, nunca palavra solta.
+ */
+export const DESCRICAO_DO_CQ_PCP: Readonly<Record<string, string>> = {
+  "Salvou CQ do PCP": "Salvou CQ do PCP",
+  "Confirmou CQ do PCP": "Confirmou CQ do PCP",
+  "Reabriu CQ do PCP": "Reabriu CQ do PCP",
+  "Reabriu CQ do PCP (Expedicao desfeita)": "Reabriu CQ do PCP (Expedição desfeita)",
+};
+
+/**
+ * O texto da ação de uma linha do CQ do PCP ("Confirmou CQ do PCP", "Reabriu CQ do PCP (Expedição desfeita)"…), ou `null` quando a linha NÃO é uma das 4 ações dele (outra tabela, exclusão, frase que o site não conhece):
+ * aí vale o rótulo de sempre, sem mudança para nenhuma outra tabela. É a ÚNICA função que os 3 leitores do rótulo da ação chamam (`tituloDoGrupo`, a coluna Ação do Excel e o selo do detalhe).
+ */
+export function rotuloDaAcaoCqPcp(l: { tabela?: string | null; descricao?: string | null }): string | null {
+  if (l.tabela !== TABELA_CQ_PCP || typeof l.descricao !== "string") return null;
+  return Object.prototype.hasOwnProperty.call(DESCRICAO_DO_CQ_PCP, l.descricao) ? DESCRICAO_DO_CQ_PCP[l.descricao] : null;
+}
+
+/** O estado do CQ do PCP como o banco grava (`status` da tabela, só estes 2) e como a tela escreve. */
+const NOME_DO_ESTADO_CQ_PCP: Readonly<Record<string, string>> = { pendente: "Pendente", confirmado: "Confirmado" };
+/** O motivo que a Expedição desfeita grava no registro de "Reabriu CQ do PCP (Expedicao desfeita)" (migration 999920). */
+const NOME_DO_MOTIVO_CQ_PCP: Readonly<Record<string, string>> = { expedicao_desfeita: "Expedição desfeita" };
+
+/**
+ * O valor de `status` ou `motivo` de uma linha do CQ do PCP em texto de tela, ou `null` quando o site não conhece o valor (quem chama usa o texto de sempre). Só vale com a TABELA do CQ do PCP: `status` é a
+ * coluna de muitas tabelas (parcela, OC…) e `motivo` é texto livre no Mural, e nenhum deles muda. Ausente (`null`/`undefined`) = "—".
+ */
+export function valorDoCqPcp(campo: string, v: unknown): string | null {
+  if (v === null || v === undefined) return "—";
+  if (typeof v !== "string") return null;
+  const nomes = campo === "status" ? NOME_DO_ESTADO_CQ_PCP : campo === "motivo" ? NOME_DO_MOTIVO_CQ_PCP : null;
+  return nomes !== null && Object.prototype.hasOwnProperty.call(nomes, v) ? nomes[v] : null;
+}
+
+/**
  * O nome de uma entidade da Auditoria. Tabela do Mural escrita pelo gatilho (`mural_adesivos`) vira o nome amigável. A entidade `Mural` das ações gravadas por `_audit_acao` (a linha traz a
  * `tabela`) vira o nome da ação: `mural_aparencia` → "Aparência do Mural", `mural_referencias_arranjo` → "Fotos de referência do Mural", `mural_pedidos_troca` → "Pedido de troca de lançamento".
  * `Mural` com outra tabela (o card criado pela vaga grava na `modelos`) e qualquer outra entidade (o nome que o banco já escreveu) voltam como vieram.
  */
 export function nomeDaEntidade(entidade: string | null | undefined, tabela?: string | null): string {
   const e = typeof entidade === "string" ? entidade : "";
+  if (e === TABELA_CQ_PCP) return ENTIDADE_CQ_PCP;
   if (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, e)) return NOME_DA_TABELA_DO_MURAL[e];
   if (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DE_CONFIG, e)) return NOME_DA_TABELA_DE_CONFIG[e];
   if (e === ENTIDADE_DO_MURAL && typeof tabela === "string" && Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, tabela)) return NOME_DA_TABELA_DO_MURAL[tabela];
@@ -169,7 +220,8 @@ export function nomeDaEntidade(entidade: string | null | undefined, tabela?: str
 export function textoComNomesDoMural(texto: string): string {
   return texto
     .replace(/\bmural_[a-z_]+\b/g, (t) => (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, t) ? NOME_DA_TABELA_DO_MURAL[t] : t))
-    .replace(/\btenant_config_obrig_permitidos\b/g, NOME_DA_TABELA_DE_CONFIG.tenant_config_obrig_permitidos);
+    .replace(/\btenant_config_obrig_permitidos\b/g, NOME_DA_TABELA_DE_CONFIG.tenant_config_obrig_permitidos)
+    .replace(/\bproducao_cq_pcp\b/g, ENTIDADE_CQ_PCP);
 }
 
 /**
@@ -193,6 +245,8 @@ export const DESCRICAO_DO_MURAL: Readonly<Record<string, string>> = {
 
 /** A descrição da linha pronta para a tela e para o Excel: a frase do Mural ganha o acento (só se for exatamente uma das frases conhecidas, com ou sem " — detalhe" depois) e as tabelas do Mural ganham o nome amigável. Qualquer outro texto passa como veio. */
 export function descricaoLegivel(texto: string): string {
+  // CQ do PCP: a frase inteira (a 4ª ganha o acento de "Expedição"); texto parecido de outra origem passa como veio
+  if (Object.prototype.hasOwnProperty.call(DESCRICAO_DO_CQ_PCP, texto)) return DESCRICAO_DO_CQ_PCP[texto];
   const i = texto.indexOf(" — ");
   const inicio = i < 0 ? texto : texto.slice(0, i);
   const acentuada = Object.prototype.hasOwnProperty.call(DESCRICAO_DO_MURAL, inicio) ? DESCRICAO_DO_MURAL[inicio] + texto.slice(inicio.length) : texto;
@@ -253,6 +307,8 @@ export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set([
   "entrada_colecao_id", "pedido_id", "novo_pedido",
   "autor_id", "criado_por", "enviado_por", "atualizado_por", "criado_em", "atualizado_em", "subcolecao_id",
   "obrig_criacao_ate", "obrig_criacao_por",
+  //  • `confirmado_por` e `reaberto_por` (CQ do PCP, ficha do excluído; migration 999900): o id da pessoa, sem nome que o traduza; o NOME vem em `confirmado_por_nome`/`reaberto_por_nome`. Só a tabela do CQ do PCP tem estas colunas entre as que o `fn_audit` cobre (conferido em `information_schema` na cópia local).
+  "confirmado_por", "reaberto_por",
 ]);
 export const ehCampoOculto = (k: string) =>
   CAMPOS_OCULTOS.has(k) || CAMPOS_OCULTOS_SO_NA_EXIBICAO.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
@@ -274,9 +330,9 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico", "obrig_exige_envio", "nasce_dev_pp", "nasce_dev_pa", "nasce_dev_pi"]);
-// Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
-const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico", "obrig_exige_envio", "nasce_dev_pp", "nasce_dev_pa", "nasce_dev_pi", "cq_pcp_pp", "cq_pcp_pa", "cq_pcp_pi", "cq_pcp_acessorios"]);
+// Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru). `confirmado_em`/`reaberto_em`: a ficha do CQ do PCP excluído.
+const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em", "confirmado_em", "reaberto_em"]);
 
 // Mural: o banco grava o grupo da vaga, a cor do adesivo e a fonte do título em minúsculas e sem acento (o CHECK das tabelas `mural_*`); a Auditoria mostra o nome que a tela mostra.
 // Fonte de verdade: a cor é `MURAL_ADESIVO_COR` (o nome do botão de cor do adesivo) e a fonte é `FONTES_TITULO` (o nome da janela de Aparência); o grupo não tem constante (a tela escreve "Novidade"/"Repetição" no lugar).

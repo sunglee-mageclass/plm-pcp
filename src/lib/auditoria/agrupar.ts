@@ -1,6 +1,6 @@
 // Textos e formatação da Auditoria global: título e resumo do grupo, nome da pessoa, aviso de linhas não mostradas, descrição e valores de cada campo.
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
-import { TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { TABELA_CQ_PCP, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, contemMarcaOcultaDoBanco, descricaoLegivel, ehCampoOculto, fmtDataHoraFuso, rotuloDaAcaoCqPcp, valLegivel, valorDoCqPcp } from "@/lib/audit-legivel";
 import { rotuloArea } from "@/lib/auditoria/areas";
 import { lerDado, type DadoAuditoria, type GrupoAuditoria, type LinhaAuditoria, type OrigemAuditoria, type PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
@@ -10,9 +10,19 @@ const NUMERO = new Intl.NumberFormat("pt-BR");
 
 const plural = (n: number, um: string, varios: string) => `${NUMERO.format(n)} ${n === 1 ? um : varios}`;
 
-/** Título do grupo: o texto do verbo ("Enviou para PCP"). Verbo desconhecido = "Outra ação". */
-export function tituloDoGrupo(g: Pick<GrupoAuditoria, "verbo">): string {
-  return rotuloVerbo(g.verbo);
+/**
+ * Título do grupo: o texto do verbo ("Enviou para PCP"). Verbo desconhecido = "Outra ação". Grupo só do CQ do PCP (toda linha traz a MESMA ação dele: "Confirmou CQ do PCP", "Reabriu CQ do PCP"…) ganha a frase no lugar de
+ * "Editou". Grupo misto (ações diferentes, ou CQ do PCP junto de outra tabela) e grupo CORTADO pelo banco (o que falta pode ser outra ação) ficam com o verbo de sempre: o selo de cada linha, no detalhe, diz a ação de cada uma.
+ */
+export function tituloDoGrupo(g: Pick<GrupoAuditoria, "verbo"> & Partial<Pick<GrupoAuditoria, "linhas" | "qtd" | "linhasTruncadas">>): string {
+  return rotuloDoGrupoCqPcp(g) ?? rotuloVerbo(g.verbo);
+}
+
+function rotuloDoGrupoCqPcp(g: Partial<Pick<GrupoAuditoria, "linhas" | "qtd" | "linhasTruncadas">>): string | null {
+  const linhas = g.linhas;
+  if (!linhas || linhas.length === 0 || g.linhasTruncadas || (typeof g.qtd === "number" && g.qtd > linhas.length)) return null;
+  const primeiro = rotuloDaAcaoCqPcp(linhas[0]);
+  return primeiro !== null && linhas.every((l) => rotuloDaAcaoCqPcp(l) === primeiro) ? primeiro : null;
 }
 
 /** "1 alteração" / "14 alterações" / "1.234 alterações". */
@@ -158,12 +168,106 @@ function parDoCampo(campo: string, dado: DadoAuditoria, ctx: ContextoDeValores):
   return { campo, rotulo, de: null, para, oculto: false };
 }
 
+// ── CQ do PCP (Deploy F, Task 12): as medidas em cm, uma por linha e tamanho ───────────────────────────────────────────────────────────────────────
+// `dados.linhas` = {de, para}, cada lado uma lista [{chave, rotulo, manual, medidas: [{tam, cm}]}] (`salvar_cq_pcp`, migration 999900). A tela mostra só o que MUDOU: "BUSTO 38: 92 → 92,5 cm", medida nova "— → 92,5 cm".
+// Linhas e tamanhos casam por `chave` + `tam` (o rótulo é texto digitado e pode mudar). Formato que o site não entende devolve `null` e a linha cai no texto de sempre ("N item(s)"): nunca lança, nunca some.
+
+interface MedidasDaLinhaCq { chave: string; rotulo: string; medidas: Map<string, number> }
+
+/** `null`/ausente = lista vazia (1º gravar; ficha sem o campo); qualquer forma fora do desenho acima = `null` (não entendi). */
+function lerLinhasDoCq(v: unknown): MedidasDaLinhaCq[] | null {
+  if (v === null || v === undefined) return [];
+  if (!Array.isArray(v)) return null;
+  const out: MedidasDaLinhaCq[] = [];
+  const chaves = new Set<string>();
+  for (const item of v) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return null;
+    const o = item as Record<string, unknown>;
+    if (typeof o.chave !== "string" || typeof o.rotulo !== "string" || !Array.isArray(o.medidas) || chaves.has(o.chave)) return null;
+    chaves.add(o.chave);
+    const medidas = new Map<string, number>();
+    for (const m of o.medidas) {
+      if (m === null || typeof m !== "object" || Array.isArray(m)) return null;
+      const { tam, cm } = m as Record<string, unknown>;
+      if (typeof tam !== "string" || medidas.has(tam)) return null;
+      if (cm === null || cm === undefined) continue; // célula vazia: não é medida
+      if (typeof cm !== "number" || !Number.isFinite(cm)) return null;
+      medidas.set(tam, cm);
+    }
+    out.push({ chave: o.chave, rotulo: o.rotulo, medidas });
+  }
+  return out;
+}
+
+/** Centímetros em pt-BR (vírgula, até 2 casas, sem separador de milhar): 92 → "92", 92.5 → "92,5". */
+const CENTIMETROS = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2, useGrouping: false });
+
+/**
+ * As medidas do CQ do PCP que mudaram, um par por linha e tamanho (o `campo` de cada par é único: é a chave do React na lista). `de` vem SEM a unidade quando há um valor depois ("92 → 92,5 cm"); a unidade fica no último
+ * número que aparece ("95 cm → —" para a medida que sumiu). Linha manual nova ou removida SEM medida e linha renomeada também aparecem; se só a ordem das linhas mudou sai um aviso. `null` = não entendi o formato (ou há valor
+ * escondido pelo banco): quem chama usa o texto de sempre, que trata o escondido (falha fechado).
+ */
+function paresDasMedidasDoCq(dado: DadoAuditoria): ParDaLinha[] | null {
+  if (dado.tipo === "oculto") return null;
+  const brutoDe = dado.tipo === "troca" ? dado.de : undefined;
+  const brutoPara = dado.tipo === "troca" ? dado.para : dado.valor;
+  if (contemMarcaOcultaDoBanco(brutoDe) || contemMarcaOcultaDoBanco(brutoPara)) return null;
+  const de = lerLinhasDoCq(brutoDe);
+  const para = lerLinhasDoCq(brutoPara);
+  if (de === null || para === null) return null;
+  const pares: ParDaLinha[] = [];
+  const par = (id: string, rotulo: string, antes: string | null, depois: string) => { pares.push({ campo: `linhas:${pares.length}:${id}`, rotulo, de: antes, para: depois, oculto: false }); };
+  const daLinhaDe = new Map(de.map((l) => [l.chave, l]));
+  const daLinhaPara = new Map(para.map((l) => [l.chave, l]));
+  for (const chave of [...para.map((l) => l.chave), ...de.map((l) => l.chave).filter((c) => !daLinhaPara.has(c))]) {
+    const a = daLinhaDe.get(chave);
+    const b = daLinhaPara.get(chave);
+    const rotulo = (b ?? a)!.rotulo;
+    if (a && b && a.rotulo !== b.rotulo) par(chave, "Nome da linha", a.rotulo, b.rotulo);
+    const tams = [...(b?.medidas.keys() ?? []), ...[...(a?.medidas.keys() ?? [])].filter((t) => !b?.medidas.has(t))];
+    for (const tam of tams) {
+      const antes = a?.medidas.get(tam);
+      const depois = b?.medidas.get(tam);
+      if (antes === depois) continue;
+      par(`${chave}:${tam}`, `${rotulo} ${tam}`, antes === undefined ? "—" : depois === undefined ? `${CENTIMETROS.format(antes)} cm` : CENTIMETROS.format(antes), depois === undefined ? "—" : `${CENTIMETROS.format(depois)} cm`);
+    }
+    if (tams.length === 0 && (!a || !b)) par(chave, rotulo, a ? "linha existente" : "—", a ? "—" : "linha adicionada");
+  }
+  if (pares.length === 0) {
+    const ordemDe = de.map((l) => l.chave).filter((c) => daLinhaPara.has(c));
+    const ordemPara = para.map((l) => l.chave).filter((c) => daLinhaDe.has(c));
+    if (ordemDe.join("\u0000") !== ordemPara.join("\u0000")) par("ordem", "Medidas", null, "ordem das linhas alterada");
+  }
+  return pares;
+}
+
+/**
+ * Um campo de uma linha do CQ do PCP: o estado ("Pendente"/"Confirmado"), o motivo ("Expedição desfeita") e as medidas por linha e tamanho; o id do modelo da ficha do excluído fica de fora (a linha já diz qual produto é).
+ * `null` = campo comum (o texto de sempre): qualquer outro campo, valor que o site não conhece, valor escondido pelo banco ou formato estranho.
+ */
+function paresDoCampoCqPcp(campo: string, dado: DadoAuditoria): ParDaLinha[] | null {
+  if (campo === "modelo_id") return [];
+  if (campo === "linhas") return paresDasMedidasDoCq(dado);
+  if ((campo === "status" || campo === "motivo") && dado.tipo !== "oculto") {
+    const de = dado.tipo === "troca" ? valorDoCqPcp(campo, dado.de) : null;
+    const para = valorDoCqPcp(campo, dado.tipo === "troca" ? dado.para : dado.valor);
+    if (para === null || (dado.tipo === "troca" && de === null)) return null;
+    return [{ campo, rotulo: campoLabel(campo), de, para, oculto: false }];
+  }
+  return null;
+}
+
+/** Na linha do CQ do PCP o estado vem primeiro, depois o motivo, as medidas e o resto (datas e nomes da ficha do excluído). */
+const POSTO_NO_CQ_PCP: Readonly<Record<string, number>> = { status: 0, motivo: 1, linhas: 2 };
+const postoNoCqPcp = (campo: string): number => (Object.prototype.hasOwnProperty.call(POSTO_NO_CQ_PCP, campo) ? POSTO_NO_CQ_PCP[campo] : 3);
+
 /**
  * Os campos de uma linha prontos para a tela: nome legível + valor de antes/depois em texto. Esconde os campos técnicos (`rev`, `*_at`…). O campo que o banco
  * escondeu sai com `oculto: true` e o texto "sem permissão para ver valores" nos dois lados — nunca "—", que diria "vazio".
  * Linha do Mural com "de" e "para" em forma de retrato: um campo por chave no lugar do primeiro dos dois (`camposDoRetrato`); o resto da linha segue na ordem de sempre.
+ * Linha do CQ do PCP (`tabela` = `producao_cq_pcp`): estado, motivo e medidas em português (`paresDoCampoCqPcp`); `tabela` ausente = tudo como sempre (o `status` de outras tabelas nunca muda).
  */
-export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: ContextoDeValores): ParDaLinha[] {
+export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados"> & Partial<Pick<LinhaAuditoria, "tabela">>, ctx: ContextoDeValores): ParDaLinha[] {
   const retrato = camposDoRetrato(linha.dados);
   const chaves = Object.keys(linha.dados);
   const entradas: [string, DadoAuditoria][] = [];
@@ -174,12 +278,17 @@ export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: Contexto
       retratoFeito = true;
     } else entradas.push(e);
   }
-  const out: ParDaLinha[] = [];
+  const ehCq = linha.tabela === TABELA_CQ_PCP;
+  const grupos: { posto: number; pares: ParDaLinha[] }[] = [];
   for (const [campo, dado] of entradas) {
-    const par = parDoCampo(campoNaLinha(campo, chaves), dado, ctx);
-    if (par) out.push(par);
+    const nome = campoNaLinha(campo, chaves);
+    const doCq = ehCq ? paresDoCampoCqPcp(nome, dado) : null;
+    if (doCq) { grupos.push({ posto: postoNoCqPcp(nome), pares: doCq }); continue; }
+    const par = parDoCampo(nome, dado, ctx);
+    if (par) grupos.push({ posto: ehCq ? postoNoCqPcp(nome) : 0, pares: [par] });
   }
-  return out;
+  if (ehCq) grupos.sort((a, b) => a.posto - b.posto); // estável: dentro do mesmo posto vale a ordem do banco
+  return grupos.flatMap((g) => g.pares);
 }
 
 /**

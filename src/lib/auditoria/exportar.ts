@@ -2,7 +2,7 @@
 // (1 linha do Excel por linha da Auditoria, valores sempre pelo texto legível de `paresDaLinha` — nunca o `dados` cru, nunca o valor que o banco escondeu) e escreve o arquivo
 // com o `xlsx` oficial (import dinâmico: a biblioteca só carrega quando a pessoa exporta). Corte (teto, grupo cortado pelo banco, busca truncada) NUNCA some em silêncio:
 // a tela e a aba "Resumo" do arquivo dizem o que ficou de fora. Só `baixarAuditoriaXlsx` toca o navegador; o resto é puro.
-import { TEXTO_VALOR_OCULTO, descricaoLegivel, fmtDataHoraFuso, nomeDaEntidade } from "@/lib/audit-legivel";
+import { TEXTO_VALOR_OCULTO, descricaoLegivel, fmtDataHoraFuso, nomeDaEntidade, rotuloDaAcaoCqPcp } from "@/lib/audit-legivel";
 import { paresDaLinha, rotuloOrigem, rotuloPessoa, type ContextoDeValores } from "@/lib/auditoria/agrupar";
 import { ROTULO_AREA, rotuloArea } from "@/lib/auditoria/areas";
 import { modoDaFicha, textoDoPar } from "@/lib/auditoria/ficha";
@@ -149,7 +149,8 @@ export function linhasDoExcel(grupos: readonly GrupoAuditoria[], ctx: ContextoDe
           rotuloPessoa(g),
           rotuloOrigem(g.origem),
           g.lojaNome ?? "",
-          rotuloVerbo(l.verbo ?? g.verbo),
+          // as 4 ações do CQ do PCP têm a frase própria ("Confirmou CQ do PCP"); toda outra linha segue o verbo, como sempre
+          rotuloDaAcaoCqPcp(l) ?? rotuloVerbo(l.verbo ?? g.verbo),
           rotuloArea(l.area ?? g.area),
           l.rotulo ?? g.rotulo ?? "",
           nomeDaEntidade(l.entidade, l.tabela),

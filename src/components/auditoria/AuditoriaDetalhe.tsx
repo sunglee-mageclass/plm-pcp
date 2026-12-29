@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
-import { ACAO_META, TEXTO_VALOR_OCULTO } from "@/lib/audit-legivel";
+import { ACAO_META, TEXTO_VALOR_OCULTO, rotuloDaAcaoCqPcp } from "@/lib/audit-legivel";
 import { avisoLinhasNaoMostradas, paresDaLinha, partesDaDescricao, type ParDaLinha } from "@/lib/auditoria/agrupar";
 import { modoDaFicha, valorDoPar, type ModoFicha } from "@/lib/auditoria/ficha";
 import { PESSOA_SISTEMA, filtroPessoaNoDia, filtroVerTudoDoProduto, type FiltrosTela } from "@/lib/auditoria/filtros";
@@ -35,7 +35,10 @@ function Campo({ modo, par }: { modo: ModoFicha; par: ParDaLinha }) {
 function Linha({ linha, nomes, fuso }: { linha: LinhaAuditoria; nomes: Record<string, string>; fuso: string }) {
   const modo = modoDaFicha(linha.acao);
   const pares = paresDaLinha(linha, { nomes, fuso });
-  const meta = (linha.acao ? ACAO_META[linha.acao] : undefined) ?? { label: rotuloVerbo(linha.verbo), tone: tomDoVerbo(linha.verbo) as StatusTone };
+  const metaBase = (linha.acao ? ACAO_META[linha.acao] : undefined) ?? { label: rotuloVerbo(linha.verbo), tone: tomDoVerbo(linha.verbo) as StatusTone };
+  // as 4 ações do CQ do PCP gravam `acao = 'editar'` (selo "Editou"): o selo ganha a frase própria, com o mesmo tom de antes
+  const acaoCq = rotuloDaAcaoCqPcp(linha);
+  const meta = acaoCq ? { ...metaBase, label: acaoCq } : metaBase;
   const { inicio, detalhe } = partesDaDescricao(linha.descricao);
   // o banco marcou a linha com valor escondido mas nenhum campo veio com a marca: o aviso aparece mesmo assim (falha fechado)
   const ocultoSemCampo = linha.oculto && !pares.some((p) => p.oculto);
@@ -43,7 +46,7 @@ function Linha({ linha, nomes, fuso }: { linha: LinhaAuditoria; nomes: Record<st
     <li className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge tone={meta.tone} className="shrink-0">{meta.label}</StatusBadge>
-        {inicio && <span className="font-medium break-words">{inicio}</span>}
+        {inicio && inicio !== acaoCq && <span className="font-medium break-words">{inicio}</span>}
         {detalhe && <span className="text-muted-foreground break-words">— {detalhe}</span>}
         {linha.descricaoResumida && (
           <span className="text-muted-foreground" title="O sistema encurtou a frase para não mostrar valores. Os campos abaixo seguem completos.">

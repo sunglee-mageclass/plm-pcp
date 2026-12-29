@@ -896,7 +896,47 @@ export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => s
   }
   return null;
 }
+// CQ do PCP (Deploy F, migrations 20261231999900 e 20261231999920): as recusas P0001 em ASCII `cq_pcp_<motivo>` (com ou sem `: <detalhe>`) e o P0409 `conflito_versao: cq_pcp` viram texto
+// em português. Roda no começo de `mensagemBackend` (que `mensagemErro` chama ANTES do P0409 genérico "salvo por outra pessoa" e do ramo "P0001 = já em PT", que mostraria o código cru).
+// A falta de permissão da página (`sem_permissao_pagina: producao_cq_pcp`) NÃO é daqui: sai pelo texto padrão de `mensagemSegS3`.
+export const TEXTOS_CQ_PCP = {
+  expedicao_pendente: "Este produto ainda não foi recebido e confirmado na Expedição.",
+  ja_confirmado: "Este CQ já foi confirmado. Reabra para alterar as medidas.",
+  nao_confirmado: "Este CQ não está confirmado.",
+  linhas_invalidas: "Há uma medida ou linha inválida. Confira os valores e tente de novo.",
+  linhas_limite: "Há linhas ou medidas demais neste CQ (até 80 linhas e 40 medidas por linha).", // 80 e 40 = os tetos da `_cq_pcp_linhas_validas` (999900)
+  conflito: "Outra pessoa alterou este CQ. Recarregue para ver a versão atual.",
+  desativado: "O CQ do PCP está desligado no momento.",
+  duplicado: "Este produto já tem um CQ do PCP. Recarregue a página.",
+  config_invalida: "Valor inválido na configuração do CQ do PCP.",
+  sem_medida: "Preencha pelo menos uma medida antes de confirmar.",
+  rotulo_repetido: "Duas linhas têm o mesmo nome. Renomeie uma delas e salve de novo.",
+} as const;
+export function mensagemCqPcp(code: string, msg: string): string | null {
+  const m = msg.trim();
+  if (code === "P0409") return /^conflito_versao:\s*cq_pcp\b/.test(m) ? TEXTOS_CQ_PCP.conflito : null;
+  if (code !== "P0001") return null;
+  const r = /^cq_pcp_([a-z_]+)\b(?:\s*:\s*([\s\S]*))?$/.exec(m);
+  if (!r) return null;
+  const motivo = r[1];
+  const detalhe = (r[2] ?? "").trim();
+  switch (motivo) {
+    case "expedicao_pendente": return TEXTOS_CQ_PCP.expedicao_pendente;
+    case "ja_confirmado": return TEXTOS_CQ_PCP.ja_confirmado;
+    case "nao_confirmado": return TEXTOS_CQ_PCP.nao_confirmado;
+    // `limite` (mais de 80 linhas ou lista grande demais) tem frase própria; todo outro detalhe (formato, item, chave, rótulo, medida, tamanho, cm…) ou nenhum fica no texto genérico
+    case "linhas_invalidas": return detalhe === "limite" ? TEXTOS_CQ_PCP.linhas_limite : TEXTOS_CQ_PCP.linhas_invalidas;
+    case "desativado": return TEXTOS_CQ_PCP.desativado;
+    case "duplicado": return TEXTOS_CQ_PCP.duplicado;
+    case "config_invalida": return TEXTOS_CQ_PCP.config_invalida;
+    case "sem_medida": return TEXTOS_CQ_PCP.sem_medida;
+    case "rotulo_repetido": return TEXTOS_CQ_PCP.rotulo_repetido;
+    default: return null; // `cq_pcp_` desconhecido: segue para os ramos de sempre
+  }
+}
 export function mensagemBackend(code: string, msg: string): string | null {
+  const cqPcp = mensagemCqPcp(code, msg);
+  if (cqPcp) return cqPcp;
   if (code === "P0001") {
     const g = parseGradeNaoFecha(msg);
     if (g) return textoGradeNaoFecha(`cor ${g.cor}`, g.total, g.soma);
