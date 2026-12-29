@@ -166,7 +166,7 @@ export type FichaSave = {
  * (`motivoTravaDev`, com o "Editar" já considerado). A trava interina "cad" da F3.2 saiu na F3.3 (o Salvar grava o CAD —
  * plano F3.3 §3).
  */
-export type MotivoSomenteLeitura = "permissao" | "enviado" | "custo_fechado" | "carregando" | null;
+export type MotivoSomenteLeitura = "permissao" | "enviado" | "custo_fechado" | "exp_trava" | "carregando" | null;
 
 export function useFichaTecnica(a: {
   modeloId: string | null;
@@ -183,6 +183,10 @@ export function useFichaTecnica(a: {
   /** Fechamento de custo (dez/2026, Task 4) — `modelos.custo_fechado_em` não nulo: BOM + CAD + grade ficam só-leitura (nada da composição vai no Salvar).
    *  Tem precedência sobre os outros motivos: o "Editar" da Explosão NÃO destrava (só reabrir o custo). Omitido = aberto (comportamento de sempre). */
   custoFechado?: boolean;
+  /** Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno; `expedicaoTrava` com origem e status do CQ lidos do SERVIDOR): material (BOM, CAD, insumos) e grade planejada ficam só-leitura e o Salvar
+   *  leva SÓ o cabeçalho (`podeEditarRef` falso ⇒ `gravar` falso ⇒ `_bom`, `_etiquetas` e `_cad` nulos — o servidor recusaria qualquer regravação). Vale MESMO no modo "Editar" (o "Editar" só destrava "enviado").
+   *  Fica depois de "permissao" (quem não pode editar vê o aviso de permissão). Omitido = como antes. */
+  expedicaoTrava?: boolean;
   /** F3.3 — `modelos.ordem_criacao_enviada` do SERVIDOR (D2: antes dela o Planejamento não cria o CAD). */
   ordemEnviada: boolean;
   /** P-120 A (plano `2026-09-29-tamanho-em`, fix I-1) — `draft.tamanho_tipo`: repassado ao `useFichaBom` p/ a
@@ -362,9 +366,10 @@ export function useFichaTecnica(a: {
   const motivoSomenteLeitura: MotivoSomenteLeitura =
     a.custoFechado ? "custo_fechado"
     : a.travaDev === "sem_permissao" || !podeEditarFicha ? "permissao"
-      : a.travaDev === "enviado" ? "enviado"
-        : !dados.cadFetched ? "carregando"
-          : null;
+      : a.expedicaoTrava ? "exp_trava"
+        : a.travaDev === "enviado" ? "enviado"
+          : !dados.cadFetched ? "carregando"
+            : null;
   const podeEditar = carregado && motivoSomenteLeitura === null;
   // T7 m2 — `capturar` (chamado no início do Salvar, inclusive num RETRY) precisa ler o `podeEditar` de
   // AGORA, não o do closure em que `save.capturar` foi criado no render anterior. Cenário: P0409 porque

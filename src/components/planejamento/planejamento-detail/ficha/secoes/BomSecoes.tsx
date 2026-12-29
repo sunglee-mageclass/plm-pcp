@@ -31,12 +31,21 @@ import { idsDasMarcas } from "../ficha-calc";
 import { useNomesUsuarios } from "@/hooks/useNomesUsuarios";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { fmtDataHoraFuso } from "@/lib/audit-legivel";
+import { TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
 
 // Avisos da trava ÚNICA (R2), IGUAIS aos da F3.1 (`AvisoCamposDev`): sem a trava interina "tem CAD", o "Editar" destrava
 // BOM e CAD como os demais campos do Dev (F3.3) — "enviado" usa a MESMA frase.
 function AvisoSomenteLeitura({ motivo }: { motivo: FichaTecnica["motivoSomenteLeitura"] }) {
   if (motivo === "permissao") return <AvisoCamposDev motivo="sem_permissao" />;
   if (motivo === "enviado") return <AvisoCamposDev motivo="enviado" />;
+  // Recebimento confirmado na Expedição (Deploy F / 71º): material e grade planejada travam; o aviso âmbar com o atalho fica UMA vez, no topo do card (Informações Gerais) — aqui só a linha curta de cada seção.
+  if (motivo === "exp_trava") {
+    return (
+      <p data-testid="aviso-exp-trava-secao" className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+        {TEXTO_EXP_TRAVA}
+      </p>
+    );
+  }
   // Custo fechado (Task 4): a composição inteira trava; só reabrir o custo (em "Preço e Custos") destrava.
   if (motivo === "custo_fechado") {
     return (

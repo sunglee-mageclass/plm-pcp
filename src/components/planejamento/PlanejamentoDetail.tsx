@@ -39,6 +39,8 @@ import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
 import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
+import { useExpTrava, invalidarExpTrava } from "@/hooks/useExpTrava";
+import { AvisoExpTrava } from "@/components/shared/AvisoExpTrava";
 import { useCoedicaoAoVivo } from "@/hooks/useCoedicaoAoVivo";
 import { aplicarCoedicao } from "@/lib/colab/coedicao";
 import { type Conflito } from "@/lib/colab/merge";
@@ -319,6 +321,9 @@ function PlanejamentoDetailConteudo({
   // input daquele preço e o Salvar OMITE a coluna (`usePlanejamentoSave`, junto da trava da Integração). O servidor recusa o resto (gatilhos da Task 3).
   const fechamento = useMemo(() => fechamentoDaLinha(modeloData as Record<string, unknown> | null | undefined), [modeloData]);
   const custoFechado = estaFechado(fechamento.custo);
+  // Recebimento confirmado na Expedição (Deploy F / 71º): `trava` = produto INTERNO confirmado (material e grade planejada só-leitura, o Salvar leva só o cabeçalho); `congelada` = confirmado em QUALQUER origem
+  // (a Origem não troca). Origem e status do CQ LIDOS DO SERVIDOR por consulta própria (nunca a origem do rascunho): refeita ao voltar o foco e no aviso do canal colab. Só no card existente.
+  const expTravaCard = useExpTrava("card", modeloId);
   const varejoFechado = estaFechado(fechamento.preco_varejo);
   const atacadoFechado = estaFechado(fechamento.preco_atacado);
   // Lacrado (dez/2026, Task 6): `modelos.lacrado` (+ `lacrado_em`/`lacrado_por_nome`) vêm no `select("*")` do card (`modeloData`) e NÃO fazem parte do Draft — o botão Fechar/Reabrir (RPC própria) é o único
@@ -602,6 +607,8 @@ function PlanejamentoDetailConteudo({
     travaDev: motivoTravaDev,
     // Custo FECHADO trava a composição inteira (Tecidos/Aviamentos/Insumos/Grade/CAD) — decisão do dono (03/dez): nem o CAD mexe no consumo.
     custoFechado,
+    // Recebimento CONFIRMADO na Expedição (interno): o mesmo efeito na ficha (BOM, CAD, insumos e grade planejada), MESMO no modo "Editar"; `_bom`, `_etiquetas` e `_cad` vão nulos no Salvar (R2).
+    expedicaoTrava: expTravaCard.trava,
     // F3.3 — D2: o CAD só nasce depois da Ordem de Criação. Lê o SERVIDOR (o `enviada` local é declarado mais abaixo).
     ordemEnviada: !!(modeloData as any)?.ordem_criacao_enviada,
     // Fix I-1 (review T3+T7) — a Grade Total sem proporção reparte só entre os tamanhos visíveis do "Tamanho em".
@@ -942,6 +949,8 @@ function PlanejamentoDetailConteudo({
     // R7 — a ficha projeta pela origem do RASCUNHO e a grade segue a SALVA: trocar com edição pendente deixaria a referência
     // do BOM calculada com a OUTRA projeção ("Tecidos & BOM" falso). Sem edição, a referência re-baseia sozinha.
     edicaoPendente: ficha.tocado || gradeComprado.gradeRevendaDirty,
+    // R1 — recebimento confirmado na Expedição: a origem não troca (a salva segue valendo).
+    congelada: expTravaCard.congelada,
   });
   // E2 (T3-n1) — com OC encomendada OU grade recebida (item recebido, ou CQ confirmado) a Origem não troca mais; a leitura que falhou ou ainda carrega também segura a troca (nunca `livre`).
   // O motivo é o do servidor (`origem_com_oc`). Só as opções DIFERENTES da salva e da atual: o valor atual nunca trava.
@@ -1496,7 +1505,11 @@ function PlanejamentoDetailConteudo({
     canal: modeloId ? `colab:modelo:${modeloId}` : null,
     tabela: "modelos",
     registroId: modeloId,
+    // + o CQ do CAD: confirmar/desmarcar o recebimento na Expedição trava/destrava o card ao vivo.
+    tabelasExtra: (cqInfo as { id?: string } | null | undefined)?.id ? [{ tabela: "controle_qualidade", filtroColuna: "cad_id", valor: (cqInfo as { id: string }).id }] : undefined,
     onMudancaServidor: () => {
+      invalidarExpTrava(qc, modeloId);
+      qc.invalidateQueries({ queryKey: ["plan-cq", modeloId] });
       qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
       qc.invalidateQueries({ queryKey: ["plan-kanban-cond", modeloId] });
       // F3.6 — REF/grade/variantes mudaram no servidor ⇒ a matriz de SKUs relê.
@@ -2337,6 +2350,7 @@ function PlanejamentoDetailConteudo({
             grupoSel={grupoSel} setGrupoSel={setGrupoSel}
             grupos={grupos} categorias={categorias} estilistas={estilistas}
             sub1Opts={sub1Opts} sub2Opts={sub2Opts} fl={fl} origemOpcoes={origemOpcoesLista}
+            avisoExpTrava={isEdit && expTravaCard.congelada ? <AvisoExpTrava modeloId={modeloId} /> : null}
             nomeLoja={nomeLoja}
             planBloqueado={perm.planBloqueado}
             compartilhadoBloqueado={perm.compartilhadoBloqueado}

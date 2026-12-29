@@ -44,6 +44,11 @@ const SERVICOS: SecaoConteudoManual[] = [
       { campo: "salvar", rotulo: "Salvar", ajuda: [
         p("Clique em “Salvar” na barra de baixo. Se você fechar o painel com algo pendente, o sistema pergunta “Descartar alterações?”. O botão “Voltar uma etapa” devolve o produto para a Explosão (pede confirmação; fica bloqueado se já há parcela paga)."),
       ] },
+      { campo: "travado-expedicao", rotulo: "Depois que o recebimento é confirmado na Expedição", quando: "produto interno", ajuda: [
+        p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura e a Explosão do produto ficam travados. Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo."),
+        p("Na aba Pré, a tela mostra o aviso em âmbar “O recebimento deste produto já foi confirmado na Expedição…” com o atalho “Abrir na Expedição”. Ficam desligados: a escolha do serviço (os botões de categoria e o “Remover bloco”), “Quantidade por tamanho e variante” e a grade, as três quantidades (Enviada, Recebida e Defeito), as três datas (Enviado, Prevista e Entregue) e o botão “Voltar uma etapa”. Seguem livres: o fornecedor ou responsável, o preço, o desconto, a multa, as notas, a observação, a peça de foto, a mão de obra e tudo da aba Pós. O que o sistema recusa fica sempre com o aviso em português, nunca com a mensagem técnica."),
+        p("Se alguém confirmar (ou desmarcar) o recebimento com a tela aberta, ela trava (ou destrava) sozinha ao voltar para ela. Revenda e importado não têm essa trava nos serviços."),
+      ] },
     ],
   },
   {
@@ -201,7 +206,10 @@ const ETAPAS: SecaoConteudoManual[] = [
   {
     id: "editar-servico",
     titulo: "Editar os dados do serviço",
-    intro: [p("O card em si não tem campos editáveis — ele serve para acompanhar e mover o produto. Para preencher datas, notas, aprovação, peça de foto e os demais dados, clique no card: abre o Sheet de Serviços (o mesmo de PCP › Serviços).")],
+    intro: [
+      p("O card em si não tem campos editáveis — ele serve para acompanhar e mover o produto. Para preencher datas, notas, aprovação, peça de foto e os demais dados, clique no card: abre o Sheet de Serviços (o mesmo de PCP › Serviços)."),
+      p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura do produto ficam travados também aqui (é o mesmo Sheet): a escolha do serviço, as quantidades, as datas e a grade ficam desligadas, com o aviso e o atalho “Abrir na Expedição”. Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo. Mover o card de coluna continua como sempre."),
+    ],
   },
 ];
 
@@ -237,9 +245,11 @@ const CQ: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Clique em “Confirmar Recebimento” (ou “Confirmar CQ Pós”, na aba Pós).",
           "Não dá para confirmar com a grade zerada (sem nenhuma peça contada) — é preciso contar ao menos uma peça.",
+          "Num produto interno, só dá para confirmar o recebimento com o corte enviado, o produto fora do Desenvolvimento e os serviços até a costura finalizados. Se faltar algum, a tela diz: “Para confirmar o recebimento, o corte precisa estar enviado, o produto não pode ter voltado ao Desenvolvimento e os serviços até a costura precisam estar finalizados.”",
           "Confirmado, o produto é liberado para o Direcionamento (aparece lá e nos Lançamentos).",
           "Para reabrir, use “Editar” / “Desmarcar confirmação” (pede confirmação; desmarcar o Pré também rebaixa o Pós).",
         ] },
+        p("Com o recebimento confirmado, as etapas anteriores ficam travadas: os serviços até a costura, a Explosão e, no card (Planejamento e Desenvolvimento), o material e a grade. A origem do produto também não troca (em interno, revenda ou importado). “Desmarcar confirmação” é o que libera; depois de mudar o que precisava, confirme de novo. As telas travadas mostram o aviso em âmbar com o atalho “Abrir na Expedição”, que abre a ficha do produto mesmo quando ele não aparece na lista da Expedição."),
       ] },
       { campo: "voltar", rotulo: "Devolver para Serviços ou ajustar a oficina", ajuda: [
         p("O botão “Voltar uma etapa” devolve o produto para os Serviços (ex.: faltou algo na produção; pede confirmação). O botão “Oficina” só aparece quando o produto tem um serviço de Oficina (externo) nos Serviços; ele abre o diálogo de desconto/multa da oficina, mostrando o custo bruto e o líquido.")] },

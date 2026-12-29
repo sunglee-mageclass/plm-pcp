@@ -71,7 +71,7 @@ export function InfoGeraisSecao({
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
-  colecaoCampos, lacrado = false, lacradoCelula, statusDesenvolvimento = null,
+  colecaoCampos, lacrado = false, lacradoCelula, statusDesenvolvimento = null, avisoExpTrava,
 }: {
   /** Lacrado (Task 6) — o card está FECHADO: o Status vira leitura ("Lacrado", ou "Reprovado" se for o caso). */
   lacrado?: boolean;
@@ -123,6 +123,8 @@ export function InfoGeraisSecao({
   onRecarregarKeywordsLoja?: () => void;
   /** Slot dos 6 campos de Coleção (`ColecaoCampos`), entre as Subcategorias e o Título para a página. Ausente = a seção não os mostra. */
   colecaoCampos?: React.ReactNode;
+  /** Deploy F / 71º — o aviso âmbar "recebimento confirmado na Expedição" (com o atalho), no topo da seção; ausente = nada. */
+  avisoExpTrava?: React.ReactNode;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
   const ncmInvalido = ncmMudouInvalido(draft.ncm, ncmServidor);
@@ -136,6 +138,7 @@ export function InfoGeraisSecao({
   const semVersaoAnterior = versaoAnteriorCarregando || versaoAnteriorErro; // sem o herdado: bloqueia o Título
   return (
           <Secao id="info" titulo="Informações Gerais do Produto" numero={numero} selo={selo}>
+            {avisoExpTrava}
             {/* L1: Status · Lacrado · Estilista · Origem (F3.6: o Nome foi para a L2; dez/2026: Lacrado). P-53 A: Status/Lacrado/Origem
                 são SÓ do Planejamento; Estilista é COMPARTILHADO (o Dev também grava). 1 coluna no celular, 2 no sm, 4 no lg. */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

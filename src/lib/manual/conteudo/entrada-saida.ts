@@ -99,6 +99,10 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("Se você mexeu nos números e ainda não salvou, a janela mostra “Mudanças que ainda não foram salvas e que este envio também grava:” com as linhas “de … para …”. Confirmar salva essas mudanças junto."),
         p("O Reenviar também exige tudo informado: com linha vazia, a janela lista as que faltam e o botão não aparece."),
       ] },
+      { campo: "travado_expedicao", rotulo: "Depois que o recebimento é confirmado na Expedição", quando: "produto interno", ajuda: [
+        p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura e a Explosão do produto ficam travados. Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo."),
+        p("Com a Explosão travada, a tela mostra o aviso em âmbar com o atalho “Abrir na Expedição” e desliga o lápis, o Salvar, o “Reenviar para PCP” (inclusive o da faixa “Baixa diferente da metragem”) e o “Devolver ao Desenvolvimento” (no computador e no celular). Quem só lê continua lendo tudo. Revenda e importado não têm essa trava."),
+      ] },
       { campo: "registro_baixa", rotulo: "Onde fica o registro da mudança", quando: "produto já enviado para o PCP", ajuda: [
         p("Cada Salvar confirmado depois do envio fica na Auditoria como “Alterou a baixa de estoque”. O registro mostra quem fez, quando e, em cada linha, o valor de antes e o de depois. Um Reenviar em que nenhum número mudou fica como “Refez a baixa de estoque”. Esse registro pode não trazer nenhuma linha."),
         p("Só entram as linhas que mudaram. No tecido, cada linha é de uma cor e mostra o que estava enviado, o que foi baixado ou o que faltou, de antes e de depois. Em aviamento e insumo, mostram o “a separar” ou o “a enviar”. Vazio aparece como “vazio”, e 0 aparece como 0. Se o produto já tem serviço lançado, CQ confirmado ou já foi lançado, isso também fica no registro."),

@@ -42,6 +42,9 @@ import { presencaDoCampo } from "@/lib/colab/presenca-cor";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
+import { useExpTrava, invalidarExpTrava } from "@/hooks/useExpTrava";
+import { AvisoExpTrava } from "@/components/shared/AvisoExpTrava";
+import { TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
 import { igual, mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { useAuth } from "@/hooks/useAuth";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -238,6 +241,11 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { canView, canEdit } = useAuth();
+  // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno; origem e status do CQ lidos do SERVIDOR): material (tecidos, CAD, aviamentos, insumos), grade e o "Importar dados" ficam desligados e o Salvar
+  // NÃO regrava o BOM, as etiquetas nem o CAD (o servidor recusaria); o resto do card (datas, textos, fotos, M.O., custos) segue como sempre. A Origem aqui já é só-leitura.
+  const { trava: expTrava } = useExpTrava("dev", modeloId);
+  const expTravaRef = useRef(expTrava);
+  expTravaRef.current = expTrava;
   // F5a — só leitura: `ro(fn)` troca um handler de EDIÇÃO por no-op (com `somenteLeitura=false`
   // devolve o PRÓPRIO `fn` — mesma referência, comportamento de hoje byte a byte). Os pontos que
   // GRAVAM no banco têm, além disso, guarda explícita dentro da função (defesa em profundidade).
@@ -1654,6 +1662,8 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
   // F5a: os fieldsets das seções travam também no modo só leitura (com `somenteLeitura=false`,
   // `travado === locked` — o de hoje).
   const travado = locked || somenteLeitura;
+  // Material/grade: além do "Editar" do card enviado, o recebimento confirmado na Expedição os mantém desligados MESMO em modo de edição.
+  const travadoMaterial = travado || expTrava;
 
   // ── Selos de completude por seção + numeração DINÂMICA do accordion ──────────────────
   const nTecidos = blocks.filter((b) => b.tipo === "tecido" && !!b.artigo_id).length;
@@ -1828,7 +1838,10 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
     canal: modeloId ? `colab:modelo:${modeloId}` : null,
     tabela: "modelos",
     registroId: modeloId,
+    // + o CQ do CAD: confirmar/desmarcar o recebimento na Expedição trava/destrava o painel ao vivo.
+    tabelasExtra: cadRowDev?.id ? [{ tabela: "controle_qualidade", filtroColuna: "cad_id", valor: cadRowDev.id }] : undefined,
     onMudancaServidor: () => {
+      invalidarExpTrava(qc, modeloId);
       qc.invalidateQueries({ queryKey: ["modelo-detail", modeloId] });
       qc.invalidateQueries({ queryKey: ["modelo-tecidos", modeloId] });
       qc.invalidateQueries({ queryKey: ["modelo-tecido-oc-links", modeloId] });
@@ -2089,6 +2102,10 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
         grade_total: g.grade_total,
       }));
 
+      // Recebimento CONFIRMADO na Expedição (interno): NADA do material é regravado (nem o BOM, nem as etiquetas, nem o CAD) — o servidor recusaria a regravação, e as seções já estão desligadas na tela.
+      // Lido do ref (o retry do P0409 roda fora do closure). O resto do Salvar (cabeçalho, M.O.) segue.
+      const pularMaterial = expTravaRef.current;
+      if (!pularMaterial) {
       const { error: eBom } = await supabase.rpc("salvar_modelo_bom" as any, {
         _modelo_id: modeloId,
         _tecidos: tecidosPayload as any,
@@ -2099,13 +2116,14 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
         _rev_base: null,
       });
       if (eBom) throw eBom;
+      }
 
       // Etiquetas do modelo (BOM) — diff direto por id (fora da RPC crítica do BOM, que
       // trata reserva de estoque; etiqueta não reserva). Preserva ids.
       const etqRows = etiquetasState.filter((r) => r.etiqueta_id);
       const existingEtqIds = (modeloEtiquetasData ?? []).map((e: any) => e.id as string);
       const keptEtq = new Set(etqRows.filter((r) => r.id).map((r) => r.id as string));
-      for (const [i, r] of etqRows.entries()) {
+      for (const [i, r] of (pularMaterial ? [] : etqRows).entries()) {
         const row = {
           modelo_id: modeloId, etiqueta_id: r.etiqueta_id, cor_id: r.cor_id || null,
           numero: i + 1, consumo: r.consumo || 0, loss_percent: r.loss_percent || 0, custo_previsto: r.custo_previsto || 0,
@@ -2118,7 +2136,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
           if (error) throw error;
         }
       }
-      const toDelEtq = existingEtqIds.filter((id) => !keptEtq.has(id));
+      const toDelEtq = pularMaterial ? [] : existingEtqIds.filter((id) => !keptEtq.has(id));
       if (toDelEtq.length) {
         const { error } = await supabase.from("modelo_etiquetas" as any).delete().in("id", toDelEtq);
         if (error) throw error;
@@ -2129,7 +2147,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       // grade real do CQ quando confirmado (invariante #6).
       // Só sincroniza se o BOM tem ao menos um tecido com variante (evita payload vazio
       // que criaria um CAD vazio antes do modelo estar pronto).
-      if (cadTecidosState.length > 0) {
+      if (cadTecidosState.length > 0 && !pularMaterial) {
         const cadGradesPayload = gradesPayload.filter(
           (g) => (g.grade_total || 0) > 0 || Object.values(g.grades || {}).some((v) => (Number(v) || 0) > 0),
         );
@@ -2444,6 +2462,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
 
   const onCopiar = (r: ResultadoCopia, origem?: ModeloParaCopia, sel?: Selecao) => {
     if (somenteLeitura) return; // F5a: guarda de só leitura (Importar grava Observações do bloco na hora)
+    if (expTravaRef.current) { toast.error(TEXTO_EXP_TRAVA); return; } // recebimento confirmado: nada do material entra pelo Importar
     const aplicar = async () => {
       aplicarPatch(r.patch, r.campos);
       if (sel?.obsBloco && origem) {
@@ -2808,7 +2827,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </StatusBadge>
             )}
             <UnsavedIndicator show={dirty} className="shrink-0" />
-            {!locked && !somenteLeitura && (
+            {!locked && !somenteLeitura && !expTrava && (
               <Button variant="outline" size="sm" className="shrink-0 max-sm:h-11 max-sm:w-11 max-sm:px-0" onClick={() => setImportOpen(true)}>
                 <Download className="h-4 w-4 sm:mr-2" /> <span className="max-sm:sr-only">Importar dados</span>
               </Button>
@@ -2870,6 +2889,8 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
           </Select>
         </fieldset>
         )}
+        {/* Recebimento confirmado na Expedição: aviso + atalho (material e grade ficam desligados; o resto do card segue). */}
+        {expTrava && !somenteLeitura && <AvisoExpTrava modeloId={modeloId} className="mb-3" />}
         <Accordion type="multiple" value={accOpen} onValueChange={setAccOpen}>
           <AccordionItem value="s1" data-acc="s1">
             <AccordionTrigger>
@@ -2951,7 +2972,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </span>
             </AccordionTrigger>
             <AccordionContent>
-              <fieldset disabled={travado} className="contents">
+              <fieldset disabled={travadoMaterial} className="contents">
               <ModeloTecidosSection
                 modeloId={modeloId}
                 blocks={blocks}
@@ -2984,7 +3005,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </span>
             </AccordionTrigger>
             <AccordionContent>
-              <fieldset disabled={travado} className="contents">
+              <fieldset disabled={travadoMaterial} className="contents">
               {cadTecidosState.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-2">
                   Nenhum tecido/variante planejado neste modelo. Adicione tecidos na seção 3.
@@ -3015,7 +3036,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </span>
             </AccordionTrigger>
             <AccordionContent>
-              <fieldset disabled={travado} className="contents">
+              <fieldset disabled={travadoMaterial} className="contents">
               <ModeloAviamentosSection
                 rows={aviamentosState}
                 aviamentos={aviamentos}
@@ -3041,7 +3062,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </span>
             </AccordionTrigger>
             <AccordionContent>
-              <fieldset disabled={travado} className="contents">
+              <fieldset disabled={travadoMaterial} className="contents">
               <ModeloEtiquetasSection
                 rows={etiquetasState}
                 etiquetas={etiquetaOpts}
@@ -3068,7 +3089,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
               </span>
             </AccordionTrigger>
             <AccordionContent>
-              <fieldset disabled={travado} className="contents">
+              <fieldset disabled={travadoMaterial} className="contents">
               <ModeloGradeSection
                 tamanhos={tamanhos}
                 proporcoes={draft.proporcoes ?? {}}

@@ -390,6 +390,6 @@ describe("fechamento — âncoras de fonte da fiação (a trava não pode sumir 
   });
   it("useFichaTecnica: custo fechado = só-leitura com precedência (BOM/CAD/grade e colunas do Dev não gravam)", () => {
     expect(ficha).toMatch(/a\.custoFechado \? "custo_fechado"/);
-    expect(ficha).toMatch(/MotivoSomenteLeitura = "permissao" \| "enviado" \| "custo_fechado" \| "carregando" \| null/);
+    expect(ficha).toMatch(/MotivoSomenteLeitura = "permissao" \| "enviado" \| "custo_fechado" \| "exp_trava" \| "carregando" \| null/);
   });
 });

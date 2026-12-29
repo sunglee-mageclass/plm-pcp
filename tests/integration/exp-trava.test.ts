@@ -293,6 +293,20 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
             }),
           ),
         );
+        // O `comLidosSeTravado` REAL (a mesma funcao do Salvar de Serviços e da edicao rapida): o bloco travado vai com as colunas travadas LIDAS e o Salvar passa; o livre do bloco travado (observacao) grava.
+        const travadasDe = async (id: string | null) =>
+          um<any>(c, "SELECT categoria_terceirizado_id, ativo, detalhado, coalesce(quantidade_enviada, 0) AS e, coalesce(quantidade_recebida, 0) AS r, coalesce(quantidade_defeito, 0) AS d, data_enviado::text AS de, data_prevista::text AS dp, data_entregue::text AS dg, grade_detalhe FROM public.producao_terceirizados WHERE id = $1", [id]);
+        const duas = async () => [await travadasDe(p.preId), await travadasDe(p.antigoId)];
+        const antes = await duas();
+        ok(await salvaServicos(c, p, (bl) => trocaBloco(p.preId, (b) => ({ ...b, observacao: "mudou so a livre" }))(bl), undefined, undefined, new Set([p.preId, p.antigoId])));
+        expect(await colunaPre(c, p.preId, "observacao")).toBe("mudou so a livre");
+        expect(await duas(), "o Salvar do bloco antigo mexeu nas colunas travadas").toEqual(antes);
+        // a edicao rapida (so os blocos que NAO sao o editado voltam aos lidos): edita o bloco pos, o bloco antigo (ate costura) vai travado
+        const linhas = await linhasAtivas(c, p.cadId);
+        const { _blocos, _rev_base } = montarPayloadEdicaoRapida({ linhas, blocoId: p.posId!, campo: "data_enviado", valor: "2026-12-21", travados: new Set([p.preId!, p.antigoId!]) });
+        ok(await como(c, p.editor, "SELECT public.salvar_terceirizados($1::uuid, $2::jsonb, NULL, $3::jsonb)", [p.cadId, JSON.stringify(_blocos), JSON.stringify(_rev_base)]));
+        expect(String(await colunaPre(c, p.posId, "data_enviado::text"))).toBe("2026-12-21");
+        expect(await duas(), "a edicao rapida mexeu nas colunas travadas").toEqual(antes);
         await exigeViva(c);
       });
     }, T_MAX);

@@ -107,7 +107,8 @@ async function outraPessoaGrava(mut: () => void) {
 describe("[camada C4 · F6a] Explosão — carga que falhou nunca vira o estado inteiro gravável", () => {
   for (const tabela of ["cad_tecidos", "cad_aviamentos", "cad_etiquetas", "cad_grades", "modelo_aviamentos", "cad"]) {
     it(`${tabela} falha: aviso + 'Tentar de novo', Salvar/Enviar travados, nenhuma RPC; clicar recupera`, async () => {
-      FAKE.falhar(tabela, 1);
+      // (Deploy F) a leitura da trava da Expedição (`useExpTrava`) também lê `cad` ao montar: a 1ª falha de `cad` pode cair nela, não na carga da Explosão. Com 2 falhas as duas 1as leituras caem (a retentativa da trava vem depois e a Explosão só se recupera pelo 'Tentar de novo').
+      FAKE.falhar(tabela, tabela === "cad" ? 2 : 1);
       const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(SidebarProvider, null,
         createElement(ExplosaoDetail, { modeloId: "m1", onEnviado: () => {}, onClose: () => {} }))));
       desmontar = m.desmontar;

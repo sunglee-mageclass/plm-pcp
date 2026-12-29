@@ -72,7 +72,10 @@ import { useRequerModulo } from "@/hooks/useRequerModulo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { isServicoPL } from "@/lib/servico-confeccao";
 import { NfList, type NfItem } from "@/components/oc-tecido/NfList";
-import { type AviamentoEnviado, type BlocoServico, blocoDeLinha, blocoParaPayload } from "@/lib/servicos-payload";
+import { type AviamentoEnviado, type BlocoServico, blocoDeLinha, blocoParaPayload, comLidosSeTravado } from "@/lib/servicos-payload";
+import { TEXTO_EXP_TRAVA, blocoTravado } from "@/lib/exp-trava";
+import { useExpTrava, invalidarExpTrava } from "@/hooks/useExpTrava";
+import { AvisoExpTrava } from "@/components/shared/AvisoExpTrava";
 import { tenantPrefix, sanitizeStorageName } from "@/lib/storage-tenant";
 
 export const Route = createFileRoute("/_authenticated/pcp/servicos/$modeloId")({
@@ -172,6 +175,10 @@ export function TerceirizadosDetail({
   const readOnly = useReadOnly();
   const { canView } = useAuth();
   const podeVerPrecos = canView("producao_terceirizados:precos");
+  // Recebimento confirmado na Expedição (produto interno) TRAVA os serviços até a costura (Deploy F / 71º): lido do servidor, nunca do formulário. Ref: o Salvar (e o retry do P0409) lê o valor de AGORA.
+  const { trava: expTrava } = useExpTrava("servicos", modeloId);
+  const expTravaRef = useRef(expTrava);
+  expTravaRef.current = expTrava;
 
   // Etapas PL (módulo opt-in): Notas Fiscais, Peça de foto e o alerta de atraso só aparecem quando a loja ligou `etapas_pl`.
   // [R9] O painel "Etapas PL" (Peça Teste/Separação/Retorno/Oficina/Finalização) SAIU deste bloco: a peça teste vive no card do
@@ -748,7 +755,12 @@ export function TerceirizadosDetail({
     tabela: "producao_terceirizados",
     filtroColuna: "cad_id",
     registroId: cad?.id ?? null,
-    onMudancaServidor: () => qc.invalidateQueries({ queryKey: ["producao-terc", cad?.id] }),
+    // + o CQ do CAD (`controle_qualidade`): confirmar/desmarcar o recebimento na Expedição trava/destrava esta tela ao vivo.
+    tabelasExtra: cad?.id ? [{ tabela: "controle_qualidade", filtroColuna: "cad_id", valor: cad.id }] : undefined,
+    onMudancaServidor: () => {
+      qc.invalidateQueries({ queryKey: ["producao-terc", cad?.id] });
+      invalidarExpTrava(qc, modeloId);
+    },
     campoFocado,
   });
 
@@ -932,7 +944,15 @@ export function TerceirizadosDetail({
       cqStatusAntesRef.current = await lerStatusCq(cad.id);
       // RPC transacional com diff-por-id: preserva ids, atualiza/insere/deleta numa
       // transação (a lógica de `interno` fica aqui; o resto é genérico no banco).
-      const _blocos = blocos.map(blocoParaPayload);
+      // Recebimento confirmado (Deploy F / 71º): o bloco de serviço até a costura TRAVADO vai com as colunas travadas LIDAS do servidor (cache da query, lido AGORA — o retry do P0409 roda fora do closure),
+      // não recalculadas pela tela (a soma da grade difere da quantidade gravada em bloco antigo e o servidor leria "mudança"). Os campos livres (preço, fornecedor, NF, observação…) seguem do rascunho.
+      const lidasTrava = (qc.getQueryData<any[]>(["producao-terc", cad.id]) ?? (existing as any[]) ?? []) as any[];
+      const _blocos = blocos.map((b) => {
+        const payload = blocoParaPayload(b);
+        const linha = b.id ? lidasTrava.find((r) => r.id === b.id) : undefined;
+        if (!linha) return payload;
+        return comLidosSeTravado({ payload, linha, travado: blocoTravado({ trava: expTravaRef.current, etapa: catEtapa(linha.categoria_terceirizado_id), ativo: linha.ativo !== false }) });
+      });
       // Colab: barra o save enquanto há conflito pendente (o banner no topo lista cada um).
       if (conflitosRef.current.length > 0)
         throw new Error("Resolva os conflitos listados no aviso no topo antes de salvar.");
@@ -1132,7 +1152,7 @@ export function TerceirizadosDetail({
   // "Voltar uma etapa" (secundário) vive na barra de ações do rodapé, logo à ESQUERDA
   // do Salvar (que fica na extrema direita com ml-auto). Empurrado p/ a direita por ml-auto.
   const voltarEtapaButton = cad?.id && podeReverterCorte ? (
-    <Button className="ml-auto" variant="outline" size="icon" onClick={() => setVoltarOpen(true)} disabled={voltarMut.isPending || readOnly} title="Voltar uma etapa (volta pra Explosão)" aria-label="Voltar uma etapa">
+    <Button className="ml-auto" variant="outline" size="icon" onClick={() => setVoltarOpen(true)} disabled={voltarMut.isPending || readOnly || expTrava} title={expTrava ? TEXTO_EXP_TRAVA : "Voltar uma etapa (volta pra Explosão)"} aria-label="Voltar uma etapa">
       <Undo2 className="h-4 w-4" />
     </Button>
   ) : null;
@@ -1161,6 +1181,8 @@ export function TerceirizadosDetail({
   // legado volta à lista principal como qualquer outro.
   function renderBlocoCard(b: Bloco, idx: number) {
     const catNome = (categorias as any[]).find((c) => c.id === b.categoria_terceirizado_id)?.nome ?? "—";
+    // Deploy F / 71º: bloco ATIVO até a costura com o recebimento confirmado = categoria, quantidades, datas, "destrinchar" e grade desligados (preço, fornecedor, NF, observação… seguem livres).
+    const travado = blocoTravado({ trava: expTrava, etapa: catEtapa(b.categoria_terceirizado_id), ativo: true });
     // [urg R4b / fix round 1 L3] o aviso só vale se o resumo da M.O. trouxe a linha do bloco (resumo vazio = sem acesso ou ainda
     // carregando: nada a afirmar, então nada é mostrado).
     const linhaMoDoBloco = moLinhas.find((l) => l.id === b.mo_linha_id);
@@ -1234,7 +1256,7 @@ export function TerceirizadosDetail({
                 </InfoHover>
               </span>
             )}
-            <Button type="button" size="icon" variant="ghost" onClick={() => removeBloco(idx)} aria-label="Remover bloco">
+            <Button type="button" size="icon" variant="ghost" onClick={() => removeBloco(idx)} disabled={travado && !!b.id} title={travado && b.id ? TEXTO_EXP_TRAVA : undefined} aria-label="Remover bloco">
               <Trash2 className="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -1247,6 +1269,8 @@ export function TerceirizadosDetail({
             <input
               type="checkbox"
               checked={b.detalhado}
+              disabled={travado}
+              title={travado ? TEXTO_EXP_TRAVA : undefined}
               onChange={(e) => {
                 const on = e.target.checked;
                 if (on && gradeTpl && somaGrade(b.grade_detalhe, "enviada") === 0 && Object.keys(b.grade_detalhe ?? {}).length === 0) {
@@ -1339,7 +1363,7 @@ export function TerceirizadosDetail({
             <NumberInput
               type="number"
               placeholder="0,00"
-              disabled={b.detalhado}
+              disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "enviada") : (b.quantidade_enviada || "")}
               onChange={(e) => updateBloco(idx, { quantidade_enviada: Number(e.target.value) })}
               data-colab-path={`bloco:${b.id ?? b._key}:quantidade_enviada`}
@@ -1362,6 +1386,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Data Enviado</Label>
             <DateField
               value={b.data_enviado ?? ""}
+              disabled={travado}
               onChange={(e) => updateBloco(idx, { data_enviado: e.target.value || null })}
             />
           </div>
@@ -1369,6 +1394,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Data Prevista</Label>
             <DateField
               value={b.data_prevista ?? ""}
+              disabled={travado}
               onChange={(e) => updateBloco(idx, { data_prevista: e.target.value || null })}
             />
           </div>
@@ -1376,6 +1402,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Data Entregue</Label>
             <DateField
               value={b.data_entregue ?? ""}
+              disabled={travado}
               onChange={(e) => updateBloco(idx, { data_entregue: e.target.value || null })}
             />
           </div>
@@ -1385,7 +1412,7 @@ export function TerceirizadosDetail({
             <NumberInput
               type="number"
               placeholder="0,00"
-              disabled={b.detalhado}
+              disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "recebida") : (b.quantidade_recebida || "")}
               onChange={(e) => updateBloco(idx, { quantidade_recebida: Number(e.target.value) })}
               data-colab-path={`bloco:${b.id ?? b._key}:quantidade_recebida`}
@@ -1396,7 +1423,7 @@ export function TerceirizadosDetail({
             <NumberInput
               type="number"
               placeholder="0,00"
-              disabled={b.detalhado}
+              disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "defeito") : (b.quantidade_defeito || "")}
               onChange={(e) => updateBloco(idx, { quantidade_defeito: Number(e.target.value) })}
               data-colab-path={`bloco:${b.id ?? b._key}:quantidade_defeito`}
@@ -1417,7 +1444,7 @@ export function TerceirizadosDetail({
                   </div>
                 );
               })()}
-              <GradeEditor tpl={gradeTpl ?? { variantes: [], tamanhos: [] }} grade={b.grade_detalhe} onChange={(g) => updateBloco(idx, { grade_detalhe: g })} />
+              <GradeEditor tpl={gradeTpl ?? { variantes: [], tamanhos: [] }} grade={b.grade_detalhe} disabled={travado} onChange={(g) => updateBloco(idx, { grade_detalhe: g })} />
             </div>
           )}
           {!b.interno && (
@@ -1589,6 +1616,9 @@ export function TerceirizadosDetail({
           Pós (acabamento)
         </Button>
       </div>
+
+      {/* Recebimento confirmado na Expedição: aviso + atalho, FORA do fieldset (o link segue clicável com a aba travada). Só na aba Pré: a Pós segue editável. */}
+      {expTrava && tabEtapa === "ate_costura" && <AvisoExpTrava modeloId={modeloId} />}
 
       {/* "Não há acabamento": FORA do fieldset, pra continuar clicável mesmo com a aba
           travada (senão, pra desmarcar, precisaria clicar no lápis antes). */}
@@ -1766,7 +1796,8 @@ export function TerceirizadosDetail({
                 variant={count > 0 ? "default" : "outline"}
                 size="sm"
                 className={inativa ? "opacity-60" : undefined}
-                title={inativa ? "Serviço desativado — some das novas seleções" : undefined}
+                title={expTrava && tabEtapa === "ate_costura" ? TEXTO_EXP_TRAVA : inativa ? "Serviço desativado — some das novas seleções" : undefined}
+                disabled={expTrava && tabEtapa === "ate_costura"}
                 onClick={() => addCategoria(c.id, c.nome)}
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />

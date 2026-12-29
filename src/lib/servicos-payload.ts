@@ -166,6 +166,37 @@ export function blocoParaPayload(b: BlocoServico) {
 }
 export type BlocoPayload = ReturnType<typeof blocoParaPayload>;
 
+/**
+ * Recebimento confirmado na Expedição (Deploy F / 71º, migration 999930): em BLOCO TRAVADO (até a costura de produto interno com o recebimento
+ * confirmado) o gatilho do banco recusa qualquer mudança nas colunas de `COLUNAS_TRAVADAS` (`src/lib/exp-trava.ts`), comparadas por valor depois de
+ * normalizar nulo. O payload normal RECALCULA algumas delas (bloco destrinchado: as 3 quantidades viram a soma da grade, `blocoParaPayload`), e num bloco
+ * antigo cuja quantidade gravada ≠ soma da grade isso seria uma "mudança" e o Salvar inteiro seria recusado. Por isso, em bloco travado, cada coluna
+ * travada sai da LINHA LIDA do servidor, nunca recalculada: o Salvar do que é livre (preço, observação, responsável…) passa sem mexer no que está travado.
+ *
+ * Normalização igual à do gatilho: quantidade nula = 0, `detalhado` nulo = false, grade nula = `{}` (NUNCA `null`: a RPC faz `COALESCE(b->'grade_detalhe', '{}')`
+ * e um JSON null passaria como está, que o gatilho enxerga como mudança). `cad_id` está na lista do gatilho, mas não é chave do payload (a RPC recebe o CAD à parte).
+ * Sem trava devolve o payload como veio. Função ÚNICA: o Salvar de Serviços e a edição rápida usam esta.
+ */
+export function comLidosSeTravado(p: { payload: BlocoPayload; linha: Record<string, unknown>; travado: boolean }): BlocoPayload {
+  if (!p.travado) return p.payload;
+  const l = p.linha;
+  const grade = l.grade_detalhe && typeof l.grade_detalhe === "object" && !Array.isArray(l.grade_detalhe) ? (l.grade_detalhe as GradeDetalhe) : {};
+  const dia = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  return {
+    ...p.payload,
+    categoria_terceirizado_id: (l.categoria_terceirizado_id ?? null) as string,
+    ativo: l.ativo !== false,
+    detalhado: Boolean(l.detalhado),
+    quantidade_enviada: Number(l.quantidade_enviada ?? 0),
+    quantidade_recebida: Number(l.quantidade_recebida ?? 0),
+    quantidade_defeito: Number(l.quantidade_defeito ?? 0),
+    data_enviado: dia(l.data_enviado),
+    data_prevista: dia(l.data_prevista),
+    data_entregue: dia(l.data_entregue),
+    grade_detalhe: grade,
+  };
+}
+
 // Campos editáveis pela edição rápida do card de Etapas PL. [R9] SÓ a Data Enviado (Separação de Materiais): a Peça Teste vive no
 // card do produto (seção "Peça Teste" do Planejamento) — a edição rápida NUNCA grava `pt_*`; o `blocoParaPayload` só devolve os
 // `pt_*` LIDOS da linha (pass-through: o `salvar_terceirizados` segue estado completo e o servidor não mudou).
@@ -188,6 +219,7 @@ export class ServicoSumiuError extends RecusaEsperadaError {
  * Única diferença deliberada do sheet: linha com `ativo = false` (o sheet nem carrega, e por isso a apagaria) vai com
  * `ativo: false` — a edição rápida não apaga nem reativa nada que não é dela.
  *
+ * Bloco TRAVADO pela Expedição (`travados`, ids): os que não são o editado saem pelo `comLidosSeTravado` (valores LIDOS nas colunas travadas, não a soma da grade).
  * Nunca manda a marca "apagar tudo": sem linhas, ou sem o bloco do card entre elas, lança `ServicoSumiuError`.
  * Manda `_molde_tocado: false` (Camada C1 · I3): a edição rápida NUNCA grava `cad.observacoes_molde` — o servidor ignora o
  * `_observacoes_molde` (que segue indo, relido, só para o banco sem a C1, que grava sempre).
@@ -197,12 +229,15 @@ export function montarPayloadEdicaoRapida(p: {
   blocoId: string;
   campo: CampoRapido;
   valor: string | null;
+  /** Ids dos blocos TRAVADOS (recebimento confirmado na Expedição, `blocoTravado`): cada um que não é o editado vai com os valores LIDOS (`comLidosSeTravado`). Ausente = nenhum. */
+  travados?: ReadonlySet<string>;
 }): { _blocos: BlocoPayload[]; _rev_base: Record<string, number | boolean> } {
   if (!p.linhas.some((r) => r.id === p.blocoId)) throw new ServicoSumiuError();
   const _blocos = p.linhas.map((r) => {
     const b = blocoDeLinha(r);
     const editado = r.id === p.blocoId ? { ...b, [p.campo]: p.valor } : b;
-    return { ...blocoParaPayload(editado), ativo: r.ativo !== false };
+    const payload = { ...blocoParaPayload(editado), ativo: r.ativo !== false };
+    return comLidosSeTravado({ payload, linha: r, travado: r.id !== p.blocoId && typeof r.id === "string" && !!p.travados?.has(r.id) });
   });
   const _rev_base: Record<string, number | boolean> = {
     ...Object.fromEntries(

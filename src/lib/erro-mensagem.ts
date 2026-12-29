@@ -15,6 +15,7 @@ import { TEXTO_REF_FORMATO_SEM_NUMERO, textoRefSiglaComDigito } from "@/lib/ref-
 import { PAGES_CATALOG, MODULE_ROTULO } from "@/lib/permissions-catalog";
 import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulos-texto";
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
+import { PREFIXO_EXP_PRE, PREFIXO_EXP_TRAVA, TEXTO_EXP_PRE, TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { mensagemCodigoSku } from "@/lib/codigo-sku-auto";
@@ -1178,6 +1179,16 @@ export function textoServicoParcelaPaga(detalhe: string): string {
 //   (Oficina/outra aba) gravou outro texto depois da carga — nada foi salvo.
 export const TEXTO_MOLDE_CONFLITO =
   "Outra pessoa mudou a Observação de Partes do Molde depois que você abriu a tela. Nada foi salvo — recarregue a tela, confira o texto e salve de novo.";
+// Deploy F / 71º (migration 999930): recebimento confirmado na Expedição trava as etapas anteriores. Duas recusas P0001 em ASCII com prefixo → texto PT (roda ANTES do ramo
+// "P0001 = mensagem já em PT", senão o ASCII cru chegaria à tela):
+//   `exp_recebimento_confirmado: …` — serviço até a costura, Explosão/corte, material/grade, origem ou "Devolver ao Desenvolvimento" de produto com o recebimento confirmado. Nada grava.
+//   `exp_pre_nao_finalizado: …`    — o 1º Confirmar da Expedição sem o corte enviado, com o produto devolvido ao Desenvolvimento ou com serviço até a costura não finalizado. Nada grava.
+export function mensagemExpTrava(code: string, msg: string): string | null {
+  if (code !== "P0001") return null;
+  if (msg.startsWith(PREFIXO_EXP_TRAVA)) return TEXTO_EXP_TRAVA;
+  if (msg.startsWith(PREFIXO_EXP_PRE)) return TEXTO_EXP_PRE;
+  return null;
+}
 export function mensagemCamada(code: string, msg: string): string | null {
   if (code === "P0409" && msg.startsWith("conflito_versao: observacoes_molde")) return TEXTO_MOLDE_CONFLITO;
   if (code !== "P0001") return null;
@@ -1789,6 +1800,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Exportar dados por tipo: `exportar_filtro_invalido` (P0001, ASCII) → texto PT.
   const exportar = mensagemExportar(code, msg);
   if (exportar) return exportar;
+
+  // Deploy F: recebimento confirmado na Expedição (prefixos próprios, exp_*) → texto PT.
+  const expTrava = mensagemExpTrava(code, msg);
+  if (expTrava) return expTrava;
 
   // Reforço de segurança S1: prefixos ASCII (42501/P0001) das guardas novas → texto PT.
   const segS1 = mensagemSegS1(code, msg);

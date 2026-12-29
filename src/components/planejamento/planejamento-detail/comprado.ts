@@ -5,6 +5,7 @@
 import { fmtInt } from "@/lib/format";
 import { REVENDA_COND_NA } from "@/lib/kanban-condicoes";
 import { normalizarOrigem, type Origem } from "@/lib/origem";
+import { TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
 import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import { pilotosCompletos, equipeVisivel } from "@/lib/equipe/colaboradores";
@@ -118,6 +119,8 @@ export function opcoesOrigem(i: {
   temTecidos: boolean; espelhos: EspelhosCard | null;
   /** R7 — a ficha (Tecidos/Aviamentos/Insumos) está tocada OU a grade cor × tamanho tem edição não salva. */
   edicaoPendente: boolean;
+  /** Deploy F / 71º (R1) — recebimento confirmado na Expedição (em QUALQUER origem, lido do servidor): a origem não troca em nenhuma direção (o banco recusa). Voltar à origem SALVA segue livre. Omitido = como antes. */
+  congelada?: boolean;
 }): OpcaoOrigem[] {
   const salva = normalizarOrigem(i.salva);
   const atual = normalizarOrigem(i.atual);
@@ -128,6 +131,7 @@ export function opcoesOrigem(i: {
   if (i.piOn || atual === "importado" || salva === "importado") lista.push({ value: "importado", label: "Importado" });
   return lista.map((o) => {
     const motivo = !i.isEdit || o.value === atual ? null
+      : i.congelada && o.value !== salva ? TEXTO_EXP_TRAVA
       : i.edicaoPendente ? MOTIVO_EDICAO_PENDENTE
         : o.value === salva ? null
           : motivoTrocaOrigem({ de: salva, para: o.value, piOn: i.piOn, temTecidos: i.temTecidos, espelhos: i.espelhos });

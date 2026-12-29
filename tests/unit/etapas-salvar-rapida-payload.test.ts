@@ -328,6 +328,9 @@ describe("PCP › Serviços — o sheet usa as MESMAS funções do payload", () 
   );
   it("blocosFromRows = blocoDeLinha e _blocos = blocoParaPayload", () => {
     expect(src).toContain("rows.map(blocoDeLinha)");
-    expect(src).toContain("blocos.map(blocoParaPayload)");
+    // (Deploy F) o payload de cada bloco ainda sai de `blocoParaPayload`; o bloco TRAVADO pela Expedicao so troca as colunas travadas pelas LIDAS (`comLidosSeTravado`)
+    expect(src).toContain("blocos.map((b) => {");
+    expect(src).toContain("const payload = blocoParaPayload(b);");
+    expect(src).toContain("comLidosSeTravado({ payload, linha,");
   });
 });

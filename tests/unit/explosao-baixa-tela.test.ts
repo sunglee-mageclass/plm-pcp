@@ -517,7 +517,45 @@ describe("Deploy E, Task 9: o botão Enviar/Reenviar tem a SUA porta (`enviar_ex
 });
 
 describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (RF-8)", () => {
-  it("serviço lançado, CQ Pré, CQ Pós e produto lançado: os 4 avisos aparecem; mesmo assim dá para confirmar", async () => {
+  // Deploy F (71º): interno com o CQ Pré (recebimento) CONFIRMADO tem a Explosão travada — o lápis "Editar" nem liga. Por isso os avisos abaixo
+  // (que só aparecem na janela do Salvar) são conferidos com o CQ Pré ainda pendente; o caso do CQ Pré confirmado vem logo depois (travado e, na janela, só para revenda).
+  it("serviço lançado, CQ Pós e produto lançado: os 3 avisos aparecem; mesmo assim dá para confirmar (CQ Pré ainda pendente)", async () => {
+    FAKE.linhas.modelos[0].lancado = true;
+    FAKE.linhas.producao_terceirizados = [{ id: "p1", cad_id: "c1" }];
+    FAKE.linhas.controle_qualidade = [{ id: "q1", cad_id: "c1", status: "pendente", status_pos: "confirmado" }];
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    await esperar(50);
+    await abrirJanelaDeSalvar("janela");
+    const t = textoDialogo();
+    expect(t).toContain("Este produto já tem serviço lançado.");
+    expect(t).not.toContain("O CQ Pré deste produto já está confirmado.");
+    expect(t).toContain("O CQ Pós deste produto já está confirmado.");
+    expect(t).toContain("Este produto já foi lançado.");
+    expect(dialogo()!.querySelector('[role="alert"]')).not.toBeNull();
+    expect(confirmarSalvar()).not.toBeNull();
+  });
+
+  it("(Deploy F) INTERNO com o recebimento confirmado: a Explosão abre TRAVADA — aviso da trava na tela, lápis, Reenviar e Devolver desligados, nada vai ao banco", async () => {
+    FAKE.linhas.modelos[0].lancado = true;
+    FAKE.linhas.producao_terceirizados = [{ id: "p1", cad_id: "c1" }];
+    FAKE.linhas.controle_qualidade = [{ id: "q1", cad_id: "c1", status: "confirmado", status_pos: "confirmado" }];
+    await montarDetalhe();
+    await aguardar(() => !!document.querySelector('[data-testid="aviso-exp-trava"]'), "aviso da trava da Expedição", 5000);
+    expect(texto()).toContain("O recebimento deste produto já foi confirmado na Expedição.");
+    await esperar(50);
+    expect(editarBtn().length).toBeGreaterThan(0);
+    expect(editarBtn().every((b) => b.disabled)).toBe(true);
+    expect(reenviarBtn().length).toBeGreaterThan(0);
+    expect(reenviarBtn().every((b) => b.disabled)).toBe(true);
+    const devolver = botoes().filter((b) => foraDoDialogo(b) && (b.textContent ?? "").includes("Devolver ao Desenvolvimento"));
+    expect(devolver.length).toBeGreaterThan(0);
+    expect(devolver.every((b) => b.disabled)).toBe(true);
+    expect(gravacoes()).toHaveLength(0);
+  });
+
+  it("a janela do Salvar ainda sabe dizer 'O CQ Pré … já está confirmado' (REVENDA: a trava da Expedição só vale para interno; os 4 avisos juntos)", async () => {
+    FAKE.linhas.modelos[0].origem = "revenda";
     FAKE.linhas.modelos[0].lancado = true;
     FAKE.linhas.producao_terceirizados = [{ id: "p1", cad_id: "c1" }];
     FAKE.linhas.controle_qualidade = [{ id: "q1", cad_id: "c1", status: "confirmado", status_pos: "confirmado" }];

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
 import { TENANT_TESTE, semJwt, um } from "./db";
 import { aplicaArquivoCq, md5Fn, comoUsuario } from "./cq-pcp-helpers";
-import { blocoDeLinha, blocoParaPayload } from "@/lib/servicos-payload";
+import { blocoDeLinha, blocoParaPayload, comLidosSeTravado } from "@/lib/servicos-payload";
 import { EXP_TRAVA_ARQUIVOS, EXP_TRAVA_AUXILIARES, EXP_TRAVA_NEUTRAVEIS, EXP_TRAVA_NEUTRO_SENTINELA, EXP_TRAVA_REDEFINIDAS, EXP_TRAVA_SENTINELA } from "./exp-trava-dados";
 import { expTravaVivaLeve, voltaExpTravaSePreciso } from "./exp-trava-volta";
 
@@ -288,18 +288,19 @@ export async function linhasAtivas(c: Client, cadId: string): Promise<any[]> {
 }
 
 /** O `_blocos` + `_rev_base` da tela (blocoDeLinha -> blocoParaPayload) para as linhas dadas, sem mudanca. */
-export function payloadDaTela(linhas: any[]): { blocos: any[]; revBase: Record<string, number | boolean> } {
+export function payloadDaTela(linhas: any[], travados?: ReadonlySet<string | null>): { blocos: any[]; revBase: Record<string, number | boolean> } {
   return {
-    blocos: linhas.map((r) => ({ ...blocoParaPayload(blocoDeLinha(r)), ativo: r.ativo !== false })),
+    // `travados` (ids): a tela TRAVADA manda esses blocos com os valores LIDOS nas colunas travadas (`comLidosSeTravado`, a mesma função do Salvar de Serviços e da edicao rapida)
+    blocos: linhas.map((r) => comLidosSeTravado({ payload: { ...blocoParaPayload(blocoDeLinha(r)), ativo: r.ativo !== false }, linha: r, travado: !!travados?.has(r.id) })),
     revBase: { ...Object.fromEntries(linhas.filter((r) => r.id).map((r) => [r.id as string, Number(r.rev ?? 0)])), _molde_tocado: false },
   };
 }
 
 /** `salvar_terceirizados` com o payload da tela (estado completo), `muda` mexe nos blocos antes de mandar. Como o usuario `quem` (padrao: o editor). */
-export async function salvaServicos(c: Client, p: PalcoExp, muda?: (blocos: any[], linhas: any[]) => any[], quem?: string, cadId?: string): Promise<R> {
+export async function salvaServicos(c: Client, p: PalcoExp, muda?: (blocos: any[], linhas: any[]) => any[], quem?: string, cadId?: string, travados?: ReadonlySet<string | null>): Promise<R> {
   const cad = cadId ?? p.cadId;
   const linhas = await linhasAtivas(c, cad);
-  const { blocos, revBase } = payloadDaTela(linhas);
+  const { blocos, revBase } = payloadDaTela(linhas, travados);
   const _blocos = muda ? muda(blocos, linhas) : blocos;
   return como(c, quem ?? p.editor, "SELECT public.salvar_terceirizados($1::uuid, $2::jsonb, $3::text, $4::jsonb)", [cad, JSON.stringify(_blocos), null, JSON.stringify(revBase)]);
 }

@@ -51,6 +51,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ModeloPhoto } from "@/components/producao/cad/shared";
+import { TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
+import { useExpTrava, invalidarExpTrava } from "@/hooks/useExpTrava";
+import { AvisoExpTrava } from "@/components/shared/AvisoExpTrava";
 import { fotoPrincipal } from "@/lib/foto-principal";
 import { ExplosaoMetragemSection } from "@/components/producao/explosao/ExplosaoMetragemSection";
 import { ExplosaoAviamentosSection } from "@/components/producao/explosao/ExplosaoAviamentosSection";
@@ -225,6 +228,8 @@ function BotaoVoltar({ somenteLeitura, onVoltar, className, rotulo, icone = fals
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
   const somenteLeitura = useReadOnly(); // quem só VÊ a página: o "Enviar" não liga a edição por ele (o Sheet já desabilita os controles)
+  // Recebimento confirmado na Expedição (produto interno) TRAVA a Explosão/corte (Deploy F / 71º): lido do servidor. Desliga lápis, Salvar, Enviar/Reenviar e Devolver; o banco recusa de qualquer jeito.
+  const { trava: expTrava } = useExpTrava("explosao", modeloId);
   const tenantId = useActiveTenantId();
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
@@ -262,6 +267,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Edição da metragem travada por padrão quando já enviado ao PCP; o lápis destrava,
   // e Salvar re-trava. Definido no seed a partir de `enviado_corte`.
   const [editing, setEditing] = useState(false);
+  // A confirmação chegou com a edição aberta (outra pessoa/aba): fecha a edição — Salvar e Enviar já estão desligados.
+  useEffect(() => { if (expTrava) setEditing(false); }, [expTrava]);
 
   // Ring de presença por campo + merge de conflito (Fase 3, set/2026). Canal por-registro
   // (o modelo aberto) — MANTIDO igual (mesmo canal do useColabPresencaPagina anterior); a
@@ -309,7 +316,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     tabela: "cad",
     registroId: cadRow?.id ?? null,
     filtroColuna: "id",
+    // + o CQ do CAD: confirmar/desmarcar o recebimento na Expedição trava/destrava esta tela ao vivo.
+    tabelasExtra: cadRow?.id ? [{ tabela: "controle_qualidade", filtroColuna: "cad_id", valor: cadRow.id }] : undefined,
     onMudancaServidor: () => {
+      invalidarExpTrava(qc, modeloId);
       qc.invalidateQueries({ queryKey: ["explosao-cad-row", modeloId] });
       qc.invalidateQueries({ queryKey: ["explosao-cad-tecidos", cadRow?.id] });
       qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
@@ -1691,6 +1701,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           </Card>
         )}
         {!falhaCarga && (<>
+        {/* Recebimento confirmado na Expedição: aviso + atalho (a Explosão fica só para leitura até desmarcar a confirmação). */}
+        {expTrava && <AvisoExpTrava modeloId={modeloId} />}
         {/* "Baixa diferente da metragem" (Deploy B, D7): a baixa de estoque não bate com a metragem enviada. Nada é corrigido sozinho — a saída é o Reenviar para PCP (refaz a baixa e fica
             registrado). Quem só VÊ lê o aviso, SEM o botão. */}
         {baixaDif && (
@@ -1713,7 +1725,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 variant="outline"
                 size="sm"
                 onClick={handleEnviar}
-                disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito}
+                disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
+                title={expTrava ? TEXTO_EXP_TRAVA : undefined}
               >
                 <Send className="h-4 w-4 mr-1.5" />
                 Reenviar para PCP
@@ -1798,7 +1811,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             size="sm"
             className="text-warning border-warning/40 hover:bg-warning/10 hover:text-warning"
             onClick={() => setVoltarOpen(true)}
-            disabled={voltarMut.isPending}
+            disabled={voltarMut.isPending || expTrava}
+            title={expTrava ? TEXTO_EXP_TRAVA : undefined}
           >
             <RotateCcw className="h-4 w-4 mr-1.5" />
             Devolver ao Desenvolvimento
@@ -1809,8 +1823,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 variant="outline"
                 size="sm"
                 onClick={handleSalvar}
-                disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
-                title={temConflito ? "Resolva os conflitos antes de salvar" : undefined}
+                disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
+                title={expTrava ? TEXTO_EXP_TRAVA : temConflito ? "Resolva os conflitos antes de salvar" : undefined}
               >
                 <Save className="h-4 w-4 mr-1.5" />
                 {/* produto já enviado: não é mais "rascunho" — o Salvar pode mexer na baixa de estoque */}
@@ -1821,7 +1835,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 variant="outline"
                 size="sm"
                 onClick={() => setEditing(true)}
-                disabled={enviarCorte.isPending || !cadRow?.id}
+                disabled={enviarCorte.isPending || !cadRow?.id || expTrava}
+                title={expTrava ? TEXTO_EXP_TRAVA : undefined}
               >
                 <Pencil className="h-4 w-4 mr-1.5" />
                 Editar
@@ -1829,15 +1844,15 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             )}
             {/* E2: a grade planejada difere do card ("Salve para atualizar"): o Salvar fica ao alcance mesmo com a edição travada (o lápis segue ao lado). */}
             {!editing && explosaoGradeDifere && !somenteLeitura && (
-              <Button variant="outline" size="sm" onClick={handleSalvar} disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}>
+              <Button variant="outline" size="sm" onClick={handleSalvar} disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava} title={expTrava ? TEXTO_EXP_TRAVA : undefined}>
                 <Save className="h-4 w-4 mr-1.5" />
                 {salvarMut.isPending ? "Salvando…" : "Salvar"}
               </Button>
             )}
             <Button
               onClick={handleEnviar}
-              disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito}
-              title={temConflito ? "Resolva os conflitos antes de enviar" : undefined}
+              disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
+              title={expTrava ? TEXTO_EXP_TRAVA : temConflito ? "Resolva os conflitos antes de enviar" : undefined}
             >
               <Send className="h-4 w-4 mr-1.5" />
               {enviarCorte.isPending ? "Enviando…" : `${jaEnviado ? "Reenviar" : "Enviar"} para PCP · ${fmtNum(totalGeral)} m`}
@@ -1854,10 +1869,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             variant="outline"
             size="icon"
             className="h-11 w-11 shrink-0 text-warning border-warning/40"
-            title="Devolver ao Desenvolvimento"
+            title={expTrava ? TEXTO_EXP_TRAVA : "Devolver ao Desenvolvimento"}
             aria-label="Devolver ao Desenvolvimento"
             onClick={() => setVoltarOpen(true)}
-            disabled={voltarMut.isPending}
+            disabled={voltarMut.isPending || expTrava}
           >
             <RotateCcw className="h-4 w-4" />
           </Button>
@@ -1866,10 +1881,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               variant="outline"
               size="icon"
               className="h-11 w-11 shrink-0 ml-auto"
-              title={temConflito ? "Resolva os conflitos antes de salvar" : (jaEnviado ? "Salvar" : "Salvar rascunho")}
+              title={expTrava ? TEXTO_EXP_TRAVA : temConflito ? "Resolva os conflitos antes de salvar" : (jaEnviado ? "Salvar" : "Salvar rascunho")}
               aria-label={jaEnviado ? "Salvar" : "Salvar rascunho"}
               onClick={handleSalvar}
-              disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
+              disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
             >
               <Save className="h-4 w-4" />
             </Button>
@@ -1878,18 +1893,18 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               variant="outline"
               size="icon"
               className="h-11 w-11 shrink-0 ml-auto"
-              title="Editar"
+              title={expTrava ? TEXTO_EXP_TRAVA : "Editar"}
               aria-label="Editar"
               onClick={() => setEditing(true)}
-              disabled={enviarCorte.isPending || !cadRow?.id}
+              disabled={enviarCorte.isPending || !cadRow?.id || expTrava}
             >
               <Pencil className="h-4 w-4" />
             </Button>
           )}
           {!editing && explosaoGradeDifere && !somenteLeitura && (
             <Button
-              variant="outline" size="icon" className="h-11 w-11 shrink-0" title="Salvar" aria-label="Salvar" onClick={handleSalvar}
-              disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
+              variant="outline" size="icon" className="h-11 w-11 shrink-0" title={expTrava ? TEXTO_EXP_TRAVA : "Salvar"} aria-label="Salvar" onClick={handleSalvar}
+              disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
             >
               <Save className="h-4 w-4" />
             </Button>
@@ -1897,10 +1912,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           <Button
             size="icon"
             className="h-11 w-14 shrink-0"
-            title={temConflito ? "Resolva os conflitos antes de enviar" : (jaEnviado ? "Reenviar para PCP" : "Enviar para PCP")}
+            title={expTrava ? TEXTO_EXP_TRAVA : temConflito ? "Resolva os conflitos antes de enviar" : (jaEnviado ? "Reenviar para PCP" : "Enviar para PCP")}
             aria-label={jaEnviado ? "Reenviar para PCP" : "Enviar para PCP"}
             onClick={handleEnviar}
-            disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito}
+            disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito || expTrava}
           >
             <Send className="h-4 w-4" />
           </Button>
