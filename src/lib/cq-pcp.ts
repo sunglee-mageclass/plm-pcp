@@ -5,6 +5,7 @@
 // e diz a mesma coisa que ele (limites de cm, rótulo repetido, chave da linha manual, o que é acessório). Cada regra cita de onde vem.
 // Quem usa: a lista (Tarefa 13: `entraNoCqPcp`, `filtrar`, `agrupar`) e o Sheet "Medidas da Peça" (Tarefa 14: o resto).
 import { semAcento } from "@/lib/busca";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { cqLiberado } from "@/lib/cq-status";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { parseTamanho } from "@/lib/tamanho";
@@ -141,20 +142,21 @@ function slugDoRotulo(rotulo: string): string {
 /** Linha manual nova ("+ Adicionar linha"). Chave "m-<slug>", única entre as `existentes` (sufixo -2, -3… quando só a chave repete) e dentro da regra
  *  ^[a-z0-9][a-z0-9_-]{0,79}$; nunca é a de uma das 5 padrão (essas não começam com "m-").
  *  O rótulo é aparado e NÃO pode repetir o de nenhuma linha existente (padrão ou manual), comparado como o servidor compara (`cq_pcp_rotulo_repetido`):
- *  sem maiúscula, espaço de qualquer tipo aparado e juntado, acento conta. Lança Error em português quando o nome é vazio, longo ou repetido.
- *  No acessório as 5 padrão não estão em `existentes`, então "Busto" é livre lá (o servidor também só compara com o que está no pacote). */
+ *  sem maiúscula, espaço de qualquer tipo aparado e juntado, acento conta. Lança `RecusaEsperadaError` (um `Error`) em português quando o nome é vazio, longo ou repetido.
+ *  No acessório as 5 padrão não estão em `existentes`, então "Busto" é livre lá (o servidor também só compara com o que está no pacote).
+ *  A recusa é `RecusaEsperadaError` (texto final em português; `mensagemErro` o entrega como está, sem barulho no console). */
 export function novaLinhaManual(rotulo: string, existentes: CqPcpLinha[]): CqPcpLinha {
   const nome = aparar(rotulo);
-  if (nome === "") throw new Error("Digite o nome da linha.");
-  if (Array.from(nome).length > ROTULO_MAX) throw new Error(`O nome da linha pode ter no máximo ${ROTULO_MAX} caracteres.`);
+  if (nome === "") throw new RecusaEsperadaError("Digite o nome da linha.");
+  if (Array.from(nome).length > ROTULO_MAX) throw new RecusaEsperadaError(`O nome da linha pode ter no máximo ${ROTULO_MAX} caracteres.`);
   const cmp = rotuloParaComparar(nome);
-  if (existentes.some((l) => rotuloParaComparar(l.rotulo) === cmp)) throw new Error("Já existe uma linha com esse nome.");
+  if (existentes.some((l) => rotuloParaComparar(l.rotulo) === cmp)) throw new RecusaEsperadaError("Já existe uma linha com esse nome.");
 
   const usadas = new Set(existentes.map((l) => l.chave));
   const base = `m-${slugDoRotulo(nome)}`;
   let chave = base;
   for (let n = 2; usadas.has(chave); n++) chave = `${base}-${n}`;
-  if (chave.length > CHAVE_MAX) throw new Error("O nome da linha é longo demais para gerar a chave.");
+  if (chave.length > CHAVE_MAX) throw new RecusaEsperadaError("O nome da linha é longo demais para gerar a chave.");
   return { chave, rotulo: nome, manual: true, medidas: [] };
 }
 
@@ -185,6 +187,61 @@ export function paraRpc(linhas: CqPcpLinha[]): CqPcpLinha[] {
     manual: l.manual === true,
     medidas: l.medidas.filter((m) => temCm(m.cm)).map((m) => ({ tam: m.tam, cm: m.cm })),
   }));
+}
+
+// ── O estado do Sheet (Tarefa 14) ────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Os limites do servidor (`_salvar_cq_pcp_core`), para avisar ANTES do Salvar: até 80 linhas; até 40 medidas por linha; `tam` até 40 caracteres; rótulo até 120. */
+export const CQ_PCP_LIMITES = { linhas: 80, medidasPorLinha: 40, tam: 40, rotulo: ROTULO_MAX } as const;
+
+/** As linhas do estado do Sheet: em peça que NÃO é acessório, SEMPRE as 5 padrão primeiro (na ordem; as que o registro não tem entram vazias; as que ele tem
+ *  mantêm as medidas e o rótulo volta ao canônico), depois as demais na ordem guardada. Sem isso `novaLinhaManual` não enxerga "Busto" e o servidor recusa só no
+ *  Salvar. Acessório: as linhas guardadas como estão (até as padrão de quando o produto era roupa — medida gravada nunca some da tela). Objetos novos; não mexe na entrada. */
+export function comLinhasPadrao(linhas: CqPcpLinha[], acessorio: boolean): CqPcpLinha[] {
+  const copia = (l: CqPcpLinha): CqPcpLinha => ({ chave: l.chave, rotulo: l.rotulo, manual: l.manual === true, medidas: l.medidas.map((m) => ({ tam: m.tam, cm: m.cm })) });
+  if (acessorio) return linhas.map(copia);
+  const padraoGuardadas = new Map<string, CqPcpLinha>();
+  for (const l of linhas) if (!l.manual && CQ_PCP_LINHAS_PADRAO.some((p) => p.chave === l.chave)) padraoGuardadas.set(l.chave, l);
+  const padrao = CQ_PCP_LINHAS_PADRAO.map((p) => {
+    const g = padraoGuardadas.get(p.chave);
+    return { chave: p.chave, rotulo: p.rotulo, manual: false, medidas: g ? g.medidas.map((m) => ({ tam: m.tam, cm: m.cm })) : [] };
+  });
+  return [...padrao, ...linhas.filter((l) => !padraoGuardadas.has(l.chave) || l.manual).map(copia)];
+}
+
+/** As chaves das linhas cujo nome o servidor recusa com `cq_pcp_rotulo_repetido`: linha MANUAL com o nome de uma das 5 padrão (só em peça comum; no acessório o nome
+ *  de uma padrão é livre) ou com o mesmo nome de OUTRA manual (as duas entram). Compara como o servidor (`rotuloParaComparar`). Serve para destacar a linha na tela. */
+export function chavesComRotuloRepetido(linhas: CqPcpLinha[], acessorio: boolean): Set<string> {
+  const padrao = new Set(CQ_PCP_LINHAS_PADRAO.map((p) => rotuloParaComparar(p.rotulo)));
+  const manuais = linhas.filter((l) => l.manual === true);
+  const contagem = new Map<string, number>();
+  for (const l of manuais) {
+    const k = rotuloParaComparar(l.rotulo);
+    contagem.set(k, (contagem.get(k) ?? 0) + 1);
+  }
+  const repetidas = new Set<string>();
+  for (const l of manuais) {
+    const k = rotuloParaComparar(l.rotulo);
+    if ((!acessorio && padrao.has(k)) || (contagem.get(k) ?? 0) > 1) repetidas.add(l.chave);
+  }
+  return repetidas;
+}
+
+/** Os avisos de limite do servidor para o que vai no Salvar (já como `paraRpc` mandaria: só células com valor). Lista de frases em português, uma por problema;
+ *  vazia = pode mandar. O servidor continua sendo a autoridade — isto só impede o navegador de mandar o que ele recusaria. */
+export function limitesDoEnvio(linhas: CqPcpLinha[]): string[] {
+  const avisos: string[] = [];
+  if (linhas.length > CQ_PCP_LIMITES.linhas) avisos.push(`Um CQ pode ter no máximo ${CQ_PCP_LIMITES.linhas} linhas (há ${linhas.length}). Remova algumas.`);
+  const tamLongos = new Set<string>();
+  for (const l of linhas) {
+    const nome = aparar(l.rotulo);
+    if (nome === "") avisos.push("Dê um nome a toda linha que você adicionou.");
+    else if (Array.from(nome).length > CQ_PCP_LIMITES.rotulo) avisos.push(`O nome da linha "${nome.slice(0, 20)}…" passa de ${CQ_PCP_LIMITES.rotulo} caracteres.`);
+    const medidas = l.medidas.filter((m) => temCm(m.cm));
+    if (medidas.length > CQ_PCP_LIMITES.medidasPorLinha) avisos.push(`A linha "${nome}" tem medidas em ${medidas.length} tamanhos; o máximo é ${CQ_PCP_LIMITES.medidasPorLinha}.`);
+    for (const m of medidas) if (Array.from(aparar(m.tam)).length > CQ_PCP_LIMITES.tam) tamLongos.add(m.tam);
+  }
+  for (const t of tamLongos) avisos.push(`O tamanho "${t.slice(0, 20)}…" tem mais de ${CQ_PCP_LIMITES.tam} caracteres.`);
+  return Array.from(new Set(avisos));
 }
 
 // ── Proporção legível ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

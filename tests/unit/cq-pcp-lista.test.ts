@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { act, createContext, createElement, useContext, useState } from "react";
+import { act, createContext, createElement, useContext, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CQ_PCP_PADRAO } from "@/lib/config-loja-colab";
 import type { CqPcpConfig } from "@/lib/cq-pcp";
@@ -391,6 +391,7 @@ const tela = {
 };
 const navigate = vi.fn();
 let filtrosDaTela: any[] = [];
+const ficha = { montagens: 0, desmontagens: 0, ultimo: null as any };
 
 const item = (over: Linha = {}): any => ({
   modeloId: "m1", ref: "R-001", versao: 1, nome: "Vestido Longo", origem: "interno", colecao: "Verão 27", subcolecao: "Resort", lancamento: "S3",
@@ -420,6 +421,18 @@ function mocksDaTela() {
     },
   }));
   vi.doMock("@/hooks/useFieldLabels", () => ({ useFieldLabels: () => (k: string) => (k === "ref" ? "REF" : k) }));
+  // A ficha (Tarefa 14) tem teste próprio (`cq-pcp-detail.test.ts`, com o `useBlocker` do router): aqui ela é um marcador que mostra o que a tela lhe entrega.
+  vi.doMock("@/components/pcp/CqPcpDetail", () => ({
+    CqPcpDetail: (p: any) => {
+      useEffect(() => { ficha.montagens += 1; return () => { ficha.desmontagens += 1; }; }, []);
+      ficha.ultimo = p;
+      return createElement("div", { "data-ficha": p.item.modeloId, "data-ref": p.item.ref, "data-modelo-id": p.modelo.id },
+        createElement("button", { type: "button", "data-fechar": "", onClick: p.onClose }, "fechar"));
+    },
+  }));
+  vi.doMock("@/components/pcp/cq-pcp-detail/Indisponivel", () => ({
+    Indisponivel: (p: any) => createElement("div", { "data-indisponivel": "" }, createElement("button", { type: "button", "data-voltar": "", onClick: p.onClose }, "Voltar")),
+  }));
   vi.doMock("@/components/shared/ModeloFotoHover", () => ({
     ModeloFotoHoverRow: (p: any) => p.children,
     ModeloResumoLinhaMobile: () => createElement("td", { "data-label": "card" }),
@@ -466,6 +479,7 @@ const TEXTO_VAZIO = "Nenhum produto recebido na Expedição para conferir.";
 beforeEach(() => {
   tela.hook = { itens: [], modelos: new Map(), carregando: false, erro: null, recarregar: vi.fn() };
   tela.search = {}; tela.prefs = new Map(); navigate.mockReset(); filtrosDaTela = [];
+  ficha.montagens = 0; ficha.desmontagens = 0; ficha.ultimo = null;
 });
 
 describe("PCP › CQ (a tela): carga honesta", () => {
@@ -647,11 +661,124 @@ describe("PCP › CQ (a tela): abrir a ficha pela URL", () => {
     await t.desmontar();
   });
 
-  it("deixa UM ponto marcado para a ficha (Tarefa 14) e não cria stub: sem `CqPcpDetail` no código", () => {
-    const fonte = lerFonte("src/routes/_authenticated/pcp.cq.index.tsx");
-    expect(fonte).toContain("Tarefa 14");
-    expect(fonte.match(/Tarefa 14/g)).toHaveLength(1);
-    expect(fs.existsSync(path.join(ROOT, "src/components/cq-pcp"))).toBe(false);
+  const fichaDaTela = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-ficha]");
+  const aSearch = (n = 0) => { const arg = navigate.mock.calls[n][0]; return typeof arg.search === "function" ? arg.search({ outro: "x", modelo: "m2" }) : arg.search; };
+
+  it("sem `modelo` na URL não há ficha nem aviso de produto indisponível", async () => {
+    poeItens([item(), item({ modeloId: "m2", ref: "R-002" })]);
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("com `?modelo=<id>` a ficha abre com o item e o modelo DAQUELE produto (lidos do hook), uma vez só", async () => {
+    poeItens([item(), item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    const f = fichaDaTela(t.container)!;
+    expect(f.getAttribute("data-ficha")).toBe("m2");
+    expect(f.getAttribute("data-ref")).toBe("R-002");
+    expect(f.getAttribute("data-modelo-id")).toBe("m2");
+    expect(t.container.querySelectorAll("[data-ficha]")).toHaveLength(1);
+    expect(ficha.montagens).toBe(1);
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("fechar a ficha tira `modelo` da URL e mantém o resto do search", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    await clicar(t.container.querySelector("[data-fechar]"));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(aSearch()).toEqual({ outro: "x", modelo: undefined });
+    await t.desmontar();
+  });
+
+  it("a ficha é remontada por produto (trocar o `?modelo=` não leva o que foi digitado para o outro) e nunca mostra o item do produto anterior", async () => {
+    poeItens([item(), item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m1" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)!.getAttribute("data-ficha")).toBe("m1");
+    tela.search = { modelo: "m2" };
+    await t.renderizar();
+    expect(fichaDaTela(t.container)!.getAttribute("data-ficha")).toBe("m2");
+    expect(ficha.montagens).toBe(2);
+    expect(ficha.desmontagens).toBe(1);
+    await t.desmontar();
+  });
+
+  it("enquanto a lista carrega, `?modelo=` espera: nem ficha nem 'indisponível'", async () => {
+    tela.hook = { ...tela.hook, carregando: true };
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("com a lista carregada e o produto fora dela (id errado, ou fora do CQ), mostra 'indisponível' e o Voltar limpa a URL", async () => {
+    poeItens([item()]);
+    tela.search = { modelo: "nao-existe" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).not.toBeNull();
+    await clicar(t.container.querySelector("[data-voltar]"));
+    expect(aSearch()).toEqual({ outro: "x", modelo: undefined });
+    await t.desmontar();
+  });
+
+  it("erro de carga NÃO vira 'produto indisponível' (a tela já mostra o erro com 'Tentar de novo')", async () => {
+    tela.hook = { ...tela.hook, erro: new Error("falhou") };
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    expect(t.container.querySelector('[role="alert"]')).not.toBeNull();
+    await t.desmontar();
+  });
+
+  it("o produto SAIR da lista com a ficha aberta (Expedição desfeita) não derruba a ficha: segue aberta com o último item visto (o digitado não se perde)", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    expect(fichaDaTela(t.container)!.getAttribute("data-ref")).toBe("R-002");
+    poeItens([]); // a lista releu e o produto não está mais nela
+    await t.renderizar();
+    expect(fichaDaTela(t.container)).not.toBeNull();
+    expect(fichaDaTela(t.container)!.getAttribute("data-ref")).toBe("R-002");
+    expect(t.container.querySelector("[data-indisponivel]")).toBeNull();
+    expect(ficha.montagens).toBe(1); // a MESMA ficha: não foi remontada
+    expect(ficha.desmontagens).toBe(0);
+    await t.desmontar();
+  });
+
+  it("a ficha aberta recebe o item NOVO quando a lista muda (o `rev` que outra pessoa gravou chega até ela, que mostra o aviso)", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002", registro: { rev: 1 } })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    expect(ficha.ultimo.item.registro.rev).toBe(1);
+    poeItens([item({ modeloId: "m2", ref: "R-002", registro: { rev: 2 } })]);
+    await t.renderizar();
+    expect(ficha.ultimo.item.registro.rev).toBe(2);
+    expect(ficha.montagens).toBe(1);
+    await t.desmontar();
+  });
+
+  it("depois de fechar (sem `modelo` na URL) o último item é esquecido: reabrir outro produto ausente dá 'indisponível', não a ficha velha", async () => {
+    poeItens([item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    tela.search = {};
+    await t.renderizar();
+    expect(fichaDaTela(t.container)).toBeNull();
+    poeItens([]);
+    tela.search = { modelo: "m2" };
+    await t.renderizar();
+    expect(fichaDaTela(t.container)).toBeNull();
+    expect(t.container.querySelector("[data-indisponivel]")).not.toBeNull();
+    await t.desmontar();
   });
 });
 

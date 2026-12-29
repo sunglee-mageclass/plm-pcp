@@ -37,6 +37,9 @@ export const SELECT_CQ_PCP_LISTA =
   `produtos_acabados(${EMBED_PRODUTO_COMPRADO}produto_acabado_variantes(${EMBED_VARIANTE_COMPRADO})), ` +
   `produtos_importados(${EMBED_PRODUTO_COMPRADO}produto_importado_variantes(${EMBED_VARIANTE_COMPRADO}))`;
 
+/** A queryKey da lista (a ÚNICA vez que ela é escrita; o mapa de realtime a conhece pelo mesmo nome). Quem grava (o Sheet da ficha) invalida por esta constante, nunca por um texto próprio. */
+export const CHAVE_LISTA_CQ_PCP = ["pcp-cq-list"] as const;
+
 /** Mesmo filtro de entrada da Expedição (`expedicao.cq.index.tsx`): o interno entra por `enviado_cad`; revenda e importado nunca passam pelo Desenvolvimento/CAD. */
 const FILTRO_ENTRADA = "enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado";
 
@@ -59,7 +62,7 @@ type CadCru = {
   producao_terceirizados?: { ativo?: boolean | null; categorias_terceirizado?: { etapa?: string | null } | null }[] | null;
   cad_tecidos?: CadTecidoCru[] | null;
 };
-type RegistroCru = {
+export type RegistroCru = {
   id: string; status: string | null; linhas: unknown; rev: number | string | null;
   confirmado_em: string | null; confirmado_por_nome: string | null; reaberto_em: string | null; reaberto_por_nome: string | null;
 };
@@ -115,7 +118,8 @@ function tecidoDoModelo(m: ModeloDoCq, grupoNome: string | null): string | null 
   return nomeDe(ehGrupoAcessorio(grupoNome) ? produto?.materiais_aviamento : produto?.categorias_tecido);
 }
 
-function montarRegistro(modeloId: string, r: RegistroCru): CqPcpRegistro {
+/** O registro do CQ do PCP: a linha crua da lista, o `select` direto da tabela ou o retorno de `salvar_cq_pcp`/`reabrir_cq_pcp` (mesmos campos). */
+export function montarRegistro(modeloId: string, r: RegistroCru): CqPcpRegistro {
   return {
     id: r.id,
     modelo_id: modeloId,
@@ -198,7 +202,7 @@ export function useCqPcpLista(): CqPcpListaEstado {
   const { tenantId, erro: erroLoja, tentarDeNovo } = useActiveTenant();
 
   const lista = useQuery({
-    queryKey: ["pcp-cq-list"],
+    queryKey: CHAVE_LISTA_CQ_PCP,
     retry: 1, // erro aparece em ~1 s (não os ~7 s dos 3 retries padrão)
     queryFn: async () =>
       // `buscarTodas`: o PostgREST corta em 1.000 linhas sem avisar; ordem estável (data, depois id) para as páginas não repetirem nem perderem linha.

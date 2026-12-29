@@ -5,11 +5,15 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   CQ_PCP_CONFIRMAR_SEM_MEDIDA,
+  CQ_PCP_LIMITES,
   CQ_PCP_LINHAS_PADRAO,
   CQ_PCP_SEM_TECIDO,
   CQ_PCP_TAM_UN,
   agrupar,
+  chavesComRotuloRepetido,
   colunasDoSheet,
+  comLinhasPadrao,
+  limitesDoEnvio,
   entraNoCqPcp,
   familiaDaOrigem,
   filtrar,
@@ -595,5 +599,110 @@ describe("filtrar", () => {
     const antes = ids(itens);
     filtrar(itens, { ...SEM_FILTRO, colecao: ["Inverno 27"] });
     expect(ids(itens)).toEqual(antes);
+  });
+});
+
+
+// ══ Tarefa 14: o que o Sheet "Medidas da Peça" precisa da regra pura ═══════════════════════════════════════════════════════════════════
+describe("T14 comLinhasPadrao: o estado do Sheet SEMPRE tem as 5 padrão (senão `novaLinhaManual` não enxerga 'Busto' e o servidor recusa só no Salvar)", () => {
+  it("peça comum sem registro (lista vazia): as 5 padrão vazias, na ordem", () => {
+    const r = comLinhasPadrao([], false);
+    expect(r.map((l) => l.chave)).toEqual(CHAVES_PADRAO);
+    expect(r.every((l) => !l.manual && l.medidas.length === 0)).toBe(true);
+  });
+
+  it("registro antigo SEM elas: acrescenta as que faltam, na ordem, ANTES das manuais; as que já existem mantêm as medidas", () => {
+    const guardado = [linha("m-cos", "Cós", [{ tam: "38|P", cm: 70 }], true), linha("busto", "BUSTO", [{ tam: "38|P", cm: 90 }])];
+    const r = comLinhasPadrao(guardado, false);
+    expect(r.map((l) => l.chave)).toEqual([...CHAVES_PADRAO, "m-cos"]);
+    expect(r[1].medidas).toEqual([{ tam: "38|P", cm: 90 }]);
+    expect(r[5].manual).toBe(true);
+    expect(r[0].medidas).toEqual([]);
+  });
+
+  it("não mexe na entrada e devolve objetos novos (editar o resultado não suja o registro guardado)", () => {
+    const guardado = [linha("busto", "BUSTO", [{ tam: "38|P", cm: 90 }])];
+    const antes = JSON.stringify(guardado);
+    const r = comLinhasPadrao(guardado, false);
+    r[1].medidas.push({ tam: "40|M", cm: 1 });
+    expect(JSON.stringify(guardado)).toBe(antes);
+  });
+
+  it("acessório: NÃO acrescenta nada; linhas guardadas (até as padrão de quando era roupa) continuam aparecendo", () => {
+    expect(comLinhasPadrao([], true)).toEqual([]);
+    const guardado = [linha("busto", "BUSTO", [{ tam: "UN", cm: 5 }]), linha("m-largura", "Largura", [], true)];
+    expect(comLinhasPadrao(guardado, true).map((l) => l.chave)).toEqual(["busto", "m-largura"]);
+  });
+
+  it("rótulo da linha padrão volta a ser o canônico (o servidor também o regrava)", () => {
+    expect(comLinhasPadrao([linha("busto", "bust0 velho")], false)[1].rotulo).toBe("BUSTO");
+  });
+});
+
+describe("T14 chavesComRotuloRepetido: o que o servidor recusa com `cq_pcp_rotulo_repetido`, para destacar a linha", () => {
+  it("manual com o nome de uma padrão (sem maiúscula, espaço juntado) é repetida; as padrão em si não", () => {
+    const linhas = [...comLinhasPadrao([], false), linha("m-a", "  busto ", [], true), linha("m-b", "Cós", [], true)];
+    expect([...chavesComRotuloRepetido(linhas, false)]).toEqual(["m-a"]);
+  });
+
+  it("duas manuais com o mesmo nome: as DUAS são destacadas", () => {
+    const linhas = [linha("m-a", "Cós", [], true), linha("m-b", "CÓS\u00a0", [], true), linha("m-c", "Gola", [], true)];
+    expect([...chavesComRotuloRepetido(linhas, true)].sort()).toEqual(["m-a", "m-b"]);
+  });
+
+  it("acessório: o nome de uma padrão é livre (o servidor só compara manual com manual), mas manual × manual vale", () => {
+    expect(chavesComRotuloRepetido([linha("m-a", "Busto", [], true)], true).size).toBe(0);
+    expect(chavesComRotuloRepetido([linha("m-a", "Busto", [], true), linha("m-b", "BUSTO", [], true)], true).size).toBe(2);
+  });
+
+  it("sem repetição = conjunto vazio; acento conta (Cós ≠ Cos)", () => {
+    expect(chavesComRotuloRepetido(comLinhasPadrao([], false), false).size).toBe(0);
+    expect(chavesComRotuloRepetido([linha("m-a", "Cós", [], true), linha("m-b", "Cos", [], true)], true).size).toBe(0);
+  });
+});
+
+describe("T14 limitesDoEnvio: os limites do servidor com aviso ANTES do Salvar", () => {
+  it("os números são os do servidor", () => {
+    expect(CQ_PCP_LIMITES).toEqual({ linhas: 80, medidasPorLinha: 40, tam: 40, rotulo: 120 });
+  });
+
+  it("dentro dos limites = nenhum aviso (80 linhas exatas passam)", () => {
+    const oitenta = Array.from({ length: 80 }, (_, i) => linha(`m-${i}`, `Linha ${i}`, [], true));
+    expect(limitesDoEnvio(oitenta)).toEqual([]);
+  });
+
+  it("81 linhas → aviso de linhas", () => {
+    const muitas = Array.from({ length: 81 }, (_, i) => linha(`m-${i}`, `Linha ${i}`, [], true));
+    const r = limitesDoEnvio(muitas);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toContain("80 linhas");
+  });
+
+  it("mais de 40 medidas numa linha → aviso com o nome da linha; célula vazia não conta", () => {
+    const med = (n: number) => Array.from({ length: n }, (_, i) => ({ tam: `t${i}`, cm: 1 }));
+    expect(limitesDoEnvio([linha("busto", "BUSTO", med(40))])).toEqual([]);
+    const r = limitesDoEnvio([linha("busto", "BUSTO", med(41))]);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toContain("BUSTO");
+    expect(r[0]).toContain("40");
+    expect(limitesDoEnvio([linha("busto", "BUSTO", [...med(40), { tam: "x", cm: Number.NaN }])])).toEqual([]);
+  });
+
+  it("tamanho com mais de 40 caracteres e rótulo vazio ou com mais de 120 → um aviso por problema", () => {
+    const longo = "x".repeat(41);
+    expect(limitesDoEnvio([linha("busto", "BUSTO", [{ tam: longo, cm: 1 }])])[0]).toContain("40 caracteres");
+    expect(limitesDoEnvio([linha("m-a", "   ", [], true)])[0]).toContain("nome");
+    expect(limitesDoEnvio([linha("m-a", "x".repeat(121), [], true)])[0]).toContain("120");
+    expect(limitesDoEnvio([linha("m-a", "x".repeat(120), [], true)])).toEqual([]);
+  });
+});
+
+describe("T14 novaLinhaManual: a recusa é de uma classe que o `mensagemErro` entrega como está (texto já em português)", () => {
+  it("o erro é RecusaEsperadaError (mesma mensagem de antes)", async () => {
+    const { RecusaEsperadaError } = await import("@/lib/categoria-card-produto");
+    let erro: unknown;
+    try { novaLinhaManual("busto", linhasIniciais(false)); } catch (e) { erro = e; }
+    expect(erro).toBeInstanceOf(RecusaEsperadaError);
+    expect((erro as Error).message).toBe("Já existe uma linha com esse nome.");
   });
 });

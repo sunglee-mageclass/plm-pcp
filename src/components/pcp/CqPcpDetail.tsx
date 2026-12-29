@@ -1,0 +1,296 @@
+// Sheet "Medidas da Peça" do CQ do PCP (Deploy F, Tarefa 14): onde se preenche, salva (rascunho), confirma e reabre as medidas de uma peça JÁ recebida na Expedição.
+// Quem edita = `useAuth().canEdit("producao_cq_pcp")` (a mesma permissão preenche, confirma e reabre; o servidor também confere); quem só vê abre e navega (`SheetContentNavegavel`).
+// A regra pura mora em `@/lib/cq-pcp` (limites, rótulo repetido, 5 linhas padrão, `podeConfirmar`) e `@/lib/cq-pcp-ficha` (estado em texto, assinatura, grade real); o servidor é a autoridade.
+//
+// ESTADO — o que importa para não perder o que a pessoa digitou:
+//  • semeia UMA vez, do `item.registro` (a ficha é remontada por produto: `key` no pai) e NUNCA se re-sincroniza das props por efeito: o Salvar invalida a lista, e até a nova leitura
+//    chegar a prop ainda tem o `rev` velho — sincronizar apagaria o retorno da RPC e o próximo Salvar bateria em P0409 contra a própria pessoa;
+//  • depois de Salvar/Confirmar/Reabrir o estado passa a ser o RETORNO da RPC, inclusive o `rev` (rascunho idêntico mantém o mesmo `rev`; nada soma 1 por conta própria);
+//  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
+//  • o produto sair da Expedição com a ficha aberta (`cq_pcp_expedicao_pendente`) = a mesma coisa: mensagem, digitado mantido (o pai guarda o último item, a ficha não some).
+// Colaboração: só `rev` + P0409 (acima). Presença, anel e setas ao vivo desta tela são a Tarefa 15 (`docs/superpowers/plans/2026-12-28-cq-pcp.md`).
+import { useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
+import { toast } from "sonner";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
+import { BotaoLeitura, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
+import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
+import { Sheet, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { supabase } from "@/integrations/supabase/client";
+import { CHAVE_LISTA_CQ_PCP, montarRegistro, type ModeloDoCq, type RegistroCru } from "@/hooks/useCqPcpLista";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useAuth } from "@/hooks/useAuth";
+import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { useTamanhosDaLoja } from "@/hooks/useTamanhosDaLoja";
+import { fmtDataHoraFuso } from "@/lib/audit-legivel";
+import {
+  chavesComRotuloRepetido,
+  colunasDoSheet,
+  limitesDoEnvio,
+  novaLinhaManual,
+  paraRpc,
+  podeConfirmar,
+  proporcaoLegivel,
+  type CqPcpItem,
+  type CqPcpRegistro,
+} from "@/lib/cq-pcp";
+import {
+  assinaturaDaFicha,
+  colunasDaGradeReal,
+  deEdit,
+  estadoInicial,
+  gradeRealPorCor,
+  type LinhaEdit,
+  type ModeloParaGradeReal,
+} from "@/lib/cq-pcp-ficha";
+import { TEXTOS_CQ_PCP, mensagemErro } from "@/lib/erro-mensagem";
+import { ehGrupoAcessorio } from "@/lib/produto-acabado";
+import { rotuloDoTamanho, tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
+import { Cabecalho } from "./cq-pcp-detail/Cabecalho";
+import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, type GravandoCq } from "./cq-pcp-detail/Rodape";
+import { TabelaMedidas } from "./cq-pcp-detail/TabelaMedidas";
+
+/** A página de permissão do CQ do PCP (a mesma do menu e da rota). */
+const PAGINA = "producao_cq_pcp";
+
+type Aviso = { texto: string; recarregar: boolean };
+
+/** Os tamanhos com peso na proporção do produto (chaves cheias): entram em `tamanhosVisiveis` como "tem valor", para nenhum sumir. */
+function chavesDaProporcao(p: unknown): string[] {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return [];
+  return Object.entries(p as Record<string, unknown>).filter(([, v]) => Number(v) > 0).map(([k]) => k);
+}
+
+export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo: ModeloDoCq; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { canEdit } = useAuth();
+  const podeEditar = canEdit(PAGINA);
+  const tenantId = useActiveTenantId();
+  const fuso = useStoreTimezone();
+  const grade = useTamanhosDaLoja();
+  const acessorio = ehGrupoAcessorio(item.grupoNome);
+
+  // ── O estado: semeado uma vez do registro da lista; depois só o retorno da RPC (ou "Recarregar") o troca ──
+  const [registro, setRegistro] = useState<CqPcpRegistro | null>(item.registro);
+  const [edit, setEdit] = useState<LinhaEdit[]>(() => estadoInicial(item.registro, acessorio));
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [recarregando, setRecarregando] = useState(false);
+  const { dirty, reset } = useDirtySnapshot(assinaturaDaFicha(edit));
+  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose });
+
+  const confirmado = registro?.status === "confirmado";
+  // Outra pessoa já gravou uma versão MAIS NOVA que a desta ficha (o `rev` da lista passou o nosso): gravar daria P0409. (Prop mais VELHA = a nossa própria gravação ainda não refletida: ignora.)
+  const defasado = (item.registro?.rev ?? 0) > (registro?.rev ?? 0);
+
+  // ── As colunas: os tamanhos visíveis do produto (grade da LOJA no "Tamanho em" dele) + o que o registro SALVO já tem (nunca o estado em edição: apagar a única célula de uma coluna extra não a faz sumir) ──
+  const tipo = tipoEfetivo(modelo.tamanho_tipo);
+  const gradeReal = useMemo(() => gradeRealPorCor(modelo as unknown as ModeloParaGradeReal), [modelo]);
+  const visiveis = useMemo(() => {
+    if (acessorio) return [];
+    const comValor = new Set<string>([...chavesDaProporcao(modelo.proporcoes), ...Object.keys(gradeReal.porTamanho)]);
+    return tamanhosVisiveis(grade.tamanhos, tipo, comValor).map((t) => t.chave);
+  }, [acessorio, grade.tamanhos, tipo, modelo.proporcoes, gradeReal]);
+  const colunas = useMemo(() => colunasDoSheet(visiveis, registro?.linhas ?? [], acessorio), [visiveis, registro, acessorio]);
+  const colunasGradeReal = useMemo(() => colunasDaGradeReal(visiveis, gradeReal, acessorio), [visiveis, gradeReal, acessorio]);
+  const rotuloTam = (tam: string) => rotuloDoTamanho(tam, tipo);
+  const proporcao = proporcaoLegivel(modelo.proporcoes, modelo.tamanho_tipo, acessorio, grade.tamanhos);
+
+  // ── O que vai para o servidor e o que o impede (tudo avisado ANTES do Salvar) ──
+  const { linhas, invalidas } = useMemo(() => deEdit(edit, colunas), [edit, colunas]);
+  const repetidas = useMemo(() => chavesComRotuloRepetido(linhas, acessorio), [linhas, acessorio]);
+  const avisosDeLimite = useMemo(() => limitesDoEnvio(paraRpc(linhas)), [linhas]);
+
+  const hidratado = !!tenantId && !grade.erro && !grade.carregando;
+  const gravar = useMutation({
+    mutationFn: async (confirmar: boolean): Promise<CqPcpRegistro> => {
+      const { data, error } = await supabase.rpc("salvar_cq_pcp" as any, {
+        _modelo_id: item.modeloId, _linhas: paraRpc(linhas), _confirmar: confirmar, _rev_base: registro?.rev ?? null,
+      } as any);
+      if (error) throw error;
+      return lerRetorno(item.modeloId, data);
+    },
+    onMutate: () => setAviso(null),
+    onSuccess: (reg, confirmar) => {
+      adotar(reg);
+      toast.success(confirmar ? "CQ confirmado." : "Medidas salvas.");
+      void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
+    },
+    onError: (e) => tratarErro(e, "Não foi possível salvar o CQ. Tente de novo."),
+  });
+  const reabrir = useMutation({
+    mutationFn: async (): Promise<CqPcpRegistro> => {
+      const { data, error } = await supabase.rpc("reabrir_cq_pcp" as any, { _modelo_id: item.modeloId, _rev_base: registro?.rev ?? null } as any);
+      if (error) throw error;
+      return lerRetorno(item.modeloId, data);
+    },
+    onMutate: () => setAviso(null),
+    onSuccess: (reg) => {
+      adotar(reg);
+      toast.success("CQ reaberto.");
+      void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
+    },
+    onError: (e) => tratarErro(e, "Não foi possível reabrir o CQ. Tente de novo."),
+  });
+  const gravando: GravandoCq = gravar.isPending ? (gravar.variables ? "confirmar" : "salvar") : reabrir.isPending ? "reabrir" : null;
+  const ocupado = gravando !== null;
+
+  /** O registro passa a ser este (retorno da RPC, ou o lido do banco no "Recarregar"): estado, linha de base do "não salvo" e aviso. */
+  function adotar(reg: CqPcpRegistro | null) {
+    const novo = estadoInicial(reg, acessorio);
+    setRegistro(reg);
+    setEdit(novo);
+    reset(assinaturaDaFicha(novo));
+    setAviso(null);
+  }
+  function tratarErro(e: unknown, reserva: string) {
+    const texto = mensagemErro(e, reserva);
+    const conflito = (e as { code?: string } | null)?.code === "P0409" || texto === TEXTOS_CQ_PCP.conflito || texto === TEXTOS_CQ_PCP.ja_confirmado || texto === TEXTOS_CQ_PCP.nao_confirmado;
+    setAviso({ texto, recarregar: conflito });
+    // O digitado fica; só a lista é relida (quem entra nela e o `rev` dela mudaram).
+    if (conflito || texto === TEXTOS_CQ_PCP.expedicao_pendente) void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
+  }
+  /** "Recarregar": lê o registro de AGORA direto da tabela (a lista pode ainda não ter chegado) e troca o estado por ele. O que estava digitado se perde — a pessoa escolheu isso. */
+  async function recarregar() {
+    setRecarregando(true);
+    try {
+      const { data, error } = await (supabase.from("producao_cq_pcp" as any) as any)
+        .select("id, status, linhas, rev, confirmado_em, confirmado_por_nome, reaberto_em, reaberto_por_nome")
+        .eq("modelo_id", item.modeloId)
+        .maybeSingle();
+      if (error) throw error;
+      adotar(data ? montarRegistro(item.modeloId, data as RegistroCru) : null);
+      void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
+    } catch (e) {
+      setAviso({ texto: mensagemErro(e, "Não foi possível recarregar. Tente de novo."), recarregar: true });
+    } finally {
+      setRecarregando(false);
+    }
+  }
+
+  // ── Edição ──
+  const mexer = (fn: (l: LinhaEdit[]) => LinhaEdit[]) => setEdit(fn);
+  const aoDigitar = (chave: string, tam: string, texto: string) =>
+    mexer((ls) => ls.map((l) => (l.chave === chave ? { ...l, celulas: { ...l.celulas, [tam]: texto } } : l)));
+  const aoRenomear = (chave: string, nome: string) => mexer((ls) => ls.map((l) => (l.chave === chave ? { ...l, rotulo: nome } : l)));
+  const aoRemover = (chave: string) => mexer((ls) => ls.filter((l) => l.chave !== chave || !l.manual));
+  const aoAdicionar = (nome: string): string | null => {
+    try {
+      const nova = novaLinhaManual(nome, edit.map((l) => ({ chave: l.chave, rotulo: l.rotulo, manual: l.manual, medidas: [] })));
+      mexer((ls) => [...ls, { chave: nova.chave, rotulo: nova.rotulo, manual: true, celulas: {} }]);
+      return null;
+    } catch (e) {
+      return mensagemErro(e, "Nome da linha inválido.");
+    }
+  };
+
+  // ── O que cada botão pode ──
+  const bloqueio: string | null =
+    !hidratado ? "Aguarde: os tamanhos da loja ainda não chegaram."
+    : defasado ? TEXTOS_CQ_PCP.conflito
+    : invalidas.size > 0 ? "Corrija as medidas marcadas em vermelho."
+    : repetidas.size > 0 ? TEXTOS_CQ_PCP.rotulo_repetido
+    : (avisosDeLimite[0] ?? null);
+  const livre = podeEditar && !confirmado && !ocupado && !bloqueio;
+  const semMedida = !podeConfirmar(linhas);
+  const salvarDesabilitado = !livre || !dirty;
+  const confirmarDesabilitado = !livre || semMedida;
+  const reabrirDesabilitado = ocupado || !registro || defasado;
+  const motivo = confirmado ? null : (bloqueio ?? (semMedida ? TEXTO_CONFIRMAR_SEM_MEDIDA : null));
+
+  const quando = registro?.confirmado_em ? fmtDataHoraFuso(registro.confirmado_em, fuso) : "";
+  const selo = confirmado && registro
+    ? `Confirmado${registro.confirmado_por_nome ? ` por ${registro.confirmado_por_nome}` : ""}${quando ? ` em ${quando}` : ""}`
+    : null;
+  const reabertoEm = !confirmado && registro?.reaberto_em ? fmtDataHoraFuso(registro.reaberto_em, fuso) : "";
+
+  const textoAviso = aviso ?? (defasado ? { texto: TEXTOS_CQ_PCP.conflito, recarregar: true } : null);
+
+  return (
+    <Sheet open onOpenChange={(o) => { if (!o) requestClose(); }}>
+      <SheetContentNavegavel somenteLeitura={!podeEditar} side="right" size="editor" className="flex flex-col gap-0 p-0">
+        <SheetHeader className="shrink-0 space-y-1 border-b p-4 pr-12 text-left">
+          <Breadcrumb items={[{ label: "PCP" }, { label: "CQ", onClick: requestClose }, { label: item.ref ?? item.nome }]} />
+          <div className="flex items-center gap-2">
+            <SheetTitle>Medidas da Peça</SheetTitle>
+            {confirmado ? <StatusBadge tone="success">Confirmado</StatusBadge> : <StatusBadge tone="warning">Pendente</StatusBadge>}
+            <UnsavedIndicator show={dirty} className="ml-auto shrink-0" />
+          </div>
+          <SheetDescription className="sr-only">Confira e preencha as medidas da peça depois do recebimento na Expedição.</SheetDescription>
+          {reabertoEm && (
+            <p className="text-xs text-muted-foreground">
+              Reaberto{registro?.reaberto_por_nome ? ` por ${registro.reaberto_por_nome}` : ""} em {reabertoEm}.
+            </p>
+          )}
+        </SheetHeader>
+
+        <div data-testid="cq-pcp-corpo" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+          <Cabecalho item={item} modelo={modelo} proporcao={proporcao} grade={gradeReal} colunas={colunasGradeReal} rotuloTam={rotuloTam} />
+
+          {textoAviso && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <p className="min-w-0 flex-1">{textoAviso.texto}</p>
+              {textoAviso.recarregar && (
+                <BotaoLeitura variant="outline" size="sm" desabilitado={recarregando} onAtivar={() => void recarregar()}>
+                  {recarregando ? "Recarregando…" : "Recarregar"}
+                </BotaoLeitura>
+              )}
+            </div>
+          )}
+
+          {grade.erro ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+              <p className="min-w-0 flex-1">Não foi possível carregar os tamanhos da loja. As medidas só aparecem quando eles chegarem.</p>
+              <BotaoLeitura variant="outline" size="sm" desabilitado={grade.tentando} onAtivar={grade.tentarDeNovo}>
+                {grade.tentando ? "Tentando…" : "Tentar de novo"}
+              </BotaoLeitura>
+            </div>
+          ) : grade.carregando ? (
+            <p role="status" className="text-sm text-muted-foreground">Carregando…</p>
+          ) : (
+            <TabelaMedidas
+              linhas={edit}
+              colunas={colunas}
+              rotuloTam={rotuloTam}
+              invalidas={invalidas}
+              repetidas={repetidas}
+              travado={!podeEditar || confirmado || ocupado}
+              editaLinhas={podeEditar && !confirmado}
+              onCelula={aoDigitar}
+              onAdicionar={aoAdicionar}
+              onRenomear={aoRenomear}
+              onRemover={aoRemover}
+            />
+          )}
+        </div>
+
+        <Rodape
+          confirmado={confirmado}
+          podeEditar={podeEditar}
+          gravando={gravando}
+          onVoltar={requestClose}
+          onSalvar={() => gravar.mutate(false)}
+          onConfirmar={() => gravar.mutate(true)}
+          onReabrir={() => reabrir.mutate()}
+          salvarDesabilitado={salvarDesabilitado}
+          confirmarDesabilitado={confirmarDesabilitado}
+          reabrirDesabilitado={reabrirDesabilitado}
+          motivo={motivo}
+          selo={selo}
+        />
+        <UnsavedChangesGuard confirm={confirm} message="Há medidas não salvas neste CQ." />
+      </SheetContentNavegavel>
+    </Sheet>
+  );
+}
+
+/** O retorno de `salvar_cq_pcp`/`reabrir_cq_pcp` (um objeto com o registro inteiro) → `CqPcpRegistro`. Resposta que não é um registro = erro (nunca estado inventado). */
+function lerRetorno(modeloId: string, data: unknown): CqPcpRegistro {
+  if (!data || typeof data !== "object" || Array.isArray(data) || !("id" in data) || !("linhas" in data)) throw new Error("cq_pcp_retorno_invalido");
+  return montarRegistro(modeloId, data as RegistroCru);
+}

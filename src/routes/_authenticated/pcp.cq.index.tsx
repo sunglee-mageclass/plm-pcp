@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Ruler } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CqPcpDetail } from "@/components/pcp/CqPcpDetail";
+import { Indisponivel } from "@/components/pcp/cq-pcp-detail/Indisponivel";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { FilterButton, SearchToggle } from "@/components/shared/filters";
@@ -12,7 +14,7 @@ import { ModeloFotoHoverRow, ModeloResumoLinhaMobile } from "@/components/shared
 import { SkeletonTableRow } from "@/components/shared/Skeletons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
-import { useCqPcpLista } from "@/hooks/useCqPcpLista";
+import { useCqPcpLista, type ModeloDoCq } from "@/hooks/useCqPcpLista";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
 import { agrupar, filtrar, type CqPcpAgrupamento, type CqPcpItem } from "@/lib/cq-pcp";
@@ -20,7 +22,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 
 // Lista PCP › CQ (Deploy F): os produtos que JÁ foram recebidos na Expedição, para conferir as medidas da peça. O portão de permissão (`producao_cq_pcp`) e o
 // `<Outlet />` estão em `pcp.cq.tsx`; a carga (e a regra de quem entra) em `useCqPcpLista`; a regra de filtrar/agrupar em `@/lib/cq-pcp`.
-// A ficha (Sheet) abre por `?modelo=<id>` na URL: clicar numa linha só põe o id lá; quem monta o Sheet lê o mesmo parâmetro.
+// A ficha (Sheet "Medidas da Peça", `CqPcpDetail`) abre por `?modelo=<id>` na URL: clicar numa linha só põe o id lá; esta tela lê o mesmo parâmetro e monta o Sheet.
 export const Route = createFileRoute("/_authenticated/pcp/cq/")({
   validateSearch: (s: Record<string, unknown>): { modelo?: string } => ({
     modelo: typeof s.modelo === "string" && s.modelo ? s.modelo : undefined,
@@ -90,8 +92,19 @@ function CqPcpListaPage() {
     setFCategoria([]);
     setFSubcategoria([]);
   };
-  // Abrir a ficha = pôr o id do modelo na URL (os outros parâmetros ficam).
+  // Abrir a ficha = pôr o id do modelo na URL (os outros parâmetros ficam); fechar = tirar só ele.
   const abrirFicha = (modeloId: string) => void navigate({ search: (prev) => ({ ...prev, modelo: modeloId }) });
+  const fecharFicha = () => void navigate({ search: (prev) => ({ ...prev, modelo: undefined }) });
+
+  // A ficha aberta: o item e o modelo de AGORA (a ficha recebe o `rev` novo quando outra pessoa grava). Se o produto SAI da lista com a ficha aberta (a Expedição foi desfeita) ou a
+  // releitura da lista falha, a ficha NÃO pode sumir (quem digitou perderia tudo): segue com o último item visto DESTE id, e o servidor recusa o gravar com a mensagem certa.
+  // O último só vale para o id aberto: fechar ou trocar de produto o esquece (nunca mostra o produto anterior no lugar do pedido). Escrever no ref aqui é idempotente.
+  const ultimaFicha = useRef<{ id: string; item: CqPcpItem; modelo: ModeloDoCq } | null>(null);
+  const itemAberto = aberto ? itens.find((i) => i.modeloId === aberto) : undefined;
+  const modeloAberto = aberto ? modelos.get(aberto) : undefined;
+  if (aberto && itemAberto && modeloAberto) ultimaFicha.current = { id: aberto, item: itemAberto, modelo: modeloAberto };
+  else if (ultimaFicha.current && ultimaFicha.current.id !== aberto) ultimaFicha.current = null;
+  const ficha = aberto && ultimaFicha.current?.id === aberto ? ultimaFicha.current : null;
 
   return (
     <div className="container mx-auto space-y-6 p-3 sm:p-6">
@@ -227,8 +240,10 @@ function CqPcpListaPage() {
         ))
       )}
 
-      {/* Tarefa 14: aqui entra o Sheet da ficha (`CqPcpDetail`), aberto por `aberto` (o `?modelo=` da URL) com `modelos.get(aberto)`; ao fechar, tira `modelo` da URL. */}
-      {aberto && null}
+      {/* A ficha: `key` = uma ficha nova por produto (o digitado de um não vai para o outro). Lista ainda carregando ou com erro = espera (o erro já está na tela); lista carregada
+          sem esse produto = o aviso "indisponível" com Voltar. */}
+      {aberto && ficha && <CqPcpDetail key={aberto} item={ficha.item} modelo={ficha.modelo} onClose={fecharFicha} />}
+      {aberto && !ficha && !carregando && !erro && <Indisponivel onClose={fecharFicha} />}
     </div>
   );
 }
