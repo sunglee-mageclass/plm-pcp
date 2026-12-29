@@ -45,7 +45,9 @@ Também: `tests/integration/exp-trava-helpers.ts` (`payloadDaTela`/`salvaServico
     - `explosao-baixa-tela`: o caso "4 avisos" tinha CQ Pré confirmado em produto interno ⇒ agora a Explosão abre TRAVADA (é o pedido). Virou "3 avisos (CQ Pré pendente)" + novo caso "interno confirmado abre travado (aviso, lápis/Reenviar/Devolver desligados, nada vai ao banco)" + o caso dos 4 avisos conferido como REVENDA. 55/55.
     - `camada-c4-explosao-f6a`: o teste "cad falha" injetava 1 falha na tabela `cad`; a leitura da trava também lê `cad` ao montar e consumia a falha. Agora injeta 2 só para `cad`. 14/14.
     - `fechamento-ui`: regex do tipo `MotivoSomenteLeitura` ganhou `"exp_trava"`. `etapas-salvar-rapida-payload`: confere a nova forma (`const payload = blocoParaPayload(b)` + `comLidosSeTravado`). 51/51 nos dois.
-  - Depois dos ajustes: 26 arquivos relevantes (todos os que leem Manual/docs, `exp-trava`, `explosao-baixa-tela`, `fechamento-ui`, `etapas-salvar-rapida-payload`, `camada-c4-explosao-f6a`) = **427/427 verdes**.
+  - Depois dos ajustes, em duas rodadas separadas (a 1ª versão deste relatório dizia que uma só rodada cobria os leitores do Manual: estava ERRADA, o filtro não casou e eles não tinham rodado):
+    - os 4 arquivos corrigidos + `exp-trava` + os `erro-mensagem*` = 26 arquivos, **427/427 verdes**;
+    - os **25 arquivos de `tests/unit` que leem o Manual ou `docs/regras`** (lista por `grep -rlE 'lib/manual|docs/regras|manual/conteudo|pcp-expedicao'`), rodados DEPOIS da última edição do Manual: **25/25 arquivos, 636/636 testes verdes**.
 - `npm run build` OK; `npx tsc --noEmit 2>&1 | grep TS2304` vazio.
 
 ## Navegador (porta 5199, loja descartável "Loja Debugger 20261229-1527", usuários `dbg-editor-a/b`)
@@ -58,7 +60,7 @@ Semeei (SQL só na loja do palco) 6 produtos: A e B (interno confirmado), REV (r
 - **Painel do Dev (A):** aviso + 55 de 85 controles desligados e 5 avisos de seção; **Salvar mudando só o nome passou** e BOM/etiquetas/CAD ficaram idênticos.
 - **Desmarcar em outra aba:** editor-b desmarcou o B na ficha da Expedição; a tela de Serviços do editor-a destravou **sozinha em até 5 s (ao vivo, sem foco)** e ficou destravada ao disparar o retorno de foco (66 controles, 5 desligados = igual ao LIVRE). Depois do Desmarcar, **as 4 telas editam** (card 2/86 desligados como o LIVRE, Explosão Editar/Reenviar/Devolver ligados, Etapas PL = LIVRE).
 - **Confirmar com pré não finalizado (PRE):** o toast foi exatamente o `TEXTO_EXP_PRE`; o CQ seguiu `pendente`. (Com recebimento vazio, a recusa antiga "Conte ao menos uma peça…" vem primeiro, como no banco.)
-- **"Abrir na Expedição" para produto FORA da lista (ELARA):** o link do Serviços abre `/expedicao/cq/<id>`; a ficha abre com "Desmarcar confirmação" HABILITADO; o ELARA não aparece na lista (confirmado), e **Desmarcar funcionou** (toast "Confirmação desmarcada", Serviços do ELARA destravou). **Não precisei PARAR.** Obs.: foi o caso REPRODUZIDO na loja descartável; a Elara real (Ave Rara) não foi aberta nem tocada (não tenho login lá).
+- **"Abrir na Expedição" para produto FORA da lista (ELARA):** o link do Serviços abre `/expedicao/cq/<id>`; a ficha abre com "Desmarcar confirmação" HABILITADO; o ELARA não aparece na lista (confirmado), e **Desmarcar funcionou** (toast "Confirmação desmarcada", Serviços do ELARA destravou). **Não precisei PARAR.** Obs.: foi o caso REPRODUZIDO na loja descartável; a Elara real (Ave Rara) não foi aberta nem tocada (não tenho login lá). **Para cobrir a forma real:** li (só leitura, cópia local) a `BTCC0545 CALÇA ELARA`: interno, `enviado_cad` e `cad.enviado_corte` verdadeiros, CQ confirmado (Pós pendente), UM serviço até a costura ('PL', não destrinchado, enviada 100, recebida 0, defeito 0, `data_entregue` 09/10). Refiz o palco com essa forma exata (2ª loja descartável, também apagada): o link 'Abrir na Expedição' do Serviços abre a ficha, o produto NÃO está na lista e 'Desmarcar confirmação' está habilitado. A ficha (`expedicao.cq.$modeloId.tsx`) carrega por `modelos.id`/`cad.modelo_id`, sem o filtro da lista (nem `cqLiberado`/`enviado_corte`/pré finalizado).
 - Erros de console/rede: só o ruído conhecido (DialogTitle do Radix, logo bloqueado pelo ORB) e os 400 de negócio esperados (recusas traduzidas).
 - Limpeza: `./servidor.sh descer` (só o PID do vite 5199) e `./palco.sh apagar` (loja e 3 usuários); a 5190 do coordenador (PID 66607) não foi tocada. Prints em `debugger/prints/` com prefixo `e1-`…`e22-` (data 29/12 15:29–15:45).
 
@@ -78,4 +80,4 @@ Semeei (SQL só na loja do palco) 6 produtos: A e B (interno confirmado), REV (r
 - Não alterei o banco (nenhuma migration), nem o filtro da lista da Expedição, nem os "pontos abertos" do brief.
 - Não corrigi os 24 testes da BASE.
 - Não toquei no Corvo, no `progress.md` nem no `handoff.md`.
-- Não rodei `exp-trava`/`seg-*`/o resto da integração de novo na íntegra (só os 4 arquivos que alterei e o `exp-trava`, 38/38).
+- Não rodei `seg-*`/o resto da integração de novo na íntegra (só os arquivos que alterei e o `exp-trava`, reconferido ao fim: 38/38).
