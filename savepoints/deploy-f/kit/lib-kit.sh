@@ -411,7 +411,8 @@ db_init() {
   echo "banco alvo: $(db_alvo_seguro "$DB")$( [ "$MODO_ENSAIO" = "1" ] && echo '   [ENSAIO — não é produção]')"
 }
 
-resultado() { awk -v k="$2" '$1=="RESULTADO" && $2==k {print $3; exit}' <<<"$1"; }
+# Só vale a linha que COMEÇA na coluna 0 com "RESULTADO " (index==1): o awk ignora espaços à esquerda, e texto recuado (ex.: o bloco da contagem da trava, com nome de loja) não pode virar controle.
+resultado() { awk -v k="$2" 'index($0, "RESULTADO ") == 1 && $1=="RESULTADO" && $2==k {print $3; exit}' <<<"$1"; }
 
 confere_contagem() {
   local nome="$1" a="$2" d="$3" v

@@ -50,6 +50,8 @@ sit() { grep -q "^VEREDITO ok. situacao=$2 " "$1" || { echo "FALHOU: esperado si
 passo() { echo; echo "════════ $* ════════"; }
 espera_pare_motivo() { local pad="$1"; shift; if "$@" > "$SP/pare.txt" 2>&1; then tail -20 "$SP/pare.txt"; echo "FALHOU: deveria ter PARADO"; exit 1; elif grep -Eq "$pad" "$SP/pare.txt"; then grep -E "$pad" "$SP/pare.txt" | cut -c1-260 | head -2; echo "   [o PARE é o esperado, pelo motivo certo]"; else tail -12 "$SP/pare.txt" | cut -c1-240; echo "FALHOU: parou, mas por OUTRO motivo (esperado: $pad)"; exit 1; fi; }
 espera_pare() { if "$@" > "$SP/pare.txt" 2>&1; then cat "$SP/pare.txt" | tail -20; echo "FALHOU: deveria ter PARADO"; exit 1; else grep -E '^PARE|PARE:|^  PARE' "$SP/pare.txt" | cut -c1-260 | head -4; echo "   [o PARE é o esperado]"; fi; }
+# roda um comando do kit gravando a saída num arquivo; se ele falhar, o ensaio PARA aqui (um `| grep | cut` não pode engolir o código de saída, pois o grupo roda com pipefail desligado)
+roda() { local arq="$1" rc=0; shift; "$@" > "$arq" 2>&1 || rc=$?; if [ "$rc" != 0 ]; then tail -30 "$arq" | cut -c1-240; echo "FALHOU: $(basename "$1") saiu com código $rc"; exit 1; fi; }
 passa() { if "$@" > "$SP/passa.txt" 2>&1; then echo "   [passou, como esperado]"; else tail -20 "$SP/passa.txt"; echo "FALHOU: deveria ter passado"; exit 1; fi; }
 P0() { "$KIT_DIR/passo0.sh" --local-copia "$DB" "$@"; }
 IDA() { env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v70.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim "$@"; }
@@ -60,19 +62,23 @@ desmexe_fn() { sqlw "ALTER FUNCTION $1 COST 100"; }
 cnts() { sql1 "SELECT 'frente_cq_pcp=' || (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relname LIKE 'producao\_cq\_pcp%') || '/' || (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('_producao_cq_pcp_unico','_salvar_cq_pcp_core','salvar_cq_pcp','_reabrir_cq_pcp_core','reabrir_cq_pcp','fn_rebaixa_cq_pcp')) || ' exp_trava=' || (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('_exp_recebimento_confirmado_origem','_exp_recebimento_confirmado','_exp_trava_exigir','_exp_pre_finalizado','_exp_explosao_retrato','fn_exp_trava_servico','fn_exp_trava_origem','fn_exp_trava_devolucao','fn_exp_trava_modelo_etiquetas')) || '/' || (SELECT count(*) FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\_zz\_exp\_trava\_%')"; }
 estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | tr '\n' ' ' | sed 's/RESULTADO //g'; echo; }
 
+# O ensaio vale para o HEAD que o cabeçalho mostra: recusa rodar com o kit ou as fontes alterados e não commitados (a única exceção é o próprio ENSAIO-SAIDA.txt).
+SUJO="$(git -C "$ROOT_DIR" status --porcelain -- savepoints/deploy-f/kit supabase src tests docs/regras | grep -v 'savepoints/deploy-f/kit/ENSAIO-SAIDA.txt' || true)"
+[ -z "$SUJO" ] || { echo "PARE: há alterações NÃO commitadas no kit ou nas fontes; commite antes de ensaiar (o cabeçalho do ENSAIO-SAIDA.txt tem de mostrar o HEAD que foi ensaiado):" >&2; printf '%s\n' "$SUJO" | head -10 >&2; exit 2; }
 {
   set +o pipefail   # os greps de relatório abaixo podem não achar nada; o status do ensaio vem das conferências (exit 1) e do PIPESTATUS do grupo
   echo "ENSAIO do Deploy F (71º) — $(date '+%Y-%m-%d %H:%M:%S') — banco $DB (cópia local, NÃO é produção)"
-  echo "git: $(git -C "$KIT_DIR" rev-parse --short=8 HEAD) em $(git -C "$KIT_DIR" rev-parse --abbrev-ref HEAD); pins: $("$KIT_DIR/repin.sh" --check 2>&1 | tail -1)"
+  echo "git: HEAD $(git -C "$KIT_DIR" rev-parse --short=8 HEAD) em $(git -C "$KIT_DIR" rev-parse --abbrev-ref HEAD) — kit e fontes SEM alterações não commitadas; commits depois deste HEAD só podem mexer neste arquivo e no relatório (git diff --stat <este HEAD>..HEAD); pins: $("$KIT_DIR/repin.sh" --check 2>&1 | tail -1)"
   echo "postgres (prévia 5190): só leitura aqui; este ensaio só escreve em $DB."
 
   passo "1. Passo 0 completo (esperado: PRE-IDA; 9 md5 de ANTES; base70 inteiro; contagens 0/0/0/0/0/0 e 0/0; exp_trava_passo0 mostrada)"
   P0 > "$SP/p0-1.txt" 2>&1 || { tail -30 "$SP/p0-1.txt"; echo FALHOU; exit 1; }
   grep -E '^(OK git|RESULTADO (objetos_do_deploy|cadeia_casa|base70_|md5_redef_|situacao|posicao|seg_)|OK    |INFO  |  OK |  AVISO|VEREDITO| \(TOTAL\))' "$SP/p0-1.txt" | cut -c1-230
   sit "$SP/p0-1.txt" PRE-IDA
-  grep -q '^RESULTADO base70_falhas 0$' "$SP/p0-1.txt" && echo "   CONFERE: o 70º inteiro (base70) sem nenhuma falha"
-  [ "$(grep -c '^RESULTADO md5_redef_[0-9] ANTES ' "$SP/p0-1.txt")" = "9" ] && echo "   CONFERE: as 9 funções que o F redefine estão no md5 de ANTES (a 1ª, _explosao_check_rev, também: medida independente)"
-  grep -q '(TOTAL)' "$SP/p0-1.txt" && echo "   CONFERE: a contagem informativa da trava (exp_trava_passo0) foi mostrada"
+  echo "-- contagem informativa da trava (exp_trava_passo0), como o Passo 0 a mostra --"; awk '/^== exp_trava_passo0/{p=1;next} /^$/{p=0} p' "$SP/p0-1.txt" | cut -c1-200 | head -14
+  grep -q '^RESULTADO base70_falhas 0$' "$SP/p0-1.txt" && echo "   CONFERE: o 70º inteiro (base70) sem nenhuma falha" || { echo "FALHOU: o 70º inteiro (base70) sem nenhuma falha"; exit 1; }
+  [ "$(grep -c '^RESULTADO md5_redef_[0-9] ANTES ' "$SP/p0-1.txt")" = "9" ] && echo "   CONFERE: as 9 funções que o F redefine estão no md5 de ANTES (a 1ª, _explosao_check_rev, também: medida independente)" || { echo "FALHOU: as 9 funções que o F redefine estão no md5 de ANTES (a 1ª, _explosao_check_rev, também: medida independente)"; exit 1; }
+  grep -q '(TOTAL)' "$SP/p0-1.txt" && echo "   CONFERE: a contagem informativa da trava (exp_trava_passo0) foi mostrada" || { echo "FALHOU: a contagem informativa da trava (exp_trava_passo0) foi mostrada"; exit 1; }
   echo "   contagens: $(cnts)"
   retrato "$SP/r0.tsv"
 
@@ -89,8 +95,14 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   echo "   (com o md5 vivo no ambiente, como quem LEU o texto: passa, com AVISO)"
   passa env KIT_LI_DESMARCAR_CQ_CORE_MD5="$MD5L" "$KIT_DIR/passo0.sh" --local-copia "$DB"; grep -E 'AVISO: _desmarcar_cq_core|ACEITO' "$SP/passa.txt" | cut -c1-200 | head -2
   desmexe_fn 'public._desmarcar_cq_core(uuid)'
-  echo "-- excluir_cad (função de AVISO) alterada: só avisa, segue --"
-  mexe_fn 'public.excluir_cad(uuid)'; passa P0; grep -E 'AVISO: função excluir_cad' "$SP/passa.txt" | cut -c1-200 | head -1; desmexe_fn 'public.excluir_cad(uuid)'
+  echo "-- as 6 funções 'não chamadas, mas cujas escritas disparam os gatilhos da 999920' alteradas, uma de cada vez: PARE pelo motivo certo (ruling kit-I1) --"
+  for fn in 'public.desmarcar_cq(uuid)' 'public.desmarcar_cq_pos(uuid)' 'public._voltar_cq_para_servico_core(uuid)' 'public.voltar_cq_para_servico(uuid)' 'public.excluir_cad(uuid)' 'public.salvar_terceirizados(uuid,jsonb,text,jsonb)'; do
+    nm="${fn#public.}"; nm="${nm%%(*}"
+    echo "   $nm:"; mexe_fn "$fn"; espera_pare_motivo "função que o F chama \\($nm\\) está OUTRO" P0; desmexe_fn "$fn"
+  done
+  echo "-- função de AVISO (voltar_modelo_desenvolvimento) alterada: só avisa, segue --"
+  mexe_fn 'public.voltar_modelo_desenvolvimento(uuid)'; passa P0; grep -E 'AVISO: função voltar_modelo_desenvolvimento' "$SP/passa.txt" | cut -c1-200 | head -1; desmexe_fn 'public.voltar_modelo_desenvolvimento(uuid)'
+  grep -q 'AVISO: função voltar_modelo_desenvolvimento' "$SP/passa.txt" && echo "   CONFERE: AVISO (não PARE) para função de nível AVISO" || { echo "FALHOU: faltou o AVISO de voltar_modelo_desenvolvimento"; exit 1; }
   echo "-- tabela de public SEM RLS antes da ida (PARE antes de gravar) --"
   sqlw "CREATE TABLE public.ensaio_sem_rls (id int)"; espera_pare P0; sqlw "DROP TABLE public.ensaio_sem_rls"
   retrato "$SP/r0c.tsv"; igual "$SP/r0.tsv" "$SP/r0c.tsv" "os controles negativos foram desfeitos"
@@ -108,12 +120,13 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   P0 > "$SP/p0-forja.txt" 2>&1 || { tail -20 "$SP/p0-forja.txt"; echo "FALHOU: o Passo 0 com a loja de nome forjado deveria passar (a lista foi limpa)"; exit 1; }
   grep -E '^LISTA acessorio_difere' "$SP/p0-forja.txt" | cut -c1-170 | head -1
   [ "$(grep -c '^RESULTADO situacao ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO situacao PRE-IDA$' "$SP/p0-forja.txt" || { echo "FALHOU: o nome forjado criou/alterou a linha RESULTADO situacao"; exit 1; }
-  grep -q 'loja=Loja Forja RESULTADO situacao POS-IDA | x RESULTADO base70_falhas 0 RESULTADO m999900 DEPOIS' "$SP/p0-forja.txt" || { echo "FALHOU: o nome da loja não saiu numa linha só (limpador do SQL)"; exit 1; }
+  grep -q 'loja=Loja Forja RESULTADO situacao POS-IDA | x RESULTADO base70_falhas 0 RESULTADO m999900 DEPOIS' "$SP/p0-forja.txt" && echo "   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova)" || { echo "FALHOU: o nome da loja não saiu numa linha só (limpador do SQL)"; exit 1; }
   sit "$SP/p0-forja.txt" PRE-IDA
   [ "$(grep -c '^RESULTADO base70_falhas ' "$SP/p0-forja.txt")" = "1" ] && [ "$(grep -c '^RESULTADO m999900 ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO m999900 ANTES$' "$SP/p0-forja.txt" || { echo "FALHOU: linha de controle forjada na saída do Passo 0"; exit 1; }
   echo "   (linhas do Passo 0 que citam a loja forjada: $(grep -c 'Forja' "$SP/p0-forja.txt") — todas recuadas ou dentro da LISTA, nenhuma começando em RESULTADO)"
-  ! grep -q '^[^ ].*Forja' "$SP/p0-forja.txt" || grep '^[^ ].*Forja' "$SP/p0-forja.txt" | cut -c1-30 | sort -u | head -3
-  echo "   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova); situacao continua PRE-IDA"
+  echo "   (linhas que citam a loja forjada na coluna 0 — só a LISTA pode aparecer:)"; grep '^[^ ].*Forja' "$SP/p0-forja.txt" | cut -c1-34 | sort -u | head -3
+  [ "$(grep '^[^ ].*Forja' "$SP/p0-forja.txt" | grep -vc '^LISTA ')" = "0" ] && echo "   CONFERE: fora da LISTA nenhuma linha da coluna 0 cita a loja forjada" || { echo "FALHOU: linha da coluna 0 (fora da LISTA) cita a loja forjada"; exit 1; }
+  echo "   (a contagem da trava mostrada nesta rodada, com a loja forjada, recuada:)"; awk '/^== exp_trava_passo0/{p=1;next} /^$/{p=0} p' "$SP/p0-forja.txt" | cut -c1-200 | head -12
   sqlw "UPDATE public.tenants SET nome = '$F_ESQ' WHERE id = '$F_TID'"
   sqlw "UPDATE public.produtos_acabados SET grupo_id = '$F_GRUPO' WHERE id = '$F_PID'"
   # (B) CAMADA DO SHELL, sem confiar no SQL: um `psql` de mentira acrescenta uma linha forjada à saída do passo0.sql (como se o limpador do SQL tivesse falhado). Cada uma tem de dar PARE.
@@ -128,11 +141,16 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
     echo "   forja: $forja"
     espera_pare_motivo "$motivo" env PATH="$SP/shim:$PATH" FORJA="$forja" "$KIT_DIR/passo0.sh" --local-copia "$DB"
   done
+  echo "   (o leitor resultado() do lib-kit.sh só aceita RESULTADO na COLUNA 0: linha recuada não vale)"
+  LV="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; resultado "$(printf '    RESULTADO situacao FORJADA\nRESULTADO situacao REAL')" situacao ) )"
+  [ "$LV" = "REAL" ] && echo "   CONFERE: resultado() ignorou a linha recuada e leu a da coluna 0 (REAL)" || { echo "FALHOU: resultado() leu '$LV'"; exit 1; }
+  LV2="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; resultado "$(printf '    RESULTADO situacao FORJADA')" situacao ) )"
+  [ -z "$LV2" ] && echo "   CONFERE: só linha recuada => resultado() não devolve nada" || { echo "FALHOU: resultado() leu '$LV2' de uma linha recuada"; exit 1; }
   sql1 "SELECT nome FROM public.tenants WHERE id = '$F_TID'" | grep -qxF "$F_NOME" || { echo "FALHOU: não restaurei o nome da loja"; exit 1; }
   retrato "$SP/r0d.tsv"; igual "$SP/r0.tsv" "$SP/r0d.tsv" "o teste anti-forja foi desfeito"
 
   passo "2. Backup completo (pg_dump no container; grava a lista de funções do anon)"
-  "$KIT_DIR/backup.sh" --local-copia "$DB" 2>&1 | grep -v '^##' | sed "s#$BKP#<bkp>#g" | cut -c1-220
+  roda "$SP/bk1.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -v '^##' "$SP/bk1.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-220
   BKP_ATUAL="$(ls -1d "$BKP"/2* | tail -1)"
   echo "   anon-exec-antes.txt: $(grep -c . "$BKP_ATUAL/anon-exec-antes.txt") função(ões); estado.txt: $(tr '\n' ' ' < "$BKP_ATUAL/estado.txt" | cut -c1-200)"
 
@@ -148,13 +166,13 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   echo "   TEMPO DA IDA INTEIRA (4 migrations + 4 releituras do Passo 0 + conferência final, sem disputa): $(awk -v a="$T0" -v b="$T1" 'BEGIN{printf "%.1f", b-a}') s"
   echo "   Soma só das migrations: $(grep -E '^<<< 2026' "$SP/ida1.txt" | sed -E 's/.*levou ([0-9.]+) s.*/\1/' | awk '{s+=$1} END{printf "%.2f", s}') s"
   grep -q 'Digite SIM\|confirmando automaticamente' "$SP/ida1.txt" && echo "   (confirmação 'SIM' passou pelo --sim, só em ensaio)"
-  grep -q 'RECARREGAR\|recarregar a página' "$SP/ida1.txt" && echo "   CONFERE: a ida avisa que é preciso RECARREGAR a página depois do site"
+  grep -q 'RECARREGAR\|recarregar a página' "$SP/ida1.txt" && echo "   CONFERE: a ida avisa que é preciso RECARREGAR a página depois do site" || { echo "FALHOU: a ida avisa que é preciso RECARREGAR a página depois do site"; exit 1; }
 
   passo "4. Conferências depois da ida (POS-IDA; contagens 4/6/9/4/1/1 e 9/4; segurança pós-ida; 9 md5 de DEPOIS)"
   P0 > "$SP/p0-2.txt" 2>&1 || { tail -30 "$SP/p0-2.txt"; echo FALHOU; exit 1; }
   grep -E '^(OK seguranca|RESULTADO (md5_redef_|seg_|situacao|posicao))' "$SP/p0-2.txt" | cut -c1-230
   sit "$SP/p0-2.txt" POS-IDA
-  [ "$(grep -c '^RESULTADO md5_redef_[0-9] DEPOIS ' "$SP/p0-2.txt")" = "9" ] && echo "   CONFERE: as 9 funções estão no md5 de DEPOIS"
+  [ "$(grep -c '^RESULTADO md5_redef_[0-9] DEPOIS ' "$SP/p0-2.txt")" = "9" ] && echo "   CONFERE: as 9 funções estão no md5 de DEPOIS" || { echo "FALHOU: as 9 funções estão no md5 de DEPOIS"; exit 1; }
   echo "   contagens: $(cnts)"
   [ "$(cnts)" = "frente_cq_pcp=4/6 exp_trava=9/4" ] || { echo "FALHOU: contagens"; exit 1; }
   echo "   authenticated em producao_cq_pcp (INSERT/UPDATE/DELETE/TRUNCATE): $(sql1 "SELECT has_table_privilege('authenticated','public.producao_cq_pcp','INSERT')::text || ' ' || has_table_privilege('authenticated','public.producao_cq_pcp','UPDATE')::text || ' ' || has_table_privilege('authenticated','public.producao_cq_pcp','DELETE')::text || ' ' || has_table_privilege('authenticated','public.producao_cq_pcp','TRUNCATE')::text")"
@@ -186,7 +204,7 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
     # shellcheck disable=SC1091
     . "$KIT_DIR/lib-kit.sh"; MODO_ENSAIO=1
     echo "-- positivo: a relação existe no cache (o REST local lê a base 'postgres', onde a frente está viva) --"
-    prova_embed_http "http://127.0.0.1:54321" "$ANON_DEMO" && echo "   CONFERE: prova positiva (retorno 0)"
+    prova_embed_http "http://127.0.0.1:54321" "$ANON_DEMO" && echo "   CONFERE: prova positiva (retorno 0)" || { echo "FALHOU: prova positiva (retorno 0)"; exit 1; }
     echo "-- negativo: relação inexistente = PGRST200 = NÃO recarregou → PARE (5 tentativas, sem espera em ensaio) --"
     prova_embed_http "http://127.0.0.1:54321" "$ANON_DEMO" "id,relacao_que_nao_existe_xyz(id)" 2>&1 | tail -2 | cut -c1-230 || true
     prova_embed_http "http://127.0.0.1:54321" "$ANON_DEMO" "id,relacao_que_nao_existe_xyz(id)" > /dev/null 2>&1 && { echo "FALHOU: a prova negativa deveria dar PARE"; exit 1; } || echo "   CONFERE: prova negativa (retorno ≠ 0)"
@@ -217,7 +235,7 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   cp "$SP/dist-limpo/a.js" "$SP/dist-host/a.js"; printf 'const o="https://abcdefghij0123456789.supabase.co";\n' > "$SP/dist-host/b.js"
   cp "$SP/dist-limpo/a.js" "$SP/dist-srv/a.js"; printf 'const n="sb_secret_ABCDEFGHIJKLMNOPQRSTUVWX";\n' > "$SP/dist-srv/b.js"
   limpo() { ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; confere_dist_so_publico "$ENVF" "$1" ); }
-  limpo "$SP/dist-limpo" 2>&1 | cut -c1-230
+  roda "$SP/limpo.txt" limpo "$SP/dist-limpo"; cut -c1-230 "$SP/limpo.txt"
   for d in dist-jwt dist-pg dist-host dist-srv; do
     if limpo "$SP/$d" > "$SP/lp.txt" 2>&1; then cat "$SP/lp.txt"; echo "FALHOU: $d deveria ter sido recusado"; exit 1; else echo "   CONFERE ($d): $(grep -E '^PARE' "$SP/lp.txt" | cut -c1-200 | head -1)"; fi
   done
@@ -238,7 +256,7 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   retrato "$SP/r2b.tsv"; igual "$SP/r2.tsv" "$SP/r2b.tsv" "a ida recusada não mexeu no banco"
 
   passo "9. RE-ida --re-ida --sim (por cima do NEUTRO; precisa de backup NOVO) → POS-IDA com retrato IDÊNTICO ao da 1ª ida"
-  "$KIT_DIR/backup.sh" --local-copia "$DB" 2>&1 | grep -E '^(OK estado|Marcador)' | sed "s#$BKP#<bkp>#g" | cut -c1-200
+  roda "$SP/bk2.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -E '^(OK estado|Marcador)' "$SP/bk2.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-200
   IDA --re-ida > "$SP/ida2.txt" 2>&1 || { tail -40 "$SP/ida2.txt"; echo "FALHOU: re-ida"; exit 1; }
   grep -E '^(── PASSO|   estado|=== OK|OK seguranca|OK    seguranca)' "$SP/ida2.txt" | cut -c1-200
   P0 > "$SP/p0-5.txt" 2>&1 || { tail -20 "$SP/p0-5.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-5.txt" POS-IDA
@@ -286,7 +304,7 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   passo "11. Volta + FAXINA só de ensaio (_down_drop em LIFO: 999930 → 999920 → 999900) → PRE-IDA com o catálogo IGUAL ao do passo 1"
   VOLTA > "$SP/volta3.txt" 2>&1 || { tail -30 "$SP/volta3.txt"; echo "FALHOU: volta"; exit 1; }; grep -E '^=== VOLTA' "$SP/volta3.txt"
   echo "   antes da faxina: $(cnts)"
-  "$KIT_DIR/gerar-estados.sh" --local-copia "$DB" --drops 2>&1 | grep -E '^(   _down_drop|OK|PARE)' | cut -c1-200
+  roda "$SP/drops.txt" "$KIT_DIR/gerar-estados.sh" --local-copia "$DB" --drops; grep -E '^(   _down_drop|OK|PARE)' "$SP/drops.txt" | cut -c1-200
   echo "   depois da faxina: $(cnts)"
   [ "$(cnts)" = "frente_cq_pcp=0/0 exp_trava=0/0" ] || { echo "FALHOU: sobrou objeto da frente depois da faxina"; exit 1; }
   P0 > "$SP/p0-8.txt" 2>&1 || { tail -20 "$SP/p0-8.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-8.txt" PRE-IDA
@@ -294,7 +312,7 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   echo "   md5 devolvidos: salvar_config_loja $(md5fn 'public.salvar_config_loja(uuid,jsonb,jsonb,boolean)' | cut -c1-8) (esperado e7133f6e), _auditoria_numjson_ok $(md5fn 'public._auditoria_numjson_ok(text,text)' | cut -c1-8) (esperado 9f2df315), salvar_cq $(md5fn 'public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)' | cut -c1-8) (esperado a8a4e389)"
 
   passo "12. Ida de novo (do PRE-IDA, com backup novo) → POS-IDA idêntico ao da 1ª ida"
-  "$KIT_DIR/backup.sh" --local-copia "$DB" 2>&1 | grep -E '^(OK estado|Marcador)' | sed "s#$BKP#<bkp>#g" | cut -c1-200
+  roda "$SP/bk3.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -E '^(OK estado|Marcador)' "$SP/bk3.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-200
   IDA > "$SP/ida4.txt" 2>&1 || { tail -40 "$SP/ida4.txt"; echo "FALHOU: ida final"; exit 1; }
   grep -E '^(=== OK|OK seguranca|OK    seguranca)' "$SP/ida4.txt" | cut -c1-200
   P0 > "$SP/p0-9.txt" 2>&1 || { tail -20 "$SP/p0-9.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-9.txt" POS-IDA

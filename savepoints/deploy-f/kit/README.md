@@ -25,8 +25,11 @@ mesmos pins, backup, portão do site e ensaio. Este kit só vale para o banco qu
    aberta continua com o código antigo e esbarra na trava sem a mensagem explicativa. O `./ida.sh` mostra esse aviso na tela.
 5. **O que o kit mostra para você decidir:** a contagem informativa da trava (`exp_trava_passo0`: quantos modelos já estão com recebimento
    confirmado e vão ficar com as etapas anteriores travadas). **Ela nunca para o kit**; é só para você saber quem vai notar.
-6. **Conferências no site novo** (o Claude e você): abrir `/pcp/cq` e ver a tela carregar (sem "relationship not found"); salvar e reabrir um CQ do PCP;
-   com um modelo de recebimento confirmado, ver que Serviços/Explosão aparecem travados e que desconfirmar destrava; Auditoria mostra as medidas do CQ do PCP.
+6. **Conferências no site novo — em PRODUÇÃO são SÓ VISUAIS.** Abrir `/pcp/cq` e ver a tela carregar (sem "relationship not found"); abrir um produto com
+   recebimento **confirmado** e ver a tela **travada** (Serviços e Explosão) com o aviso; abrir a Auditoria e ver que as medidas do CQ do PCP aparecem.
+   **⚠️ NUNCA, em produção, desconfirmar um produto, nem salvar ou reabrir o CQ do PCP em produto real.** Motivo: **desconfirmar sobrescreve a grade real,
+   tira o "Lançado" e mexe na Integração** (é uma ação de verdade, não um teste); salvar/reabrir CQ do PCP também grava dado real da loja. Esses fluxos
+   (desconfirmar destrava as etapas; salvar e reabrir) **já foram provados na prévia e pelo Debugger**; no ar a conferência é só olhar.
 7. **Pergunta ao dono (MENOR 3 da revisão, não bloqueia):** o histórico do modelo (`historico_modelo`) mostra as medidas do CQ do PCP a quem não tem a
    página? **A = sim** (igual à Expedição/Oficina; é como está) ou **B = esconder** (exige migration nova, fica para depois).
 
@@ -35,6 +38,9 @@ Volta na ordem inversa e **nenhum dado se perde**: (1) o **site** volta ao 70º 
 versão ativa e **só depois** mexe no banco (`--site-voltou-no-painel` se o site já voltou); se o site novo nem chegou a ser publicado, já está no 70º e segue; (2) `999930_down → 999920_down → 999910_down → 999900_down`.
 A volta deixa o banco **NEUTRO** (`VOLTOU`): a tabela e as funções do F **ficam**, mas os gatilhos viram "passa-direto" (a trava das etapas anteriores
 desliga e o CQ do PCP deixa de rebaixar). Os dados da tabela `producao_cq_pcp` e a config `cq_pcp_pp` não são apagados.
+**Voltar para ANTES do 70º** (o `./volta.sh` do kit do 70º) **só roda pela worktree `deploy-e`** (`.claude/worktrees/deploy-e/savepoints/deploy-e/kit/`); esta worktree (`deploy-f`) não serve para isso (e
+nunca rode o `./repin.sh` do kit do 70º daqui). **NÃO apague a worktree `deploy-e` até o 71º estar conferido no ar.** Com o 71º no ar, o Passo 0 **do 70º** dá `INESPERADO` — **isso é esperado**
+(o banco já está à frente da cadeia do 70º), não é defeito.
 **Depois de uma volta**, `./ida.sh` recusa ir de novo por cima: é decisão do coordenador; se ele mandar, `./ida.sh --re-ida` (pede a palavra `RE-IDA` e um
 backup novo). O kit **nunca** roda os `_down_drop` (faxina; ordem provada no ensaio).
 
@@ -85,11 +91,13 @@ O Passo 0 **acumula** os motivos de PARE (não para no 1º) e só então dá o v
 
    ⚠️ `_explosao_check_rev` **nunca foi fixada em produção**: o `8ebef8fd…` foi medido só na cópia local (70º puro). O 1º `./passo0.sh` real é a
    medida: se disser `OUTRO`, **PARE e leve ao coordenador** (nada foi gravado).
-3. **23 funções que o F chama sem redefinir**: **PARE** se o md5 for diferente (9: `_cq_liberado`, `_audit_acao`, `fn_audit`, `_seg_exige_pagina`,
-   `_exige_modulos`, `user_can_view` `643c9aa7…`, `fn_seg_loja_fk`, `_wipe_tenant_core`, `_grupo_eh_acessorio`); **LER** (1: `_desmarcar_cq_core`
+3. **23 funções que o F chama (ou cujas escritas disparam os gatilhos) sem redefinir**: **PARE** se o md5 for diferente (**15**: `_cq_liberado`, `_audit_acao`, `fn_audit`, `_seg_exige_pagina`,
+   `_exige_modulos`, `user_can_view` `643c9aa7…`, `fn_seg_loja_fk`, `_wipe_tenant_core`, `_grupo_eh_acessorio` **e** as 6 que a 999920 dispara por escrita: `desmarcar_cq`,
+   `desmarcar_cq_pos`, `_voltar_cq_para_servico_core`, `voltar_cq_para_servico`, `excluir_cad`, `salvar_terceirizados` — ruling kit-I1; md5 novo = ler o texto vivo antes de repinar); **LER** (1: `_desmarcar_cq_core`
    `47888f082026a4f87d0761427af28448`, a única saída da trava): md5 diferente **bloqueia** até alguém ler o texto vivo
-   (`SELECT pg_get_functiondef('public._desmarcar_cq_core(uuid)'::regprocedure)`) e rodar com `KIT_LI_DESMARCAR_CQ_CORE_MD5=<md5 lido>`;
-   **AVISO** (13: só avisa, a produção pode ter comentário diferente). `get_user_tenant_id()`: só a existência (não há md5 fixado em nenhum arquivo).
+   (`SELECT pg_get_functiondef('public._desmarcar_cq_core(uuid)'::regprocedure)`) e rodar com `export KIT_LI_DESMARCAR_CQ_CORE_MD5=<md5 lido>` **na mesma janela do terminal**
+   (a variável vale para `./passo0.sh`, `./ida.sh`, `./portao-site.sh` e `./portao-site.sh --no-ar`, que rodam o Passo 0 por dentro);
+   **AVISO** (7: `_salvar_cq_core`, `_reverter_corte_tecido_core`, `salvar_explosao`, `baixar_estoque_tecido_corte`, `_salvar_cad_completo_core`, `voltar_modelo_desenvolvimento`, `_aplicar_sim_no_modelo_core`: só avisa, a produção pode ter comentário diferente). `get_user_tenant_id()`: só a existência (não há md5 fixado em nenhum arquivo).
 4. **Locale** (6 valores: provider/collate/ctype/datlocale/`lower_pt`/trad; qualquer diferença da cópia = PARE; o `lower` unicode é só INFO).
 5. **Realtime**: o papel do kit precisa poder alterar a publicação `supabase_realtime` (superuser, dono ou membro do dono) = senão PARE.
 6. **Contagens**: antes `0/0/0/0/0/0` e `0/0`; depois `4/6/9/4/1/1` e `9/4`. **Acessório** PA/PI sem divergência (INFO). `exp_trava_passo0.sql`

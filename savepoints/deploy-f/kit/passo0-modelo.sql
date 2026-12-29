@@ -87,13 +87,13 @@ WITH c(sig, nivel, aceitos) AS (VALUES
   ('public.baixar_estoque_tecido_corte(uuid,integer)', 'AVISO', ARRAY['c30f6bd022e767ae34b686b765a41b59']),
   ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'AVISO', ARRAY['a2770de6fd9b977e923df8ee86d8c52d']),
   ('public.voltar_modelo_desenvolvimento(uuid)', 'AVISO', ARRAY['1c032fe33f9ca7b6c8433e27700c4f3a']),
-  ('public.excluir_cad(uuid)', 'AVISO', ARRAY['a1e9336258c76ca1fc266c6313dcba4f']),
+  ('public.excluir_cad(uuid)', 'PARE', ARRAY['a1e9336258c76ca1fc266c6313dcba4f']),
   ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', 'AVISO', ARRAY['3b665f6b4fe47366cf785a119106541d']),
-  ('public.desmarcar_cq(uuid)', 'AVISO', ARRAY['8f60caff1f81f138f7e94c8f422608e9']),
-  ('public.desmarcar_cq_pos(uuid)', 'AVISO', ARRAY['fe4290b5047b7e901f105ac310788e5e']),
-  ('public._voltar_cq_para_servico_core(uuid)', 'AVISO', ARRAY['263d1d86801f8d281776a8f50ad21f81']),
-  ('public.voltar_cq_para_servico(uuid)', 'AVISO', ARRAY['0864b68c5b72e7a3ad5962fe2436f76c']),
-  ('public.salvar_terceirizados(uuid,jsonb,text,jsonb)', 'AVISO', ARRAY['388454fc81028e43d60878fa75132db2'])),
+  ('public.desmarcar_cq(uuid)', 'PARE', ARRAY['8f60caff1f81f138f7e94c8f422608e9']),
+  ('public.desmarcar_cq_pos(uuid)', 'PARE', ARRAY['fe4290b5047b7e901f105ac310788e5e']),
+  ('public._voltar_cq_para_servico_core(uuid)', 'PARE', ARRAY['263d1d86801f8d281776a8f50ad21f81']),
+  ('public.voltar_cq_para_servico(uuid)', 'PARE', ARRAY['0864b68c5b72e7a3ad5962fe2436f76c']),
+  ('public.salvar_terceirizados(uuid,jsonb,text,jsonb)', 'PARE', ARRAY['388454fc81028e43d60878fa75132db2'])),
 v AS (SELECT sig, nivel, aceitos, CASE WHEN to_regprocedure(sig) IS NULL THEN NULL ELSE md5(pg_get_functiondef(to_regprocedure(sig))) END AS vivo FROM c)
 SELECT 'RESULTADO chamada_' || replace(split_part(split_part(sig, '(', 1), '.', 2), ' ', '') || ' '
        || CASE WHEN vivo IS NULL THEN 'AUSENTE' WHEN vivo = ANY (aceitos) THEN 'OK' ELSE 'OUTRO' END

@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy F (71º): SITE_REF + sha256 dos 15 arquivos SQL/passo0 + EXPECT além do 70º (e658713f).
-SITE_REF 938c9a02
+SITE_REF a30b8b75
 FILE supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql 2787215ca0cf697aa4bad0d66d5df6907e19284a23e0587c249ff83ba87cd06e
 FILE supabase/migrations/20261231999910_cq_pcp_auditoria_valores.sql a430d19648b3ee741034587fc4d6d96b51c4c7c10a7a7916927bfcfac8b92d79
 FILE supabase/migrations/20261231999920_cq_pcp_rebaixa_expedicao.sql f5e1329bf0b6f1f8868899a1ef7793f718aaf8a84d1f347190f2c8594d080e68
@@ -13,7 +13,7 @@ FILE supabase/rollback/20261231999920_cq_pcp_rebaixa_expedicao_down_drop.sql d63
 FILE supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down_drop.sql 32caf0af17f7a7aa004ae93aa5c748b7c78d02208de7c1a54a3cd5ba122f7a45
 FILE supabase/migrations/20261231999500_obrig_inicio_kanban.sql 68f0e9a20e88d7d89b3e176b4a4b4000411bc5fd7f70fe27a7f35a1f4f62e914
 FILE supabase/consultas/exp_trava_passo0.sql d6704a3f541fc2ad997a9530ee7530427b815f6f63e811280119f9c32f6f72db
-FILE savepoints/deploy-f/kit/passo0.sql a9c1683dc4656aaafce8dadacae0a9c6919cdb0c8618c5aa3ec2f4fb5153678d
+FILE savepoints/deploy-f/kit/passo0.sql ca096b83dcff8c3d04ecb7b71b408bb610b51ca40294beb0770aad805b00a779
 FILE savepoints/deploy-f/kit/retrato.sql 92155bce551ce3dba3a7597bfecad505b8306d3a8915226961dee8900734bc30
 EXPECT CLAUDE.md
 EXPECT package-lock.json
