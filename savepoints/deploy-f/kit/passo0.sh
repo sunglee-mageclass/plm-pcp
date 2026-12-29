@@ -44,6 +44,13 @@ OUT="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -q -At -v ON_ERRO
     pare "não consegui ler o estado do banco (conexão/SSL? SQL?)"
   }
 NORM="$(printf '%s\n' "$OUT" | sed -E 's/^psql:[^:]+:[0-9]+: INFO:[[:space:]]+//; s/^INFO:[[:space:]]+//' | grep -E '^(RESULTADO|DIFERENCA|DIFERENCA70|LISTA) ' || true)"
+# ── CONTRATO DA SAÍDA DO SQL (anti-forja) ── o SQL imprime texto livre da loja (nome, REF, grupo) e SQLERRM; passo0-modelo.sql os limpa de caracteres de controle,
+# mas o shell NÃO confia nisso: um texto com "\nRESULTADO situacao POS-IDA" viraria uma linha de controle. Por isso (1) cada chave RESULTADO aparece UMA vez só e
+# (2) situacao/posicao/direcao/m<chave> são escritas SÓ por este script (abaixo): se vierem do SQL, é forja (ou texto livre sem limpeza) = PARE.
+_DUPS="$(printf '%s\n' "$NORM" | awk '$1=="RESULTADO" {c[$2]++} END {for (k in c) if (c[k] > 1) print k}' | LC_ALL=C sort | head -5 | tr '\n' ' ')"
+[ -z "$_DUPS" ] || pare "a saída do SQL repete a(s) chave(s) RESULTADO: ${_DUPS}— linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado."
+_PROIB="$(printf '%s\n' "$NORM" | awk '$1=="RESULTADO" && ($2=="situacao" || $2=="posicao" || $2=="direcao" || $2 ~ /^m[0-9]+$/) {print $2}' | LC_ALL=C sort -u | head -5 | tr '\n' ' ')"
+[ -z "$_PROIB" ] || pare "a saída do SQL traz a(s) chave(s) ${_PROIB}— só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado."
 for _k in objetos_do_deploy cadeia_casa cadeia_mais_perto base70_objetos base70_falhas \
           md5_redef_1 md5_redef_2 md5_redef_3 md5_redef_4 md5_redef_5 md5_redef_6 md5_redef_7 md5_redef_8 md5_redef_9 \
           chamada_get_user_tenant_id desmarcar_cq_core_tira_confirmado locale realtime \
@@ -51,7 +58,7 @@ for _k in objetos_do_deploy cadeia_casa cadeia_mais_perto base70_objetos base70_
           lojas modelos controle_qualidade producao_terceirizados audit_log consultas_ativas transacoes_longas conexoes_abertas auditoria_15min auditoria_1h; do
   [ -n "$(printf '%s\n' "$NORM" | awk -v k="$_k" '$1=="RESULTADO" && $2==k {print "x"; exit}')" ] || pare "saída do Passo 0 sem RESULTADO '$_k'"
 done
-[ "$(printf '%s\n' "$NORM" | grep -c '^RESULTADO chamada_')" -ge 24 ] || pare "saída do Passo 0 com menos de 24 linhas 'chamada_' (esperadas 23 funções + get_user_tenant_id)"
+[ "$(printf '%s\n' "$NORM" | grep -c '^RESULTADO chamada_')" -eq 24 ] || pare "saída do Passo 0 sem EXATAMENTE 24 linhas 'chamada_' (esperadas 23 funções + get_user_tenant_id)"
 
 # resto da linha RESULTADO depois do nome (linhas com vários valores)
 resto() { awk -v k="$2" '$1=="RESULTADO" && $2==k { $1=""; $2=""; sub(/^ +/, ""); print; exit }' <<<"$1"; }
@@ -189,10 +196,11 @@ if [ -z "$MODO" ] && { [ "$SIT" = "PRE-IDA" ] || [ "$SIT" = "VOLTOU" ]; }; then
   echo "== exp_trava_passo0.sql (INFORMATIVA — o dono VÊ estes números antes da ida; nunca bloqueia o kit) =="
   roda_consulta "$EXPTRAVA_PASSO0_REL" ""
   if [ "$CONS_RC" != "0" ]; then
-    printf '%s\n' "$CONS_SAIDA" | tail -n 8 | cut -c1-260
+    printf '%s\n' "$CONS_SAIDA" | tail -n 8 | cut -c1-260 | sed 's/^/    /'
     anota_aviso "exp_trava_passo0.sql falhou com código $CONS_RC (erro de SQL/conexão): a contagem informativa não saiu; a ida pode seguir, mas o dono não viu os números."
   else
-    printf '%s\n' "$CONS_SAIDA" | grep -E 'TOTAL|internos|pre_nao|cortado|salvar_sem|loja|\|' | cut -c1-260 | head -40 || true
+    # texto livre (nome de loja/modelo): cada linha sai RECUADA (4 espaços) para que nenhuma comece em "RESULTADO"/"VEREDITO" e vire linha de controle para quem lê esta saída
+    printf '%s\n' "$CONS_SAIDA" | grep -E 'TOTAL|internos|pre_nao|cortado|salvar_sem|loja|\|' | cut -c1-260 | head -40 | sed 's/^/    /' || true
   fi
   echo
 fi

@@ -3,6 +3,7 @@
 # SÓ na cópia local (127.0.0.1:54422), SÓ em banco ensaio<algo>. NUNCA produção, nunca o banco `postgres` (é a prévia 5190), nunca ~/.sistrama/.
 # Sequência (selagem COM a 999930):
 #   1 passo0 → PRE-IDA, 9 md5 de ANTES, base70 inteiro, 0/0/0/0/0/0 e 0/0 · 1b controles negativos (função alterada, chamada alterada, estado parcial, tabela sem RLS)
+#   1c anti-forja do portão (nome de loja com quebra de linha + RESULTADO; 7 linhas forjadas no shell)
 #   2 backup completo · 3a ida com o site ≠ 70º → PARE, retrato IDÊNTICO · 3 ida → POS-IDA (tempo medido) · 4 conferências (4/6/9/4/1/1 e 9/4; segurança pós-ida)
 #   4b controles negativos em POS-IDA (anon, authenticated, RLS, estado parcial)
 #   5 prova do embed (forma, contra o REST local) · 6 portão do site em modo ensaio (cópia limpa, build, varredura de segredo no dist; lista branca com vazamento PLANTADO)
@@ -94,6 +95,41 @@ estado() { P0 --volta 2>&1 | grep -E '^RESULTADO (situacao|posicao|direcao) ' | 
   sqlw "CREATE TABLE public.ensaio_sem_rls (id int)"; espera_pare P0; sqlw "DROP TABLE public.ensaio_sem_rls"
   retrato "$SP/r0c.tsv"; igual "$SP/r0.tsv" "$SP/r0c.tsv" "os controles negativos foram desfeitos"
   P0 > "$SP/p0-1b.txt" 2>&1 || { tail -20 "$SP/p0-1b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1b.txt" PRE-IDA
+
+  passo "1c. ANTI-FORJA do portão: texto livre da loja com quebra de linha + \"RESULTADO situacao POS-IDA\" (o nome da loja, o REF e o grupo vão para a lista LISTA do Passo 0)"
+  # (A) DADO REAL: uma loja com o nome forjado e 1 produto cujo grupo difere do da categoria (entra na lista LISTA do Acessório). O SQL limpa o texto; o portão não pode ser enganado.
+  ACE="$(sql1 "SELECT id FROM public.grupos_produto WHERE public._grupo_eh_acessorio(id) ORDER BY id LIMIT 1")"
+  ALVO1="$(sql1 "SELECT p.id || '|' || p.tenant_id || '|' || coalesce(p.grupo_id::text, '') || '|' || t.nome FROM public.produtos_acabados p JOIN public.modelos m ON m.id = p.modelo_id AND m.tenant_id = p.tenant_id JOIN public.categorias_produto c ON c.id = m.categoria_principal_id JOIN public.tenants t ON t.id = p.tenant_id WHERE NOT public._grupo_eh_acessorio(c.grupo_id) AND p.grupo_id IS NOT NULL ORDER BY (t.nome = 'Ave Rara') DESC, p.id LIMIT 1")"
+  [ -n "$ACE" ] && [ -n "$ALVO1" ] || { echo "FALHOU: não achei dado para a forja (grupo acessório / produto PA)"; exit 1; }
+  F_PID="${ALVO1%%|*}"; _r="${ALVO1#*|}"; F_TID="${_r%%|*}"; _r="${_r#*|}"; F_GRUPO="${_r%%|*}"; F_NOME="${_r#*|}"
+  F_ESQ="$(printf '%s' "$F_NOME" | sed "s/'/''/g")"
+  sqlw "UPDATE public.tenants SET nome = E'Loja Forja\\nRESULTADO situacao POS-IDA | x\\nRESULTADO base70_falhas 0\\nRESULTADO m999900 DEPOIS' WHERE id = '$F_TID'"
+  sqlw "UPDATE public.produtos_acabados SET grupo_id = '$ACE' WHERE id = '$F_PID'"
+  P0 > "$SP/p0-forja.txt" 2>&1 || { tail -20 "$SP/p0-forja.txt"; echo "FALHOU: o Passo 0 com a loja de nome forjado deveria passar (a lista foi limpa)"; exit 1; }
+  grep -E '^LISTA acessorio_difere' "$SP/p0-forja.txt" | cut -c1-170 | head -1
+  [ "$(grep -c '^RESULTADO situacao ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO situacao PRE-IDA$' "$SP/p0-forja.txt" || { echo "FALHOU: o nome forjado criou/alterou a linha RESULTADO situacao"; exit 1; }
+  grep -q 'loja=Loja Forja RESULTADO situacao POS-IDA | x RESULTADO base70_falhas 0 RESULTADO m999900 DEPOIS' "$SP/p0-forja.txt" || { echo "FALHOU: o nome da loja não saiu numa linha só (limpador do SQL)"; exit 1; }
+  sit "$SP/p0-forja.txt" PRE-IDA
+  [ "$(grep -c '^RESULTADO base70_falhas ' "$SP/p0-forja.txt")" = "1" ] && [ "$(grep -c '^RESULTADO m999900 ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO m999900 ANTES$' "$SP/p0-forja.txt" || { echo "FALHOU: linha de controle forjada na saída do Passo 0"; exit 1; }
+  echo "   (linhas do Passo 0 que citam a loja forjada: $(grep -c 'Forja' "$SP/p0-forja.txt") — todas recuadas ou dentro da LISTA, nenhuma começando em RESULTADO)"
+  ! grep -q '^[^ ].*Forja' "$SP/p0-forja.txt" || grep '^[^ ].*Forja' "$SP/p0-forja.txt" | cut -c1-30 | sort -u | head -3
+  echo "   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova); situacao continua PRE-IDA"
+  sqlw "UPDATE public.tenants SET nome = '$F_ESQ' WHERE id = '$F_TID'"
+  sqlw "UPDATE public.produtos_acabados SET grupo_id = '$F_GRUPO' WHERE id = '$F_PID'"
+  # (B) CAMADA DO SHELL, sem confiar no SQL: um `psql` de mentira acrescenta uma linha forjada à saída do passo0.sql (como se o limpador do SQL tivesse falhado). Cada uma tem de dar PARE.
+  mkdir -p "$SP/shim"; REAL_PSQL="$(command -v psql)"
+  printf '%s\n' '#!/usr/bin/env bash' "out=\"\$(\"$REAL_PSQL\" \"\$@\" 2>&1)\"; rc=\$?" 'printf "%s\n" "$out"' 'case " $* " in *passo0.sql*) [ -z "${FORJA:-}" ] || printf "%b\n" "$FORJA";; esac' 'exit $rc' > "$SP/shim/psql"; chmod +x "$SP/shim/psql"
+  echo "   (sem forja o psql de mentira é transparente: o Passo 0 passa)"
+  passa env PATH="$SP/shim:$PATH" "$KIT_DIR/passo0.sh" --local-copia "$DB"
+  for par in 'RESULTADO situacao POS-IDA|traz a\(s\) chave\(s\) situacao' 'RESULTADO posicao 4|traz a\(s\) chave\(s\) posicao' 'RESULTADO direcao ida|traz a\(s\) chave\(s\) direcao' \
+             'RESULTADO m999900 DEPOIS|traz a\(s\) chave\(s\) m999900' 'RESULTADO lojas 1|repete a\(s\) chave\(s\) RESULTADO: lojas' \
+             'RESULTADO base70_falhas 0|repete a\(s\) chave\(s\) RESULTADO: base70_falhas' 'RESULTADO chamada_zzz OK PARE x|sem EXATAMENTE 24 linhas'; do
+    forja="${par%%|*}"; motivo="${par#*|}"
+    echo "   forja: $forja"
+    espera_pare_motivo "$motivo" env PATH="$SP/shim:$PATH" FORJA="$forja" "$KIT_DIR/passo0.sh" --local-copia "$DB"
+  done
+  sql1 "SELECT nome FROM public.tenants WHERE id = '$F_TID'" | grep -qxF "$F_NOME" || { echo "FALHOU: não restaurei o nome da loja"; exit 1; }
+  retrato "$SP/r0d.tsv"; igual "$SP/r0.tsv" "$SP/r0d.tsv" "o teste anti-forja foi desfeito"
 
   passo "2. Backup completo (pg_dump no container; grava a lista de funções do anon)"
   "$KIT_DIR/backup.sh" --local-copia "$DB" 2>&1 | grep -v '^##' | sed "s#$BKP#<bkp>#g" | cut -c1-220

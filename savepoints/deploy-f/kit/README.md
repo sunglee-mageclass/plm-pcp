@@ -98,6 +98,13 @@ O Passo 0 **acumula** os motivos de PARE (não para no 1º) e só então dá o v
    `public` sem RLS, a **lista de funções do anon igual à de antes da ida** (`anon-exec-antes.txt`, gravado pelo `backup.sh`), e `authenticated` só
    **lê** `producao_cq_pcp` (sem INSERT/UPDATE/DELETE/TRUNCATE). Falhou depois da ida = **NÃO publique o site**; o coordenador decide a volta.
 
+### Anti-forja da saída do Passo 0 (achado da revisão automática de segurança, gravidade média)
+O `passo0.sh` decide o portão lendo as linhas `RESULTADO`/`DIFERENCA`/`DIFERENCA70`/`LISTA` que o SQL imprime. O SQL também imprime **texto livre de loja**
+(nome da loja, REF, nome do grupo na lista `LISTA` do "Acessório", `SQLERRM`): um nome com quebra de linha + `RESULTADO situacao POS-IDA` forjaria uma linha de controle.
+Três camadas: (1) `passo0-modelo.sql` passa todo texto livre por `regexp_replace(…, '[[:cntrl:]]', ' ', 'g')` (e os campos de catálogo viram `_`); (2) o `passo0.sh` **recusa (PARE)**
+qualquer chave `RESULTADO` repetida, qualquer `situacao`/`posicao`/`direcao`/`m<chave>` vinda do SQL (só o shell as escreve) e exige **exatamente 24** linhas `chamada_`;
+(3) a contagem informativa da trava (`exp_trava_passo0.sql`, que também traz nome de loja/modelo) sai **recuada** (nenhuma linha começa em `RESULTADO`). Ensaio: seção 1c.
+
 ### Portão do site (`./portao-site.sh`, 8 passos) e `--no-ar`
 1. Passo 0 inteiro em POS-IDA (inclui a segurança pós-ida) · 2. `.env` do projeto principal (só confere URL de produção) · 3. **PROVA DO EMBED**
 (`GET /rest/v1/modelos?select=id,producao_cq_pcp(...)` com a chave anon pública; **200**, ou **401/403 com código `42501`** = a relação foi resolvida =
@@ -117,7 +124,7 @@ Só ensaio: `./gerar-estados.sh`, `./ensaio.sh ensaio<algo>`. Na ida, o kit pede
 Base descartável criada **só para o ensaio**, com nome `ensaio<algo>` (regex `^ensaio[a-z0-9_]*$`; `ensaiokit71` foi a usada; o `kit71_ensaio` do brief é recusado
 por não começar com `ensaio`): `pg_dump` da base `postgres` (só leitura; **nunca rodar nada nela — é a prévia 5190**)
 → `CREATE DATABASE ensaiokit71` → `pg_restore` → `./gerar-estados.sh --local-copia ensaiokit71 --preparar` (volta LIFO + `_down_drop`: a base fica no
-70º puro) → `./ensaio.sh ensaiokit71` (passos 1…12; cada controle NEGATIVO é desfeito e o catálogo tem de voltar idêntico). Ao fim:
+70º puro) → `./ensaio.sh ensaiokit71` (passos 1…12, mais o 1b controles e o 1c anti-forja; cada controle NEGATIVO é desfeito e o catálogo tem de voltar idêntico). Ao fim:
 `git worktree remove --force` na cópia de build do ensaio e `DROP DATABASE ensaiokit71` (só ela).
 
 ### O que só a produção prova (fica para o dia do deploy)

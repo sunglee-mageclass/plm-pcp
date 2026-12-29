@@ -13,6 +13,9 @@
 --       saída da trava; md5 diferente = alguém LÊ o texto antes de seguir) e AVISO (a produção pode ter comentário diferente).
 --   (5) locale do banco (os 7 valores) e papéis da publicação supabase_realtime; (6) divergência "Acessório" (só INFO); (7) segurança (anon, RLS, privilégios da tabela nova).
 --   (8) informativos: contagens (a ida PARA se modelos ou audit_log diminuírem), atividade (horário calmo).
+-- ⚠️ CONTRATO DE SAÍDA: o passo0.sh decide o portão lendo as linhas RESULTADO/DIFERENCA/DIFERENCA70/LISTA. TODO texto livre (nome da loja, REF, nome do grupo,
+-- SQLERRM, papel, locale) passa por regexp_replace(..., '[[:cntrl:]]', ' ', 'g') ANTES de entrar numa linha: um \n dentro do texto forjaria uma linha de controle
+-- (ex.: "\nRESULTADO situacao POS-IDA"). O passo0.sh ainda recusa chave RESULTADO repetida e as chaves situacao/posicao/direcao/m<chave> vindas do SQL.
 \set ON_ERROR_STOP 1
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL search_path TO "$user", public, extensions;
@@ -474,8 +477,8 @@ UNION ALL SELECT 'RESULTADO cadeia_casa ' || coalesce((SELECT string_agg(i::text
 UNION ALL SELECT 'RESULTADO cadeia_mais_perto ' || (SELECT i || ':' || n FROM melhor)
 UNION ALL SELECT 'RESULTADO base70_objetos ' || (SELECT count(*) FROM b70)
 UNION ALL SELECT 'RESULTADO base70_falhas ' || (SELECT count(*) FROM b70dif)
-UNION ALL (SELECT 'DIFERENCA ' || replace(k, ' ', '_') || ' vivo=' || replace(vivo, ' ', '_') || ' esperado=' || replace(esperado, ' ', '_') FROM dif ORDER BY k LIMIT 30)
-UNION ALL (SELECT 'DIFERENCA70 ' || replace(k, ' ', '_') || ' vivo=' || replace(vivo, ' ', '_') || ' esperado=' || replace(esperado, ' ', '_') FROM b70dif ORDER BY k LIMIT 30);
+UNION ALL (SELECT 'DIFERENCA ' || regexp_replace(k, '[[:space:][:cntrl:]]', '_', 'g') || ' vivo=' || regexp_replace(vivo, '[[:space:][:cntrl:]]', '_', 'g') || ' esperado=' || regexp_replace(esperado, '[[:space:][:cntrl:]]', '_', 'g') FROM dif ORDER BY k LIMIT 30)
+UNION ALL (SELECT 'DIFERENCA70 ' || regexp_replace(k, '[[:space:][:cntrl:]]', '_', 'g') || ' vivo=' || regexp_replace(vivo, '[[:space:][:cntrl:]]', '_', 'g') || ' esperado=' || regexp_replace(esperado, '[[:space:][:cntrl:]]', '_', 'g') FROM b70dif ORDER BY k LIMIT 30);
 
 -- (3) as 9 funções que o F REDEFINE, em ordem de risco (a 1ª NUNCA foi fixada em produção: só medida na cópia) ------------------------------------------------
 WITH f(ordem, sig, antes, depois) AS (VALUES
@@ -535,14 +538,14 @@ SELECT 'RESULTADO desmarcar_cq_core_tira_confirmado ' || CASE WHEN to_regprocedu
 
 -- (5) locale do banco (a normalização do rótulo e `_grupo_eh_acessorio` usam lower(), que depende do locale) e papéis da publicação do Realtime ------------------
 SET client_encoding = 'UTF8';
-SELECT 'RESULTADO locale provider=' || d.datlocprovider::text || ' collate=' || d.datcollate || ' ctype=' || d.datctype
-       || ' datlocale=' || coalesce(to_jsonb(d)->>'datlocale', to_jsonb(d)->>'daticulocale', '-')
+SELECT 'RESULTADO locale provider=' || d.datlocprovider::text || ' collate=' || regexp_replace(d.datcollate, '[[:cntrl:]]', ' ', 'g') || ' ctype=' || regexp_replace(d.datctype, '[[:cntrl:]]', ' ', 'g')
+       || ' datlocale=' || regexp_replace(coalesce(to_jsonb(d)->>'datlocale', to_jsonb(d)->>'daticulocale', '-'), '[[:cntrl:]]', ' ', 'g')
        || ' lower_pt_md5=' || md5(lower('ABCDEFGHIJKLMNOPQRSTUVWXYZ ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ'))
        || ' lower_uni_md5=' || md5(lower('İ Σ ǅ ẞ'))
        || ' trad_md5=' || md5(lower(translate('ÁÀÂÃÉÊÍÓÔÕÚÇ', 'ÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç', 'AAAAEEIOOOUCaaaaeeiooouc')))
   FROM pg_database d WHERE d.datname = current_database();
-SELECT 'RESULTADO realtime publicacao=' || p.pubname || ' dono=' || p.pubowner::regrole::text || ' todas_as_tabelas=' || p.puballtables::text
-       || ' papel_do_kit=' || current_user || ' superusuario=' || (SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user)::text
+SELECT 'RESULTADO realtime publicacao=' || regexp_replace(p.pubname, '[[:cntrl:]]', ' ', 'g') || ' dono=' || regexp_replace(p.pubowner::regrole::text, '[[:cntrl:]]', ' ', 'g') || ' todas_as_tabelas=' || p.puballtables::text
+       || ' papel_do_kit=' || regexp_replace(current_user, '[[:cntrl:]]', ' ', 'g') || ' superusuario=' || (SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user)::text
        || ' membro_do_dono=' || pg_has_role(current_user, p.pubowner, 'USAGE')::text
   FROM pg_publication p WHERE p.pubname = 'supabase_realtime'
 UNION ALL SELECT 'RESULTADO realtime AUSENTE' WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime');
@@ -587,8 +590,8 @@ BEGIN
         FROM public.produtos_importados p
         JOIN public.modelos m ON m.id = p.modelo_id AND m.tenant_id = p.tenant_id
         LEFT JOIN public.categorias_produto c ON c.id = m.categoria_principal_id)
-    SELECT b.tipo, coalesce(t.nome, '?') AS loja, b.tenant_id, b.produto_id, coalesce(b.produto_ref, '-') AS ref,
-           coalesce(gp.nome, '-') AS gp_nome, coalesce(b.grupo_proprio::text, '-') AS gp_id, coalesce(gc.nome, '-') AS gc_nome, coalesce(b.grupo_categoria::text, '-') AS gc_id, b.sem_categoria
+    SELECT b.tipo, regexp_replace(coalesce(t.nome, '?'), '[[:cntrl:]]', ' ', 'g') AS loja, b.tenant_id, b.produto_id, regexp_replace(coalesce(b.produto_ref, '-'), '[[:cntrl:]]', ' ', 'g') AS ref,
+           regexp_replace(coalesce(gp.nome, '-'), '[[:cntrl:]]', ' ', 'g') AS gp_nome, coalesce(b.grupo_proprio::text, '-') AS gp_id, regexp_replace(coalesce(gc.nome, '-'), '[[:cntrl:]]', ' ', 'g') AS gc_nome, coalesce(b.grupo_categoria::text, '-') AS gc_id, b.sem_categoria
       FROM base b
       LEFT JOIN public.tenants t ON t.id = b.tenant_id
       LEFT JOIN public.grupos_produto gp ON gp.id = b.grupo_proprio
@@ -600,7 +603,7 @@ BEGIN
     RAISE INFO 'LISTA acessorio_difere tipo=% loja=% tenant=% produto=% ref=% grupo_proprio=% (%) grupo_categoria=% (%) sem_categoria=%', r.tipo, r.loja, r.tenant_id, r.produto_id, r.ref, r.gp_nome, r.gp_id, r.gc_nome, r.gc_id, r.sem_categoria;
   END LOOP;
 EXCEPTION WHEN OTHERS THEN
-  RAISE INFO 'RESULTADO acessorio ERRO %', left(SQLERRM, 120);
+  RAISE INFO 'RESULTADO acessorio ERRO %', left(regexp_replace(SQLERRM, '[[:cntrl:]]', ' ', 'g'), 120);
 END
 $acess$;
 
