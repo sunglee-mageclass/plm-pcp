@@ -37,6 +37,13 @@ export type OpcoesColunasFicha = {
   isEdit: boolean;
   /** habilitada (interno) E carregada E `canEdit("criacao_desenvolvimento")` E sem trava. */
   podeGravarColunasDev: boolean;
+  /**
+   * Os "Custos adicionais" do card (`modelos.custos_adicionais`) seguem LIVRES com a trava do recebimento confirmado
+   * (`exp_trava`: o dono travou só material, grade e origem; o banco não recusa essa coluna). Verdadeiro = com
+   * `podeGravarColunasDev` falso o `custos_adicionais` AINDA vai no UPDATE (só as `proporcoes` saem). Ausente = falso
+   * (o comportamento de antes: sem a ficha editável, os dois saem).
+   */
+  podeGravarCustosAdicionais?: boolean;
   gravaBom: boolean;
   tecidosPlanejados: string[];
 };
@@ -48,7 +55,7 @@ export function aplicarColunasFicha(payload: Record<string, unknown>, o: OpcoesC
   delete payload.tecidos_planejados;
   if (!o.podeGravarColunasDev) {
     delete payload.proporcoes;
-    delete payload.custos_adicionais;
+    if (!o.podeGravarCustosAdicionais) delete payload.custos_adicionais;
     return payload;
   }
   if (o.gravaBom) payload.tecidos_planejados = o.tecidosPlanejados;
@@ -82,15 +89,20 @@ export function draftEnviadoEfetivo<T extends { tecidos_planejados: string[] }>(
  * apagaria mesmo com o servidor guardando o valor ANTIGO. Fix: quando `podeGravarColunasDev` é false, o
  * baseline mantém `proporcoes`/`custos_adicionais` do valor do SERVIDOR (`servidor`, o draft ainda carregado
  * ANTES deste save — `baseRef.current.draft`/`draftFromModeloRow(modeloData)`), não o do draft enviado.
+ * Exceção (Tarefa 3, rodada 1, I-2): `podeGravarCustosAdicionais` verdadeiro (trava do recebimento confirmado — os custos
+ * adicionais seguem livres) ⇒ `custos_adicionais` FOI ao servidor, então o enviado vale e só as `proporcoes` voltam ao servidor.
  */
 export function draftEnviadoComColunasDev<T extends { proporcoes: Record<string, number>; custos_adicionais: unknown[] }>(
-  enviadoEfetivo: T, servidor: Pick<T, "proporcoes" | "custos_adicionais">, podeGravarColunasDev: boolean,
+  enviadoEfetivo: T, servidor: Pick<T, "proporcoes" | "custos_adicionais">, podeGravarColunasDev: boolean, podeGravarCustosAdicionais = false,
 ): T {
   if (podeGravarColunasDev) return enviadoEfetivo;
-  if (igual(enviadoEfetivo.proporcoes, servidor.proporcoes) && igual(enviadoEfetivo.custos_adicionais, servidor.custos_adicionais)) {
+  const custosIguais = podeGravarCustosAdicionais || igual(enviadoEfetivo.custos_adicionais, servidor.custos_adicionais);
+  if (igual(enviadoEfetivo.proporcoes, servidor.proporcoes) && custosIguais) {
     return enviadoEfetivo;
   }
-  return { ...enviadoEfetivo, proporcoes: servidor.proporcoes, custos_adicionais: servidor.custos_adicionais };
+  return podeGravarCustosAdicionais
+    ? { ...enviadoEfetivo, proporcoes: servidor.proporcoes }
+    : { ...enviadoEfetivo, proporcoes: servidor.proporcoes, custos_adicionais: servidor.custos_adicionais };
 }
 
 /** Depois do save: segue "tocado" só o campo que mudou DEPOIS do envio (tecla digitada em voo). */

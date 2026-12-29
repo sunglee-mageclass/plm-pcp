@@ -2585,14 +2585,14 @@ function PlanejamentoDetailConteudo({
                 precoImportadoOff={draft.origem === "importado" && !piOn}
                 planBloqueado={perm.planBloqueado}
                 // F3.2 — decisão F3 #2 + mockup (R9c): custos do BOM como LINHAS desta tabela, p/ quem vê custos no
-                // Planejamento OU no Desenvolvimento; custos adicionais editáveis só sem trava (`ficha.podeEditar`).
+                // Planejamento OU no Desenvolvimento; custos adicionais editáveis só sem trava (`ficha.podeEditarCustosAdicionais` = `podeEditar` SEM a trava do recebimento confirmado: o dono travou só material, grade e origem — Tarefa 3, rodada 1, I-2).
                 // F3.4 — linhas "Custos do BOM" e custos adicionais só no INTERNO: no comprado não entram no custo
                 // (`_custo_unitario_modelos_core` ramos revenda/importado) — mostrar confundiria a tabela do importado.
                 custosBom={!isComprado && ficha.habilitada && ficha.carregado && veCustos ? {
                   totais: ficha.totais,
                   custosAdicionais: draft.custos_adicionais,
                   onChange: (v) => setDraftTracked((d) => ({ ...d, custos_adicionais: v })),
-                  editavel: ficha.podeEditar,
+                  editavel: ficha.podeEditarCustosAdicionais,
                   copiados: ficha.camposCopiados,
                   onEditado: ficha.onCampoEditado,
                 } : null}

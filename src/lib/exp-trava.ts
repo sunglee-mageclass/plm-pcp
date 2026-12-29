@@ -13,6 +13,8 @@ export const TEXTO_EXP_TRAVA = "O recebimento deste produto já foi confirmado n
 /** Prefixo da recusa do 1º Confirmar (cronologia): corte não enviado, produto devolvido ao Desenvolvimento ou serviço até a costura não finalizado. */
 export const PREFIXO_EXP_PRE = "exp_pre_nao_finalizado:";
 export const TEXTO_EXP_PRE = "Para confirmar o recebimento, o corte precisa estar enviado, o produto não pode ter voltado ao Desenvolvimento e os serviços até a costura precisam estar finalizados.";
+/** Salvar que ESCREVE material por caminho que o banco não recusa (painel do Desenvolvimento): a leitura da trava falhou ou não veio, então nada é gravado (fecha na dúvida). */
+export const TEXTO_EXP_TRAVA_NAO_CONFERIDA = "Não foi possível conferir se o recebimento deste produto está confirmado. Tente salvar de novo.";
 
 /**
  * As colunas de `producao_terceirizados` que o gatilho `trg_zz_exp_trava_servico` compara. Fonte: o texto da migration 999930 (o teste anti-drift

@@ -42,9 +42,9 @@ import { presencaDoCampo } from "@/lib/colab/presenca-cor";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
-import { useExpTrava, invalidarExpTrava } from "@/hooks/useExpTrava";
+import { useExpTrava, invalidarExpTrava, reLerExpTrava } from "@/hooks/useExpTrava";
 import { AvisoExpTrava } from "@/components/shared/AvisoExpTrava";
-import { TEXTO_EXP_TRAVA } from "@/lib/exp-trava";
+import { TEXTO_EXP_TRAVA, TEXTO_EXP_TRAVA_NAO_CONFERIDA } from "@/lib/exp-trava";
 import { igual, mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { useAuth } from "@/hooks/useAuth";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -243,7 +243,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
   const { canView, canEdit } = useAuth();
   // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno; origem e status do CQ lidos do SERVIDOR): material (tecidos, CAD, aviamentos, insumos), grade e o "Importar dados" ficam desligados e o Salvar
   // NÃO regrava o BOM, as etiquetas nem o CAD (o servidor recusaria); o resto do card (datas, textos, fotos, M.O., custos) segue como sempre. A Origem aqui já é só-leitura.
-  const { trava: expTrava } = useExpTrava("dev", modeloId);
+  const { trava: expTrava, carregando: expTravaCarregando } = useExpTrava("dev", modeloId);
   const expTravaRef = useRef(expTrava);
   expTravaRef.current = expTrava;
   // F5a — só leitura: `ro(fn)` troca um handler de EDIÇÃO por no-op (com `somenteLeitura=false`
@@ -1937,6 +1937,11 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       // versão da outra pessoa em silêncio).
       if (conflitosRef.current.length > 0 || conflitoBomRef.current)
         throw new Error("Resolva os conflitos listados no aviso no topo antes de salvar.");
+      // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno): o BOM, as etiquetas e o CAD NÃO são regravados. A escrita direta em `modelo_etiquetas` o banco NÃO recusa, então a decisão
+      // não pode vir da leitura da tela (carregando, em erro ou velha): relê NA HORA, antes de gravar QUALQUER coisa (nem o cabeçalho). Sem resposta = fecha na dúvida: Salvar abortado com aviso.
+      const lidaTrava = await reLerExpTrava(qc, modeloId, "dev");
+      if (!lidaTrava) throw new Error(TEXTO_EXP_TRAVA_NAO_CONFERIDA);
+      const pularMaterial = lidaTrava.trava;
       // Congela o que este save ENVIA (draft + BOM + MO) — o onSuccess re-baseia nisto, nunca
       // no estado ao vivo (que pode ganhar teclas durante o voo). Ver comentário em savedAtRef.
       const moLinhasEnviadas = moLinhasRef.current;
@@ -2103,8 +2108,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       }));
 
       // Recebimento CONFIRMADO na Expedição (interno): NADA do material é regravado (nem o BOM, nem as etiquetas, nem o CAD) — o servidor recusaria a regravação, e as seções já estão desligadas na tela.
-      // Lido do ref (o retry do P0409 roda fora do closure). O resto do Salvar (cabeçalho, M.O.) segue.
-      const pularMaterial = expTravaRef.current;
+      // `pularMaterial` vem da releitura do início desta função (nunca da tela). O resto do Salvar (cabeçalho, M.O.) segue.
       if (!pularMaterial) {
       const { error: eBom } = await supabase.rpc("salvar_modelo_bom" as any, {
         _modelo_id: modeloId,
@@ -3357,7 +3361,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
             <Pencil className="h-4 w-4" />
           </Button>
         ) : (
-          <Button onClick={handleSave} disabled={save.isPending} className="shrink-0">
+          <Button onClick={handleSave} disabled={save.isPending || expTravaCarregando} title={expTravaCarregando ? "Conferindo o recebimento na Expedição…" : undefined} className="shrink-0">
             {save.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Salvar
           </Button>
         )}

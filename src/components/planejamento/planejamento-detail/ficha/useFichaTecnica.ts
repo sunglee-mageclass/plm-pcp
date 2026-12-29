@@ -78,6 +78,8 @@ const CAD_NOOP = {
 export type FichaSave = {
   /** habilitada E carregada E sem trava (permissão / enviado) ⇒ colunas do Dev vão no UPDATE. */
   podeGravarColunasDev: boolean;
+  /** Os "Custos adicionais" do card: iguais a `podeGravarColunasDev`, EXCETO que a trava do recebimento confirmado (`exp_trava`) NÃO os trava (só material, grade e origem). Ver `aplicarColunasFicha`. */
+  podeGravarCustosAdicionais: boolean;
   /** `criacao_planejamento:custos` OU `criacao_desenvolvimento:custos` (decisão F3 #2). */
   podeVerCustos: boolean;
   conflitoBomRef: RefObject<boolean>;
@@ -363,14 +365,19 @@ export function useFichaTecnica(a: {
   // Salvar grava o CAD junto com o BOM (`deveGravarCad` + usePlanejamentoSave) e toda edição leva consumo/%loss/artigo às
   // DUAS estruturas, então o próximo Salvar do Dev não desfaz nada (prova: plano F3.3 §3). O "Editar" da F3.1 destrava
   // BOM e CAD junto com os demais campos do Dev.
-  const motivoSomenteLeitura: MotivoSomenteLeitura =
+  // `comExpTrava=false` = o mesmo motivo SEM a trava do recebimento confirmado: serve só aos "Custos adicionais" (Tarefa 3, rodada 1,
+  // I-2 — o dono travou só material, grade e origem; o banco não recusa `custos_adicionais`). As demais travas (permissão, custo
+  // fechado, enviado à Explosão, carregando) seguem valendo para eles.
+  const motivoDe = (comExpTrava: boolean): MotivoSomenteLeitura =>
     a.custoFechado ? "custo_fechado"
     : a.travaDev === "sem_permissao" || !podeEditarFicha ? "permissao"
-      : a.expedicaoTrava ? "exp_trava"
+      : comExpTrava && a.expedicaoTrava ? "exp_trava"
         : a.travaDev === "enviado" ? "enviado"
           : !dados.cadFetched ? "carregando"
             : null;
+  const motivoSomenteLeitura = motivoDe(true);
   const podeEditar = carregado && motivoSomenteLeitura === null;
+  const podeEditarCustosAdicionais = carregado && motivoDe(false) === null;
   // T7 m2 — `capturar` (chamado no início do Salvar, inclusive num RETRY) precisa ler o `podeEditar` de
   // AGORA, não o do closure em que `save.capturar` foi criado no render anterior. Cenário: P0409 porque
   // outra pessoa enviou o card à Explosão ENTRE o clique em Salvar e o retry — sem a ref, o retry gravaria
@@ -710,6 +717,7 @@ export function useFichaTecnica(a: {
   };
   const save: FichaSave = {
     podeGravarColunasDev: podeEditar,
+    podeGravarCustosAdicionais: podeEditarCustosAdicionais,
     podeVerCustos,
     conflitoBomRef,
     verificandoBomRef,
@@ -931,6 +939,8 @@ export function useFichaTecnica(a: {
 
   return {
     habilitada, carregado, podeEditar, podeVerCustos, motivoSomenteLeitura,
+    /** Os "Custos adicionais" do card seguem livres com a trava do recebimento confirmado (`exp_trava`): `podeEditar` sem esse motivo. */
+    podeEditarCustosAdicionais,
     /** Lacrado: a grade planejada está travada na tela (card fechado, interno). */
     gradeLacrada, travaTecido1,
     /** urg R1 (A7): card comprado — a prévia de custo do insumo vinculado a tamanho não usa a grade (fator 1). */

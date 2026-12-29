@@ -402,7 +402,7 @@ export function usePlanejamentoSave({
   // capturar o BOM).
   const enviadoRef = useRef<{
     draft: Draft; moLinhas: MaoObraEditorLinha[] | null; bom: BomCapturado | null;
-    enviadoCadNaCaptura: boolean; podeGravarColunasDevNaCaptura: boolean; temCamposDevNoPayloadNaCaptura: boolean;
+    enviadoCadNaCaptura: boolean; podeGravarColunasDevNaCaptura: boolean; podeGravarCustosAdicionaisNaCaptura: boolean; temCamposDevNoPayloadNaCaptura: boolean;
   } | null>(null);
   const avisarPecaTeste = (etapa: NonNullable<EtapaPT>, cardSalvo: boolean) => {
     const r = etapa.resultado;
@@ -570,6 +570,8 @@ export function usePlanejamentoSave({
       // abaixo, `getQueryData<any>(["modelo", modeloId])`).
       const enviadoCadNaCaptura = !!qc.getQueryData<any>(["modelo", modeloId])?.enviado_cad;
       const podeGravarColunasDevNaCaptura = fichaRef.current.podeGravarColunasDev;
+      // I-2 (Tarefa 3, rodada 1): os custos adicionais seguem livres com a trava do recebimento confirmado — valor do MESMO instante da captura.
+      const podeGravarCustosAdicionaisNaCaptura = fichaRef.current.podeGravarCustosAdicionais;
       // F3.1: os campos vindos do Dev e a REF passam por `aplicarRegrasCamposDev` (helpers.ts): vazios → NULL,
       // sem permissão do Dev → saem do payload, REF só quando editável (senão sai, como antes — a REF é do
       // trigger fn_modelo_ref_auto, invariante #11). A etapa (`status_desenvolvimento`) não está no Draft.
@@ -591,7 +593,7 @@ export function usePlanejamentoSave({
       const temCamposDevNoPayloadNaCaptura = CAMPOS_DEV_DRAFT.some((k) => k in payload);
       // Fix round 1 (I1) — captura PARCIAL (bom/moLinhas ainda não existem): já é "válida" para o `onError`
       // ler os 3 campos síncronos acima. Completada abaixo assim que `bom`/`moLinhasEnviadas` existirem.
-      enviadoRef.current = { draft: d, moLinhas: null, bom: null, enviadoCadNaCaptura, podeGravarColunasDevNaCaptura, temCamposDevNoPayloadNaCaptura };
+      enviadoRef.current = { draft: d, moLinhas: null, bom: null, enviadoCadNaCaptura, podeGravarColunasDevNaCaptura, podeGravarCustosAdicionaisNaCaptura, temCamposDevNoPayloadNaCaptura };
       // F3.3 — a captura do CAD precisa saber se é o retry do P0409 (sem toque, o CAD local pode estar velho) e das
       // proporções ENVIADAS (o `salvar_cad_completo` grava `modelos.proporcoes`).
       // F3.4 — R1 do G-plano F3.4: num comprado, a grade do SERVIDOR que vai no BOM é LIDA AGORA, com o `rev`, numa
@@ -634,13 +636,14 @@ export function usePlanejamentoSave({
       // agora disponíveis. Os 3 campos do Item C já estavam corretos desde ANTES do await — só reafirma o
       // objeto inteiro (mesmos valores, `enviadoCadNaCaptura`/`podeGravarColunasDevNaCaptura`/
       // `temCamposDevNoPayloadNaCaptura` não podem ter mudado: nada os reatribui entre os dois pontos).
-      enviadoRef.current = { draft: d, moLinhas: moLinhasEnviadas, bom, enviadoCadNaCaptura, podeGravarColunasDevNaCaptura, temCamposDevNoPayloadNaCaptura };
+      enviadoRef.current = { draft: d, moLinhas: moLinhasEnviadas, bom, enviadoCadNaCaptura, podeGravarColunasDevNaCaptura, podeGravarCustosAdicionaisNaCaptura, temCamposDevNoPayloadNaCaptura };
       // F3.2 — colunas do Desenvolvimento no UPDATE: proporções/custos adicionais (só com permissão) e
       // `tecidos_planejados` DERIVADO (só quando o BOM grava). Os custos derivados (custo_*_total,
       // custo_peca_previsto) NÃO vão do navegador: o servidor os deriva. Regras: save-ficha.ts.
       aplicarColunasFicha(payload, {
         isEdit,
         podeGravarColunasDev: fichaRef.current.podeGravarColunasDev,
+        podeGravarCustosAdicionais: podeGravarCustosAdicionaisNaCaptura,
         gravaBom: bom.gravar,
         tecidosPlanejados: bom.tecidosPlanejados,
       });
@@ -1229,7 +1232,7 @@ export function usePlanejamentoSave({
       // que pode já ter mudado durante o `await`): o que decide se o payload levou os 2 campos é o valor
       // do INSTANTE da captura, síncrono, mesmo já usado por `retryBloqueadoPorEnvio` acima.
       if (baseRef.current && enviadoRef.current) {
-        enviadoEfetivo = draftEnviadoComColunasDev(enviadoEfetivo, baseRef.current.draft, enviadoRef.current.podeGravarColunasDevNaCaptura);
+        enviadoEfetivo = draftEnviadoComColunasDev(enviadoEfetivo, baseRef.current.draft, enviadoRef.current.podeGravarColunasDevNaCaptura, enviadoRef.current.podeGravarCustosAdicionaisNaCaptura);
       }
       // Fix round 3 (R-1/R-3/R-4, RULING original I-2) — `resolucaoTrava` já veio PRONTA do mutationFn (a
       // interseção do lock e do payload NO INSTANTE do save — R-4a; nada é recalculado aqui contra um lock
