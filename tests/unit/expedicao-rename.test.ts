@@ -118,8 +118,10 @@ describe("o que NÃO muda", () => {
     expect(nomeDaEntidade(undefined)).toBe("");
     expect(entidadeNoExcel("mural_adesivos")).toBe("Adesivo do Mural"); // o contraste: a troca de nome é só do Mural
   });
-  it("conteúdo do Manual segue", () => {
-    expect(ler("src/lib/manual/conteudo/pcp-expedicao.ts")).toContain("O Controle de Qualidade (CQ) é onde você confere");
+  it("conteúdo do Manual segue (rodada 1 da Tarefa 16: o texto corrido chama a tela de Expedição e lembra o nome antigo uma vez; o rótulo exato de botão, como 'Confirmar CQ Pós', fica)", () => {
+    const manual = ler("src/lib/manual/conteudo/pcp-expedicao.ts");
+    expect(manual).toContain("A Expedição (antes chamada de Controle de Qualidade) é onde você confere");
+    expect(manual).toContain("Confirmar CQ Pós");
   });
 });
 

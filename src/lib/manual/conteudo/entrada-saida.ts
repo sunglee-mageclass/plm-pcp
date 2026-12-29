@@ -9,7 +9,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
     titulo: "Onde a Explosão entra no processo",
     intro: [
       p("A Explosão é a ponte entre o planejamento e a produção. Quando um produto termina o Desenvolvimento e é Enviado à Explosão, ele chega aqui para ser “explodido”: o sistema mostra tudo o que aquele produto vai consumir — tecido, aviamentos e insumos — e você envia para o corte (PCP), baixando o estoque do que saiu."),
-      p("É o ponto em que o material deixa de ser plano e vira produção: enviar para o PCP é o que efetiva o corte e manda o produto para os Serviços e o Controle de Qualidade. Sem passar por aqui, um produto de revenda nem chega ao CQ."),
+      p("É o ponto em que o material deixa de ser plano e vira produção: enviar para o PCP é o que efetiva o corte e manda o produto para os Serviços e a Expedição. Sem passar por aqui, um produto de revenda nem chega à Expedição."),
       p("A lista mostra os produtos prontos para cortar: os que já saíram do Desenvolvimento e ainda não foram cortados, mais os de revenda que já tiveram a OC recebida. Clicar no produto abre o Sheet onde você faz o trabalho."),
     ],
   },
@@ -27,7 +27,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
           "Preencha a coluna “A separar/enviar” de cada aviamento e de cada insumo. Ela chega vazia: digite o que vai sair ou clique em “Usar planejada”. Se um item não vai, digite 0.",
           "No tecido, confira a metragem de cada um. O total aparece no botão “Enviar para PCP · X m”.",
           "Clique em “Enviar para PCP”. A janela de confirmação mostra a metragem de cada tecido. Se ainda houver linha vazia, ela diz quais são e o envio não sai: preencha essas linhas (0 se não vai) e tente de novo.",
-          "Com tudo informado, confirme. Numa única operação o sistema salva o que você preencheu e baixa o estoque só do que você informou. A partir daí o produto segue para os Serviços e o CQ.",
+          "Com tudo informado, confirme. Numa única operação o sistema salva o que você preencheu e baixa o estoque só do que você informou. A partir daí o produto segue para os Serviços e a Expedição.",
         ] },
       ] },
       { campo: "conferencia", rotulo: "Vazio, 0 e conferido", ajuda: [
@@ -59,7 +59,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("Se o produto já foi enviado para o PCP e volta ao Desenvolvimento, o envio seguinte mantém as quantidades que já tinha. Nada é esvaziado."),
       ] },
       { campo: "revenda", rotulo: "Enviar um produto de revenda", ajuda: [
-        p("Produtos de revenda (peças prontas compradas) precisam passar pela Explosão para chegar ao CQ, mesmo quando não há nada a separar. Abra o produto e clique em “Enviar para PCP”. O botão libera mesmo sem metragem de tecido."),
+        p("Produtos de revenda (peças prontas compradas) precisam passar pela Explosão para chegar à Expedição, mesmo quando não há nada a separar. Abra o produto e clique em “Enviar para PCP”. O botão libera mesmo sem metragem de tecido."),
         p("Se a revenda tem linha de aviamento ou de insumo, ela também precisa ser informada (0 se não vai). Linha vazia bloqueia o envio como em qualquer produto."),
         p("Para os produtos de fabricação própria, quando nenhuma linha falta conferir e metragem, aviamentos e insumos estão todos em 0, aparece “Nada a separar” e o envio fica bloqueado (não há o que cortar). Se ainda houver linha vazia, a janela mostra primeiro as linhas que faltam."),
       ] },

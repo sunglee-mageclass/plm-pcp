@@ -10,7 +10,7 @@ const SERVICOS: SecaoConteudoManual[] = [
     titulo: "Onde você controla a produção",
     intro: [
       p("Serviços é onde você acompanha a confecção de um produto depois que ele saiu da Explosão: cada serviço (corte, costura, acabamento…) com o fornecedor, o valor, a grade por tamanho × variante, as datas e a Ordem de Serviço (OS) impressa. É a primeira parada do fluxo de produção — depois dela vêm o Controle de Qualidade, o Direcionamento e os Lançamentos."),
-      p("Os serviços ficam em duas abas — Pré (até a costura) e Pós (acabamento) — conforme a etapa de cada tipo de serviço. O produto fica “Finalizado” quando os serviços foram entregues e contados; só então ele segue para o CQ."),
+      p("Os serviços ficam em duas abas — Pré (até a costura) e Pós (acabamento) — conforme a etapa de cada tipo de serviço. O produto fica “Finalizado” quando os serviços foram entregues e contados; só então ele segue para a Expedição."),
       p("A tela de entrada é uma lista dos produtos em confecção. Clicar numa linha abre o produto num painel lateral, onde você preenche tudo e, se precisar, imprime a OS."),
     ],
   },
@@ -210,9 +210,9 @@ const CQ: SecaoConteudoManual[] = [
     id: "para-que-serve",
     titulo: "O controle de qualidade do recebimento",
     intro: [
-      p("O Controle de Qualidade (CQ) é onde você confere as peças que voltaram da produção: conta o que foi recebido e o que veio com defeito, por cor e por tamanho, e registra conserto, lavagem e destino do defeito. Ele vem logo depois dos Serviços no fluxo."),
-      p("Tem duas abas dentro do produto — Pré (costura) e Pós (acabamento). Confirmar o CQ libera o produto para o Direcionamento e para o Lançamento."),
-      p("A tela de entrada lista os produtos que aguardam conferência (os que já saíram da produção). Clicar numa linha abre o CQ do produto num painel lateral."),
+      p("A Expedição (antes chamada de Controle de Qualidade) é onde você confere as peças que voltaram da produção: conta o que foi recebido e o que veio com defeito, por cor e por tamanho, e registra conserto, lavagem e destino do defeito. Ele vem logo depois dos Serviços no fluxo."),
+      p("Tem duas abas dentro do produto — Pré (costura) e Pós (acabamento). Confirmar o recebimento libera o produto para o Direcionamento e para o Lançamento."),
+      p("A tela de entrada lista os produtos que aguardam conferência (os que já saíram da produção). Clicar numa linha abre o produto num painel lateral."),
       p("Depois que o produto é recebido e confirmado aqui, ele passa a aparecer em PCP › CQ, onde se registram as medidas da peça. Se esta confirmação for desfeita, o CQ do PCP do produto volta a Pendente (veja o Manual de PCP › CQ)."),
     ],
   },
@@ -220,7 +220,7 @@ const CQ: SecaoConteudoManual[] = [
     id: "como-usar",
     titulo: "Como usar esta tela",
     intro: [
-      p("Você conta o que voltou (por cor e tamanho), registra os defeitos, confere a Grade Real que o sistema calcula e confirma o CQ."),
+      p("Você conta o que voltou (por cor e tamanho), registra os defeitos, confere a Grade Real que o sistema calcula e confirma o recebimento."),
     ],
     campos: [
       { campo: "conferir", rotulo: "Conferir e contar o recebimento", ajuda: [
@@ -233,7 +233,7 @@ const CQ: SecaoConteudoManual[] = [
           "Se quiser, informe Peças incompletas, faltantes e sem etiqueta.",
         ] },
       ] },
-      { campo: "confirmar", rotulo: "Confirmar o CQ", ajuda: [
+      { campo: "confirmar", rotulo: "Confirmar o recebimento", ajuda: [
         { tipo: "passos", itens: [
           "Clique em “Confirmar Controle de Qualidade” (ou “Confirmar CQ Pós”, na aba Pós).",
           "Não dá para confirmar com a grade zerada (sem nenhuma peça contada) — é preciso contar ao menos uma peça.",
@@ -262,7 +262,7 @@ const CQ: SecaoConteudoManual[] = [
     intro: [p("A conferência do acabamento, por serviço pós-costura. Usa a mesma grade real do Pré (só para exibir) e não a altera.")],
     campos: [
       { campo: "grade_pos", rotulo: "Grade real (do CQ Pré)", ajuda: [p("A grade real que veio do Pré, mostrada para referência. O Pós não reconta a grade — só acompanha os serviços de acabamento.")] },
-      { campo: "confirmar_pos", rotulo: "Confirmar CQ Pós", ajuda: [p("Fecha o CQ Pós. Também não confirma com a soma zerada. É preciso o Pós confirmado (quando há serviço de acabamento ativo) para o produto ficar liberado.")] },
+      { campo: "confirmar_pos", rotulo: "Confirmar CQ Pós", ajuda: [p("Fecha a conferência do Pós. Também não confirma com a soma zerada. É preciso o Pós confirmado (quando há serviço de acabamento ativo) para o produto ficar liberado.")] },
     ],
   },
 ];
@@ -297,8 +297,8 @@ const CQ_PCP: SecaoConteudoManual[] = [
       { campo: "preencher", rotulo: "Preencher as medidas", ajuda: [
         { tipo: "passos", itens: [
           "A tabela “Medidas da Peça (cm)” já vem com as 5 medidas fixas (OMBRO A OMBRO, BUSTO, CINTURA, QUADRIL e COMPRIMENTO TOTAL) e uma coluna para cada tamanho do produto. Digite o valor em centímetros, de 0 a 9999, com vírgula ou ponto e até 2 casas depois dela. Célula vazia fica sem medida.",
-          "Para uma medida a mais, clique em “+ Adicionar linha”, escreva o nome (por exemplo, Cós) e clique em “Adicionar”. Só as linhas que você adicionou podem ser renomeadas ou removidas; as 5 fixas não. Duas linhas com o mesmo nome não passam, nem uma linha com o nome de uma das 5 fixas: o aviso diz “Duas linhas têm o mesmo nome. Renomeie uma delas e salve de novo.”",
-          "Um CQ aceita até 80 linhas. A tela avisa antes de salvar se passar do limite.",
+          "Para uma medida a mais, clique em “+ Adicionar linha”, escreva o nome (por exemplo, Cós) e clique em “Adicionar”. Só as linhas que você adicionou podem ser renomeadas ou removidas; as 5 fixas não. O nome não pode repetir o de outra linha, nem o de uma das 5 fixas. Ao adicionar um nome repetido, a tela responde “Já existe uma linha com esse nome.” e a linha não entra. Ao renomear uma linha para um nome que já existe, as duas ficam marcadas e o rodapé mostra “Duas linhas têm o mesmo nome. Renomeie uma delas e salve de novo.”, com Salvar e Confirmar parados até você mudar um dos nomes.",
+          "Um CQ aceita até 80 linhas. Com 80 linhas, o botão “+ Adicionar linha” fica desligado e aparece ao lado “Limite de 80 linhas atingido. Remova uma linha para adicionar outra.”",
           "Clique em “Salvar” para guardar o rascunho. O produto continua Pendente, e você pode voltar depois para terminar. Salvar sem ter mudado nada não grava de novo.",
           "Quando as medidas estiverem prontas, clique em “Confirmar”. É preciso ter pelo menos uma medida preenchida; 0 cm conta como medida. Sem nenhuma, o botão fica desabilitado e a tela mostra “Preencha pelo menos uma medida antes de confirmar.” Se alguma célula estiver marcada em vermelho, corrija antes: o aviso diz “Digite de 0 a 9999, com até 2 casas decimais.”",
           "Confirmado, o painel mostra “Confirmado por” com o nome de quem confirmou e a data e hora, e a tabela fica travada.",
@@ -336,11 +336,12 @@ const CQ_PCP: SecaoConteudoManual[] = [
     intro: [
       p("Se a Expedição do produto deixar de estar liberada, o CQ do PCP que estava Confirmado volta sozinho a Pendente, e as medidas continuam guardadas. Isso acontece quando:"),
       lista([
-        "Expedição desfeita: alguém desfaz a confirmação do recebimento (Pré ou Pós), o produto volta para os Serviços (“Voltar uma etapa”) ou o CAD dele é apagado;",
-        "entra um serviço de pós-costura no produto (um serviço novo, ou um que estava desativado e foi reativado) e o Pós ainda não está confirmado.",
+        "Expedição desfeita: alguém usa “Desmarcar confirmação” na tela da Expedição (no Pré ou no Pós), o produto volta para os Serviços (botão “Voltar uma etapa”) ou o CAD dele é apagado;",
+        "entra um serviço de pós-costura novo no produto e o Pós ainda não está confirmado.",
       ]),
       p("Enquanto a Expedição não for confirmada de novo, o produto sai da lista PCP › CQ. Quando ele voltar a ser liberado, reaparece como Pendente, com as medidas que já estavam salvas: você só confere e confirma outra vez."),
       p("Ao abrir o produto de novo, o painel mostra que o CQ foi reaberto, e a Auditoria guarda quem desfez a Expedição e o motivo (“Reabriu CQ do PCP (Expedição desfeita)”)."),
+      p("E se a ficha desse produto estiver aberta nessa hora? Ela não fecha sozinha e não perde o que você digitou. Assim que a lista se atualiza sem o produto, a ficha mostra o aviso em âmbar “Este produto saiu da lista do CQ: a Expedição foi desfeita ou o CQ deste tipo de produto foi desligado na Config da Loja. Feche a ficha.”. Salvar, Confirmar e Reabrir ficam parados, com o motivo no rodapé, e a tabela fica travada, mas o que você digitou continua na tela. Para sair, use “Cancelar” (se houver medida sem salvar, o sistema pergunta “Descartar alterações?”). Se o produto voltar para a lista com a ficha ainda aberta, o aviso some e a tela segue o caminho de sempre: se o CQ mudou nesse meio-tempo, aparece “Recarregar”."),
     ],
   },
   {
@@ -365,6 +366,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
       p("PP, PA e PI vêm ligados de fábrica. O interruptor Acessórios vem desligado de fábrica."),
       p("Um acessório só aparece na lista quando o de Acessórios e o do tipo dele (PP, PA ou PI) estão ligados; com um dos dois desligado, ele fica de fora. O que conta como acessório é o grupo da categoria principal do produto: produto sem categoria é tratado como roupa."),
       p("Desligar um interruptor só tira o produto da lista: não apaga nenhuma medida. As medidas já gravadas continuam guardadas e voltam a aparecer se o interruptor for ligado de novo."),
+      p("Quem estiver com a ficha de um produto desse tipo aberta quando a lista se atualizar sem ele vê o aviso em âmbar “Este produto saiu da lista do CQ: a Expedição foi desfeita ou o CQ deste tipo de produto foi desligado na Config da Loja. Feche a ficha.” e não consegue salvar, confirmar nem reabrir; é só fechar a ficha."),
     ],
   },
 ];
@@ -375,7 +377,7 @@ const DIRECIONAMENTO: SecaoConteudoManual[] = [
     titulo: "Para onde cada peça vai",
     intro: [
       p("O Direcionamento é onde você reparte a grade real do produto entre as suas lojas — por exemplo, E-commerce e Loja Física — por cor e por tamanho. É o passo que decide o destino de cada peça depois do Controle de Qualidade."),
-      p("Só aparecem aqui os produtos com o CQ liberado. Cada loja do cadastro vira uma linha digitável; para confirmar, a soma do que você distribuiu tem de bater com a grade real em cada tamanho."),
+      p("Só aparecem aqui os produtos com a Expedição liberada (o recebimento confirmado, com o Pós também quando há serviço de acabamento). Cada loja do cadastro vira uma linha digitável; para confirmar, a soma do que você distribuiu tem de bater com a grade real em cada tamanho."),
       p("A lista de entrada mostra os produtos prontos para distribuir, com a situação (Pendente ou Separado). Clicar numa linha abre o direcionamento do produto num painel lateral."),
     ],
   },
@@ -396,7 +398,7 @@ const DIRECIONAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "confirmar", rotulo: "Confirmar e imprimir o romaneio", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Confirmar Direcionamento”. Ele só confirma com a soma por tamanho igual à Grade Real e com o CQ liberado — senão o botão fica desabilitado, com aviso do tamanho que não bate com a Grade Real.",
+          "Clique em “Confirmar Direcionamento”. Ele só confirma com a soma por tamanho igual à Grade Real e com a Expedição liberada — senão o botão fica desabilitado, com aviso do tamanho que não bate com a Grade Real.",
           "Confirmado, o produto fica “Separado”. Para reabrir, use “Editar” / “Desmarcar” (pede confirmação).",
           "O botão “Imprimir Romaneio” gera o documento com o que vai para cada loja.",
         ] },
@@ -408,7 +410,7 @@ const DIRECIONAMENTO: SecaoConteudoManual[] = [
     titulo: "Campos da distribuição (referência)",
     intro: [p("Por variante (cor), uma linha por loja do cadastro.")],
     campos: [
-      { campo: "grade_real", rotulo: "Grade Real", ajuda: [p("O que voltou da recepção dos serviços, já sem os defeitos do CQ. É o total que você precisa distribuir entre as lojas.")] },
+      { campo: "grade_real", rotulo: "Grade Real", ajuda: [p("O que voltou da recepção dos serviços, já sem os defeitos registrados na Expedição. É o total que você precisa distribuir entre as lojas.")] },
       { campo: "linhas_loja", rotulo: "Linha por loja", ajuda: [p("Uma linha para cada loja ativa (as desativadas só aparecem onde já tinham distribuição salva, esmaecidas). Digite a quantidade por tamanho de cada loja.")] },
       { campo: "preencher", rotulo: "Preencher pelo plano", ajuda: [p("Preenche o rascunho pela distribuição planejada onde ela bate com a Grade Real. É só um rascunho — nada é salvo até você Salvar. Sem regras de distribuição na loja, o plano vem da distribuição por loja do Plan. Tecido; se o total ou os tamanhos da cor mudaram no Planejamento, essa distribuição é refeita mantendo a parte de cada loja.")] },
       { campo: "romaneio", rotulo: "Imprimir Romaneio", ajuda: [p("Gera o romaneio da distribuição — o documento com o que vai para cada loja.")] },

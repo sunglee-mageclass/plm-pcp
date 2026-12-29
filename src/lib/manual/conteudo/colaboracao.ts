@@ -19,6 +19,7 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
         "Alguns instantes depois, o que você vê já mostra o valor novo. Não precisa apertar F5 nem sair e voltar.",
       ] },
       p("Importante: a tela se atualiza quando a outra pessoa SALVA. Você não vê o que ela está digitando enquanto digita."),
+      p("Uma exceção: a ficha “Medidas da Peça” do CQ do PCP não se atualiza sozinha. Quando outra pessoa salva, ela avisa e pede “Recarregar”, e o que você digitou continua na tela até você escolher."),
     ],
   },
   {
@@ -86,6 +87,7 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
         "Enquanto houver conflito pendente, o botão Salvar fica travado. Escolha uma opção em cada item e ele é liberado.",
       ] },
       p("Nada é apagado em silêncio: o sistema sempre pergunta antes de decidir qual versão fica."),
+      p("A ficha “Medidas da Peça” do CQ do PCP é diferente: ela não junta campo por campo. Se outra pessoa salvar antes de você, a tela avisa “Outra pessoa alterou este CQ” e oferece “Recarregar”, que troca a ficha inteira pela versão salva (o que você digitou e não salvou se perde nessa troca)."),
     ],
   },
 ];

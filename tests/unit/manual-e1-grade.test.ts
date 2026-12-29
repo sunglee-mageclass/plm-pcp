@@ -179,14 +179,14 @@ describe("Manual — as 5 mensagens da cor, com o texto exato e na ordem", () =>
 });
 
 describe("Manual — quem lê o total (74) e quem lê os tamanhos (72)", () => {
-  it("'grade_quem_le': tecido, pedido, custo, kanban e dashboards leem o total; CAD/Explosão, fichas, CQ, SKU, Direcionamento, Exportar e Integração leem os tamanhos", () => {
+  it("'grade_quem_le': tecido, pedido, custo, kanban e dashboards leem o total; CAD/Explosão, fichas, Expedição, SKU, Direcionamento, Exportar e Integração leem os tamanhos", () => {
     const itens = itensDe(PLAN, "bom", "grade_quem_le", "lista");
     expect(itens).toHaveLength(3);
     const [total, tamanhos, reserva] = itens;
     expect(total).toMatch(/total digitado \(74\)/);
     for (const x of ["necessidade", "reserva de tecido", "pedido", "custo previsto", "grade preenchida", "dashboards"]) expect(total, x).toContain(x);
     expect(tamanhos).toMatch(/tamanhos \(72\)/);
-    for (const x of ["Explosão", "CAD", "Ficha Técnica", "Ficha de Corte", "CQ", "SKU", "Direcionamento", "Exportar", "Integração", "insumo vinculado a um tamanho"]) expect(tamanhos, x).toContain(x);
+    for (const x of ["Explosão", "CAD", "Ficha Técnica", "Ficha de Corte", "Expedição", "SKU", "Direcionamento", "Exportar", "Integração", "insumo vinculado a um tamanho"]) expect(tamanhos, x).toContain(x);
     expect(reserva).toMatch(/reserva de aviamento/);
     // A reserva de aviamento para no ENVIO PARA O PCP (corte), não no "Enviar à Explosão"; depois dele o estoque baixa pelo número informado na Explosão (frente Loss).
     expect(reserva).toMatch(/\(74\)/);

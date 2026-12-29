@@ -84,7 +84,7 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/as cores e a OC do tecido/);
     expect(t).toMatch(/Importar dados/);
     expect(t).toMatch(/Fica livre: a grade real/);
-    expect(t).toMatch(/CQ/);
+    expect(t).toMatch(/como a Expedição/); // a tela antiga de CQ virou "Expedição" (o texto corrido a chama assim)
     expect(t).toMatch(/recebimento/);
   });
 

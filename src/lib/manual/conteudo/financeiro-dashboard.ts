@@ -124,7 +124,7 @@ const FINANCEIRO_SERVICOS: SecaoConteudoManual[] = [
     titulo: "Para que serve a aba Serviços",
     intro: [
       p("A aba Serviços lista as contas a pagar dos serviços de confecção (terceirizados): a mão de obra das oficinas e prestadores. É onde essas parcelas são quitadas, separadas das compras (OCs)."),
-      p("Uma parcela de serviço só entra no Financeiro depois que a etapa correspondente é CONCLUÍDA (o serviço passa pelo seu fluxo antes de virar conta a pagar — oficina, por exemplo, entra após o CQ). Ou seja: a conta nasce do serviço feito, você só paga."),
+      p("Uma parcela de serviço só entra no Financeiro depois que a etapa correspondente é CONCLUÍDA (o serviço passa pelo seu fluxo antes de virar conta a pagar — oficina, por exemplo, entra após a Expedição). Ou seja: a conta nasce do serviço feito, você só paga."),
     ],
   },
   {
@@ -239,7 +239,7 @@ const DASHBOARD_PRODUCAO_QUALIDADE: SecaoConteudoManual[] = [
     titulo: "O que a aba Produção & Qualidade mostra",
     intro: [
       p("A aba Produção & Qualidade é o painel do gestor de PCP — tela de LEITURA. Abre com a \"Ação de hoje\": CQ pendente, Direcionamento a fazer, entregas no prazo e defeito médio."),
-      p("Segue com o WIP na rua por idade (há quanto tempo cada lote está fora), o ranking de oficinas e a meta da coleção. As contagens de CQ e Direcionamento espelham exatamente o que as telas de CQ e Direcionamento mostram, para o painel bater com a operação."),
+      p("Segue com o WIP na rua por idade (há quanto tempo cada lote está fora), o ranking de oficinas e a meta da coleção. As contagens de CQ e Direcionamento espelham exatamente o que as telas de Expedição e Direcionamento mostram, para o painel bater com a operação."),
     ],
   },
   {

@@ -37,7 +37,8 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 | Estoque, rolos, OS (`/os-tecido`, `/os-aviamento`), extrato, CQ do tecido, `_estoque_*` | `estoque-e-rolos.md` |
 | `/entrada-saida/alertas-tecido`, troca | `estoque-e-rolos.md` + `cq-e-direcionamento.md` + `ocs-parcelas-financeiro.md` (valor da OC) |
 | `/entrada-saida/explosao`, CAD, Enviar/Reenviar para PCP, baixa, `cad*`, loss | `explosao-cad-loss.md` |
-| `/pcp/*` (Serviços, Oficina, Etapas PL), mão de obra, peça de foto, `producao_terceirizados`, Ficha Técnica | `servicos-mao-de-obra-pcp.md` (CQ do PCP, Deploy F: + `cq-e-direcionamento.md` › "CQ do PCP") |
+| `/pcp/*` (Serviços, Oficina, Etapas PL), mão de obra, peça de foto, `producao_terceirizados`, Ficha Técnica | `servicos-mao-de-obra-pcp.md` |
+| `/pcp/cq` (CQ do PCP, Deploy F), `producao_cq_pcp`, `fn_rebaixa_cq_pcp` | `cq-e-direcionamento.md` › "CQ do PCP" (+ `config-da-loja.md` para os interruptores; `producao_terceirizados`: + `servicos-mao-de-obra-pcp.md`) |
 | `/expedicao/*` (CQ, Direcionamento, Lançamentos), Lançar, `modelos.lancado` | `cq-e-direcionamento.md` |
 | `/integracao`, API v1, retrato, trava da Integração, Gerar JSON | `integracao-api.md` (e `integracao-releases.md` para Lançamento, Status/Lacrado/Molde e releases antigas) |
 | `/exportar-dados`, relatório, `_exportar_*`, `_relatorio_*` | `exportar.md` + `planejamento-sheet.md` (status) + `lacrado.md` + `integracao-releases.md` (Lançamento, Status/Lacrado/Molde) |

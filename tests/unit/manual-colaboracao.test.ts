@@ -46,7 +46,7 @@ describe("Manual: seção de colaboração em tempo real", () => {
     // sem termo de programação nem número de milissegundo (mesma lista dos outros testes do Manual)
     expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|payload|query|\bAPI\b|rollback|\bmd5\b|\bms\b|milissegundo|realtime|canal|\.tsx?\b/i);
   });
-  it("a lista de onde a seta aparece traz 7 telas, a do CQ do PCP entre elas, e quem só lê o CQ também vê e é visto", () => {
+  it("a seção das setas diz 'Sete telas mostram a seta', cita a mesma ficha do CQ do PCP na regra de quem se vê e não deixa o número velho de 6 telas", () => {
     const sec = secoes.find((s) => s.id === "equipe-setas-ao-vivo")!;
     const t = JSON.stringify(sec);
     expect(t).toMatch(/Sete telas mostram a seta/);
