@@ -157,13 +157,12 @@ export function novaLinhaManual(rotulo: string, existentes: CqPcpLinha[]): CqPcp
   return { chave, rotulo: nome, manual: true, medidas: [] };
 }
 
-/** As colunas (tamanhos) do Sheet. Acessório = só "UN". Senão, os tamanhos visíveis do produto na ordem recebida (quem chama os tira de
- *  `tamanhosVisiveis`, as chaves cheias) MAIS cada tamanho que já tem medida salva e não está entre eles (trocaram o "Tamanho em" ou a grade da loja):
- *  medida salva nunca some da tela, e o próximo Salvar não a apaga (`paraRpc` não filtra por tamanho). Os extras entram depois, na ordem em que aparecem.
- *  ⚠️ No acessório a lista é só ["UN"] (como no plano): medida salva num tamanho que não é "UN" (produto que mudou de grupo) fica gravada mas sem coluna. */
+/** As colunas (tamanhos) do Sheet. A base é "UN" no acessório, ou os tamanhos visíveis do produto na ordem recebida (quem chama os tira de
+ *  `tamanhosVisiveis`, as chaves cheias) nos demais; MAIS cada tamanho que já tem medida salva e não está na base (trocaram o "Tamanho em" ou a grade da
+ *  loja; ou o produto mudou de grupo e virou acessório): medida gravada nunca some da tela (decisão do coordenador), e o próximo Salvar não a apaga
+ *  (`paraRpc` não filtra por tamanho). Os extras entram depois, na ordem em que aparecem nas linhas. */
 export function colunasDoSheet(visiveis: string[], linhas: CqPcpLinha[], acessorio: boolean): string[] {
-  if (acessorio) return [CQ_PCP_TAM_UN];
-  const colunas = Array.from(new Set(visiveis));
+  const colunas = acessorio ? [CQ_PCP_TAM_UN] : Array.from(new Set(visiveis));
   const vistas = new Set(colunas);
   for (const l of linhas) {
     for (const m of l.medidas) {

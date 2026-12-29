@@ -275,10 +275,21 @@ describe("novaLinhaManual", () => {
 });
 
 describe("colunasDoSheet", () => {
-  it("acessório → ['UN']; senão as visíveis na ordem recebida", () => {
+  it("acessório sem medida fora de 'UN' → ['UN']; senão as visíveis na ordem recebida", () => {
     expect(colunasDoSheet(["34|PPP", "36|PP"], [], true)).toEqual(["UN"]);
+    expect(colunasDoSheet(["34|PPP"], [linha("m-x", "X", [{ tam: "UN", cm: 5 }], true)], true)).toEqual(["UN"]);
     expect(colunasDoSheet(["36|P", "38|M", "34|PP"], [], false)).toEqual(["36|P", "38|M", "34|PP"]);
     expect(colunasDoSheet([], [], false)).toEqual([]);
+  });
+
+  it("acessório com medida salva em outro tamanho ('38', produto que mudou de grupo) → ['UN','38']; paraRpc mantém essa medida", () => {
+    const linhas = [
+      linha("busto", "BUSTO", [{ tam: "38", cm: 90 }, { tam: "UN", cm: 1 }]),
+      linha("m-x", "X", [{ tam: "40", cm: 0 }, { tam: "38", cm: 2 }, { tam: "42", cm: Number.NaN }], true),
+    ];
+    expect(colunasDoSheet(["34|PPP"], linhas, true)).toEqual(["UN", "38", "40"]);
+    expect(colunasDoSheet([], [linha("busto", "BUSTO", [{ tam: "38", cm: 90 }])], true)).toEqual(["UN", "38"]);
+    expect(paraRpc(linhas)[0].medidas).toEqual([{ tam: "38", cm: 90 }, { tam: "UN", cm: 1 }]);
   });
 
   it("tam_salvo_fora_da_grade_continua_visivel: medida em '50' e visíveis ['36','38'] → ['36','38','50']; paraRpc mantém a medida de '50'", () => {
