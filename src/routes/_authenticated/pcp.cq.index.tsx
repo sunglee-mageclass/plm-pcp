@@ -189,7 +189,7 @@ function CqPcpListaPage() {
                   {g.itens.map((i) => (
                     <ModeloFotoHoverRow key={i.modeloId} fonte={modelos.get(i.modeloId) ?? null} nome={i.nome}>
                       <tr
-                        className="cursor-pointer border-t hover:bg-muted/30 focus-visible:bg-muted/50 focus-visible:outline-none"
+                        className="cursor-pointer border-t hover:bg-muted/30 focus-visible:bg-muted/50 focus-visible:outline-none data-[aberto]:bg-muted/50"
                         tabIndex={0}
                         data-aberto={aberto === i.modeloId ? "" : undefined}
                         onClick={() => abrirFicha(i.modeloId)}

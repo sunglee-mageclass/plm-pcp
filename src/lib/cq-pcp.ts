@@ -98,7 +98,7 @@ export function familiaDaOrigem(origem: string | null | undefined): "pp" | "pa" 
 
 const INTERRUPTOR_DA_FAMILIA = { pp: "cq_pcp_pp", pa: "cq_pcp_pa", pi: "cq_pcp_pi" } as const;
 
-/** O produto aparece na lista PCP › CQ? Só depois do CQ da Expedição liberado (`cqLiberado`, o gate único) E com o interruptor da família ligado
+/** O produto aparece na lista PCP › CQ? Só depois do recebimento confirmado na Expedição (`cqLiberado`, o gate único) E com o interruptor da família ligado
  *  (PP/PA/PI). Acessório (grupo da categoria principal — ver `CqPcpItem.grupoNome`) exige TAMBÉM `cq_pcp_acessorios`, que de fábrica é false.
  *  `cad` chega como a LISTA do embed `cad(...)` de `modelos` (1 CAD por modelo, por trigger) ou já como o objeto: as duas formas valem. */
 export function entraNoCqPcp(m: { origem: string | null; grupoNome: string | null; cad: unknown }, cfg: CqPcpConfig): boolean {
@@ -303,9 +303,8 @@ export function agrupar(itens: CqPcpItem[], modo: CqPcpAgrupamento): { titulo: s
     case "status_tecido":
       return [...porTecido(pendentes, "Pendente · "), ...porTecido(confirmados, "Confirmado · ")];
     case "lista":
-      return itens.length > 0 ? [{ titulo: "", itens: [...itens] }] : [];
     default:
-      // Modo que não existe (preferência salva velha ou estragada, valor de URL): a tela não quebra — tudo num grupo só, sem título, como "lista".
+      // "lista" e o modo que não existe (preferência salva velha ou estragada, valor de URL): a tela não quebra — tudo num grupo só, sem título.
       return itens.length > 0 ? [{ titulo: "", itens: [...itens] }] : [];
   }
 }

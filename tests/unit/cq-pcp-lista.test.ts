@@ -194,9 +194,11 @@ const flush = (ms = 30) => act(async () => { await sleep(ms); });
 type EstadoBanco = {
   modelos: Linha[]; modelosErro: Linha | null; configLinha: Linha | null; configErro: Linha | null;
   tenantId: string; erroLoja: boolean; consultasModelos: number; consultasConfig: number; chamadasFrom: string[]; selectModelos: string;
+  /** Promessa que SEGURA a resposta de uma tabela (a nova tentativa fica "em andamento" até ela resolver). */
+  segurar: Record<string, Promise<void> | null>;
 };
 const banco: EstadoBanco = {
-  modelos: [], modelosErro: null, configLinha: null, configErro: null, tenantId: "t1", erroLoja: false, consultasModelos: 0, consultasConfig: 0, chamadasFrom: [], selectModelos: "",
+  modelos: [], modelosErro: null, configLinha: null, configErro: null, tenantId: "t1", erroLoja: false, consultasModelos: 0, consultasConfig: 0, chamadasFrom: [], selectModelos: "", segurar: {},
 };
 
 function cadeia(tabela: string) {
@@ -205,15 +207,19 @@ function cadeia(tabela: string) {
     or: () => c, order: () => c, range: () => c, eq: () => c, maybeSingle: () => c,
     then: (res: (v: unknown) => unknown) => {
       banco.chamadasFrom.push(tabela);
-      if (tabela === "modelos") {
-        banco.consultasModelos++;
-        return res(banco.modelosErro ? { data: null, error: banco.modelosErro } : { data: banco.modelos, error: null });
-      }
-      if (tabela === "tenant_config") {
-        banco.consultasConfig++;
-        return res(banco.configErro ? { data: null, error: banco.configErro } : { data: banco.configLinha, error: null });
-      }
-      return res({ data: [], error: null });
+      const responder = () => {
+        if (tabela === "modelos") {
+          banco.consultasModelos++;
+          return res(banco.modelosErro ? { data: null, error: banco.modelosErro } : { data: banco.modelos, error: null });
+        }
+        if (tabela === "tenant_config") {
+          banco.consultasConfig++;
+          return res(banco.configErro ? { data: null, error: banco.configErro } : { data: banco.configLinha, error: null });
+        }
+        return res({ data: [], error: null });
+      };
+      const segura = banco.segurar[tabela];
+      return segura ? segura.then(responder) : responder();
     },
   };
   return c;
@@ -245,7 +251,7 @@ async function montarHook() {
 }
 
 beforeEach(() => {
-  Object.assign(banco, { modelos: [modelo()], modelosErro: null, configLinha: null, configErro: null, tenantId: "t1", erroLoja: false, consultasModelos: 0, consultasConfig: 0, chamadasFrom: [], selectModelos: "" });
+  Object.assign(banco, { modelos: [modelo()], modelosErro: null, configLinha: null, configErro: null, tenantId: "t1", erroLoja: false, consultasModelos: 0, consultasConfig: 0, chamadasFrom: [], selectModelos: "", segurar: {} });
 });
 
 describe("useCqPcpLista: o hook (carregando × erro × vazio)", () => {
@@ -307,6 +313,50 @@ describe("useCqPcpLista: o hook (carregando × erro × vazio)", () => {
     await h.desmontar();
   });
 
+  it("tentar_de_novo_mantem_o_aviso: durante a nova tentativa o erro continua preenchido e 'recarregando' fica true (o aviso não some nem vira 'Carregando…')", async () => {
+    banco.modelosErro = { message: "boom", code: "XX000" };
+    const h = await montarHook();
+    expect(h.estado().erro).toBeTruthy();
+    expect(h.estado().recarregando).toBe(false);
+    const antes = banco.consultasModelos;
+    let soltar!: () => void;
+    banco.segurar.modelos = new Promise<void>((r) => { soltar = r; });
+    await act(async () => { h.estado().recarregar(); });
+    await flush(30);
+    expect(banco.consultasModelos).toBe(antes); // a nova tentativa está PENDENTE (a resposta está presa)
+    expect(h.estado().erro).toBeTruthy();
+    expect(h.estado().carregando).toBe(false);
+    expect(h.estado().recarregando).toBe(true);
+    expect(h.estado().itens).toEqual([]);
+    banco.modelosErro = null; // a nova tentativa dá certo
+    banco.segurar.modelos = null;
+    await act(async () => { soltar(); });
+    await flush(60);
+    expect(h.estado().erro).toBeFalsy();
+    expect(h.estado().recarregando).toBe(false);
+    expect(h.estado().itens.map((i) => i.modeloId)).toEqual(["m1"]);
+    await h.desmontar();
+  });
+
+  it("tentar_de_novo_mantem_o_aviso: o mesmo vale quando quem falhou foi a leitura da CONFIG", async () => {
+    banco.configErro = { message: "boom", code: "XX000" };
+    const h = await montarHook();
+    expect(h.estado().erro).toBeTruthy();
+    let soltar!: () => void;
+    banco.segurar.tenant_config = new Promise<void>((r) => { soltar = r; });
+    await act(async () => { h.estado().recarregar(); });
+    await flush(30);
+    expect(h.estado().erro).toBeTruthy();
+    expect(h.estado().recarregando).toBe(true);
+    banco.configErro = null;
+    banco.segurar.tenant_config = null;
+    await act(async () => { soltar(); });
+    await flush(60);
+    expect(h.estado().erro).toBeFalsy();
+    expect(h.estado().itens.map((i) => i.modeloId)).toEqual(["m1"]);
+    await h.desmontar();
+  });
+
   it("recarregar() refaz as DUAS leituras", async () => {
     const h = await montarHook();
     const antes = { m: banco.consultasModelos, c: banco.consultasConfig };
@@ -317,7 +367,7 @@ describe("useCqPcpLista: o hook (carregando × erro × vazio)", () => {
     await h.desmontar();
   });
 
-  it("o select da consulta traz o que a lista e a ficha usam (cad com grade real, CQ da Expedição, serviços, registro do PCP, tecido, variantes) e o embed da coleção", async () => {
+  it("o select da consulta traz o que a lista e a ficha usam (cad com grade real, recebimento da Expedição, serviços, registro do PCP, tecido, variantes) e o embed da coleção", async () => {
     const h = await montarHook();
     const s = banco.selectModelos;
     for (const trecho of [
@@ -572,6 +622,17 @@ describe("PCP › CQ (a tela): abrir a ficha pela URL", () => {
     const arg = navigate.mock.calls[0][0];
     const search = typeof arg.search === "function" ? arg.search({ outro: "x" }) : arg.search;
     expect(search).toEqual({ outro: "x", modelo: "m2" });
+    await t.desmontar();
+  });
+
+  it("a linha da ficha aberta leva data-aberto e o realce (as outras não)", async () => {
+    poeItens([item(), item({ modeloId: "m2", ref: "R-002" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    const linhas = linhasDaTela(t.container);
+    expect(linhas[0].hasAttribute("data-aberto")).toBe(false);
+    expect(linhas[1].hasAttribute("data-aberto")).toBe(true);
+    expect(linhas[1].className).toContain("data-[aberto]:bg-muted");
     await t.desmontar();
   });
 

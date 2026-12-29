@@ -1,6 +1,6 @@
 // Carga da lista PCP › CQ (`/pcp/cq`) — Deploy F, Tarefa 13. A regra de quem entra, filtra e agrupa é PURA e mora em `@/lib/cq-pcp` (Tarefa 9); aqui só:
 //  • UMA consulta em `modelos` (a única queryKey da tela; o mapa de realtime a conhece pelo mesmo nome) que já traz, embutido, tudo o que a lista e a ficha (Tarefa 14) leem — foto, molde,
-//    proporção, grade real, CQ da Expedição, serviços, o registro do CQ do PCP, o tecido e o nome das cores (nunca 2 consultas cruzadas);
+//    proporção, grade real, recebimento confirmado na Expedição, serviços, o registro do CQ do PCP, o tecido e o nome das cores (nunca 2 consultas cruzadas);
 //  • a config da loja (os 4 interruptores `cq_pcp_*`) lida de `tenant_config` por uma key própria `["tenant_config", "cq_pcp", loja]` — o mapa de realtime já
 //    refaz `tenant_config` sozinho, então ligar/desligar na Config da Loja atualiza a lista ao vivo;
 //  • as funções puras linha crua → `CqPcpItem` (`montarItemCq`), quem entra (`itensDoCq`) e a config (`lerConfigCqPcp`), exportadas para teste.
@@ -23,7 +23,7 @@ import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 //    `useFichaData.ts`); as cores da Grade Real = `cad_tecido_variantes → variantes_tecido` (cópia exata do embed de `expedicao.cq.$modeloId.tsx`, que também é o
 //    de `expedicao.lancamentos.tsx`). A escolha do Tecido 1 é no cliente (um bloco só serve o tecido e as cores).
 //  • comprado (PA/PI): o produto vinculado ao card (`produtos_acabados` / `produtos_importados`, FK única `modelo_id`): categoria do tecido OU material do aviamento
-//    (as 2 chaves do `CategoriaTecidoField`) e as variantes (`ordem` = o `variante_numero` da grade; o mesmo embed de `useGradeComprado.ts` e do CQ da Expedição).
+//    (as 2 chaves do `CategoriaTecidoField`) e as variantes (`ordem` = o `variante_numero` da grade; o mesmo embed de `useGradeComprado.ts` e da tela de recebimento da Expedição).
 const EMBED_VARIANTE_COMPRADO = "ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome)";
 const EMBED_PRODUTO_COMPRADO = "categorias_tecido:categoria_tecido_id(nome), materiais_aviamento:material_aviamento_id(nome), ";
 
@@ -152,7 +152,7 @@ export function montarItemCq(m: ModeloDoCq): CqPcpItem {
   };
 }
 
-/** Quem aparece na lista (`entraNoCqPcp`: CQ da Expedição liberado + interruptor da família + o dos acessórios) e a linha crua de cada um pelo id. Mantém a ordem de entrada. */
+/** Quem aparece na lista (`entraNoCqPcp`: recebimento confirmado na Expedição + interruptor da família + o dos acessórios) e a linha crua de cada um pelo id. Mantém a ordem de entrada. */
 export function itensDoCq(rows: ModeloDoCq[], cfg: CqPcpConfig): { itens: CqPcpItem[]; modelos: Map<string, ModeloDoCq> } {
   const itens: CqPcpItem[] = [];
   const modelos = new Map<string, ModeloDoCq>();
@@ -189,6 +189,8 @@ export type CqPcpListaEstado = {
   recarregar: () => void;
 };
 
+/** O erro "de reserva" enquanto a nova tentativa roda (o RQ já zerou o erro de verdade): ASCII, sem texto próprio (a tela cai no texto de reserva). */
+const ERRO_NOVA_TENTATIVA = new Error("cq_pcp_lista_nova_tentativa");
 const SEM_ITENS: CqPcpItem[] = [];
 const SEM_MODELOS = new Map<string, ModeloDoCq>();
 
@@ -225,12 +227,14 @@ export function useCqPcpLista(): CqPcpListaEstado {
     },
   });
 
-  // `errorUpdateCount` (e não `status === "error"`): durante o "Tentar de novo" o RQ volta o status para "pending", mas o erro NÃO some — o aviso fica na tela.
+  // `errorUpdateCount` (e não `status === "error"`): durante o "Tentar de novo" o RQ volta o status para "pending" E zera `query.error`, então o erro que a leitura
+  // devolve fica `null` até a nova tentativa terminar — sem o `??`, o aviso sumia (virava "Carregando…") e o "Tentando…" nunca aparecia. Na nova tentativa vale o erro
+  // genérico (a tela mostra o texto de reserva dela; o motivo de verdade volta se a tentativa falhar de novo).
   const falhou = (q: { data: unknown; errorUpdateCount: number }) => q.data === undefined && q.errorUpdateCount > 0;
   const erro: unknown = falhou(lista)
-    ? lista.error
+    ? (lista.error ?? ERRO_NOVA_TENTATIVA)
     : falhou(config)
-      ? config.error
+      ? (config.error ?? ERRO_NOVA_TENTATIVA)
       : erroLoja
         ? new Error("Não foi possível identificar a loja ativa.")
         : null;

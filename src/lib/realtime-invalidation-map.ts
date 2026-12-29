@@ -274,7 +274,7 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   mural_referencias_arranjo: ["mural-dados"],
   // "mural-dados": o quadro lê a aparência de cada faixa e painel (cores, fonte, tamanho e o `rev`); salvar ou voltar ao padrão (outra aba/pessoa) refaz o quadro ao vivo. Com a janela de aparência aberta e sem mudança, ela se refaz do dado novo.
   mural_aparencia: ["mural-dados"],
-  // "pcp-cq-list" (Deploy F, Tarefa 13): quem entra na lista PCP › CQ depende do `cqLiberado` (o CQ da Expedição + os serviços pós-costura ativos).
+  // "pcp-cq-list" (Deploy F, Tarefa 13): quem entra na lista PCP › CQ depende do `cqLiberado` (o recebimento confirmado na Expedição + os serviços pós-costura ativos).
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo", "pcp-cq-list"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards", "pcp-cq-list"],
