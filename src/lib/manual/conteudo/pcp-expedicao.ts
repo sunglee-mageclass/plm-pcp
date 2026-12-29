@@ -1,7 +1,8 @@
 // Conteúdo do Manual — módulos PCP e Expedição.
 // Guia de uso (passo a passo + fio do processo), fiel às telas reais
-// (Serviços, Oficina, Etapas PL, CQ, Direcionamento, Lançamentos) e às regras do CLAUDE.md.
-import { p, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
+// (Serviços, Oficina, Etapas PL, CQ, Direcionamento, Lançamentos, CQ do PCP) e às regras do CLAUDE.md.
+// O "CQ do PCP" (Deploy F) é a tela PCP › CQ (`producao_cq_pcp`): as medidas da peça. NÃO é a Expedição (`producao_cq`, o antigo CQ): nunca escrever o nome antigo junto da Expedição.
+import { p, lista, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
 
 const SERVICOS: SecaoConteudoManual[] = [
   {
@@ -212,6 +213,7 @@ const CQ: SecaoConteudoManual[] = [
       p("O Controle de Qualidade (CQ) é onde você confere as peças que voltaram da produção: conta o que foi recebido e o que veio com defeito, por cor e por tamanho, e registra conserto, lavagem e destino do defeito. Ele vem logo depois dos Serviços no fluxo."),
       p("Tem duas abas dentro do produto — Pré (costura) e Pós (acabamento). Confirmar o CQ libera o produto para o Direcionamento e para o Lançamento."),
       p("A tela de entrada lista os produtos que aguardam conferência (os que já saíram da produção). Clicar numa linha abre o CQ do produto num painel lateral."),
+      p("Depois que o produto é recebido e confirmado aqui, ele passa a aparecer em PCP › CQ, onde se registram as medidas da peça. Se esta confirmação for desfeita, o CQ do PCP do produto volta a Pendente (veja o Manual de PCP › CQ)."),
     ],
   },
   {
@@ -261,6 +263,108 @@ const CQ: SecaoConteudoManual[] = [
     campos: [
       { campo: "grade_pos", rotulo: "Grade real (do CQ Pré)", ajuda: [p("A grade real que veio do Pré, mostrada para referência. O Pós não reconta a grade — só acompanha os serviços de acabamento.")] },
       { campo: "confirmar_pos", rotulo: "Confirmar CQ Pós", ajuda: [p("Fecha o CQ Pós. Também não confirma com a soma zerada. É preciso o Pós confirmado (quando há serviço de acabamento ativo) para o produto ficar liberado.")] },
+    ],
+  },
+];
+
+// PCP › CQ (CQ do PCP, Deploy F). Fiel ao que a tela faz (`pcp.cq.index.tsx`, `CqPcpDetail.tsx`, `cq-pcp-detail/*`, `CqPcpConfigCard.tsx`, `src/lib/cq-pcp.ts`) e ao servidor (999900 e 999920):
+// se a regra mudar lá, mude aqui junto (`tests/unit/manual-cq-pcp.test.ts`). Português simples, sem termo de programação e sem palavra marcada por gênero ("quem", "a pessoa", "a equipe").
+// NUNCA escrever "CQ da Expedição": esse nome não existe (o CQ antigo virou "Expedição"; veja a seção do `producao_cq` acima).
+const CQ_PCP: SecaoConteudoManual[] = [
+  {
+    id: "para-que-serve",
+    titulo: "PCP › CQ: as medidas da peça",
+    intro: [
+      p("O CQ do PCP é onde você confere e registra as medidas da peça pronta, em centímetros, depois que o produto foi recebido na Expedição. Fica no menu PCP, no item “CQ”. Não é a tela “Expedição” (onde se conta o recebimento): são duas telas, cada uma com a sua permissão."),
+      p("Só aparece na lista o produto que já foi recebido e confirmado na Expedição. Antes disso o produto não entra na lista. Se alguém abrir o endereço de um produto que não está na lista, a tela mostra o aviso “Produto indisponível” e deixa voltar."),
+      p("Cada produto tem um CQ do PCP, que está Pendente (as medidas podem ser preenchidas e salvas) ou Confirmado (as medidas ficam travadas até alguém reabrir)."),
+    ],
+  },
+  {
+    id: "como-usar",
+    titulo: "Como usar esta tela",
+    intro: [
+      p("Você abre o produto na lista, preenche as medidas, salva e, quando estiver tudo certo, confirma."),
+    ],
+    campos: [
+      { campo: "lista", rotulo: "Encontrar o produto na lista", ajuda: [
+        { tipo: "passos", itens: [
+          "Abra PCP › CQ. A lista mostra os produtos recebidos na Expedição, separados em Pendente e Confirmado.",
+          "Procure pela lupa (por REF ou nome), escolha em “Agrupar por” como quer ver a lista (Pendente × Confirmado, Por tecido, os dois juntos ou Sem agrupar) e use o botão de filtros (Coleção, Subcoleção, Lançamento, Categoria e Subcategoria).",
+          "Clique na linha do produto. Ele abre num painel lateral chamado “Medidas da Peça”, com o nome, a REF, a referência do molde, a proporção e a Grade Real.",
+        ] },
+      ] },
+      { campo: "preencher", rotulo: "Preencher as medidas", ajuda: [
+        { tipo: "passos", itens: [
+          "A tabela “Medidas da Peça (cm)” já vem com as 5 medidas fixas (OMBRO A OMBRO, BUSTO, CINTURA, QUADRIL e COMPRIMENTO TOTAL) e uma coluna para cada tamanho do produto. Digite o valor em centímetros, de 0 a 9999, com vírgula ou ponto e até 2 casas depois dela. Célula vazia fica sem medida.",
+          "Para uma medida a mais, clique em “+ Adicionar linha”, escreva o nome (por exemplo, Cós) e clique em “Adicionar”. Só as linhas que você adicionou podem ser renomeadas ou removidas; as 5 fixas não. Duas linhas com o mesmo nome não passam, nem uma linha com o nome de uma das 5 fixas: o aviso diz “Duas linhas têm o mesmo nome. Renomeie uma delas e salve de novo.”",
+          "Um CQ aceita até 80 linhas. A tela avisa antes de salvar se passar do limite.",
+          "Clique em “Salvar” para guardar o rascunho. O produto continua Pendente, e você pode voltar depois para terminar. Salvar sem ter mudado nada não grava de novo.",
+          "Quando as medidas estiverem prontas, clique em “Confirmar”. É preciso ter pelo menos uma medida preenchida; 0 cm conta como medida. Sem nenhuma, o botão fica desabilitado e a tela mostra “Preencha pelo menos uma medida antes de confirmar.” Se alguma célula estiver marcada em vermelho, corrija antes: o aviso diz “Digite de 0 a 9999, com até 2 casas decimais.”",
+          "Confirmado, o painel mostra “Confirmado por” com o nome de quem confirmou e a data e hora, e a tabela fica travada.",
+        ] },
+      ] },
+      { campo: "acessorio", rotulo: "Acessório (tamanho único)", ajuda: [
+        p("O produto do grupo Acessórios não tem as 5 medidas fixas nem os tamanhos da grade: a tabela tem uma só coluna, UN, e só as linhas que você adicionar com “+ Adicionar linha”. Quem decide o que é acessório é a categoria principal do produto (veja “Config da Loja” mais abaixo)."),
+      ] },
+      { campo: "reabrir", rotulo: "Reabrir um CQ confirmado", ajuda: [
+        p("Para mudar uma medida depois de confirmar, clique em “Reabrir”. O CQ volta a Pendente, as medidas continuam lá e o painel mostra quem reabriu e quando. Salve ou confirme de novo quando terminar."),
+      ] },
+      { campo: "sair", rotulo: "Sair sem salvar", ajuda: [
+        p("Se houver medida sem salvar e você sair do painel (pelo botão “Cancelar”, pelo “×”, pela tecla Esc, pelo item “CQ” no topo ou pelo botão Voltar do navegador), o sistema pergunta “Descartar alterações?”. Você escolhe entre continuar editando e descartar. Nada é descartado sem a sua resposta."),
+      ] },
+      { campo: "auditoria", rotulo: "O que fica registrado", ajuda: [
+        p("Toda ação deixa quem fez e quando na Auditoria: salvar o rascunho, confirmar, reabrir e a volta a Pendente por Expedição desfeita. As medidas aparecem em centímetros, e a tela mostra só o que mudou (por exemplo, “BUSTO 38: 92 → 92,5 cm”)."),
+      ] },
+    ],
+  },
+  {
+    id: "quem-pode",
+    titulo: "Quem pode ver e quem pode editar",
+    intro: [
+      p("O CQ do PCP tem permissão própria, que se dá na tela de permissões, no item “CQ” do PCP. Ela não vem de nenhuma outra tela (ter acesso à Expedição não dá acesso ao CQ do PCP). E começa fechada: quem administra a loja sempre acessa, e as outras pessoas só entram depois de receber o acesso."),
+      lista([
+        "Ver: abre a lista e a ficha. Quem só vê o CQ do PCP aparece com o aviso “Somente leitura.”, não edita nada e não vê os botões Salvar, Confirmar e Reabrir; só consegue voltar.",
+        "Editar: preenche, salva, confirma e reabre. É uma só permissão para as três ações: quem pode confirmar também pode reabrir.",
+      ]),
+      p("Se outra pessoa estiver com o mesmo produto aberto, a faixa no topo mostra o nome dela, e o campo em que ela está aparece com um anel colorido. Se ela salvar antes de você, a tela avisa “Outra pessoa alterou este CQ” e oferece “Recarregar”."),
+    ],
+  },
+  {
+    id: "volta-a-pendente",
+    titulo: "Quando o CQ do PCP volta a Pendente sozinho",
+    intro: [
+      p("Se a Expedição do produto deixar de estar liberada, o CQ do PCP que estava Confirmado volta sozinho a Pendente, e as medidas continuam guardadas. Isso acontece quando:"),
+      lista([
+        "Expedição desfeita: alguém desfaz a confirmação do recebimento (Pré ou Pós), o produto volta para os Serviços (“Voltar uma etapa”) ou o CAD dele é apagado;",
+        "entra um serviço de pós-costura no produto (um serviço novo, um que estava desativado e foi reativado, ou um que passou a ser de pós-costura) e o Pós ainda não está confirmado.",
+      ]),
+      p("Enquanto a Expedição não for confirmada de novo, o produto sai da lista PCP › CQ. Quando ele voltar a ser liberado, reaparece como Pendente, com as medidas que já estavam salvas: você só confere e confirma outra vez."),
+      p("O painel mostra que o CQ foi reaberto, e a Auditoria guarda quem desfez a Expedição e o motivo (“Reabriu CQ do PCP (Expedição desfeita)”). Se alguém estiver com a ficha aberta nessa hora, a tela avisa que outra pessoa alterou o CQ e oferece “Recarregar”."),
+    ],
+  },
+  {
+    id: "excecao-etapa",
+    titulo: "Exceção: trocar a etapa de um serviço no cadastro",
+    intro: [
+      p("Há uma troca que NÃO faz o CQ do PCP voltar sozinho a Pendente: mudar, no cadastro (Cadastro › Atributos › Categoria do Serviço), o campo Etapa de um tipo de serviço de “Até costura” para “Pós costura”, depois de os produtos já terem sido recebidos na Expedição. Os CQs do PCP já confirmados NÃO voltam sozinhos a Pendente nesse caso."),
+      p("Quem fizer essa troca precisa reabrir à mão os CQs afetados (um por um, com o botão “Reabrir”). O motivo: essa troca é rara e, se o sistema reabrisse tudo sozinho, mexeria nos CQs de muitos produtos de uma vez."),
+    ],
+  },
+  {
+    id: "config-da-loja",
+    titulo: "Config da Loja: quais produtos entram na lista",
+    intro: [
+      p("Quem administra a loja escolhe quais produtos entram na lista PCP › CQ no card “CQ do PCP”, em Config da Loja (essa tela é só de quem administra a loja: peça a essa pessoa). O card tem quatro interruptores:"),
+      lista([
+        "“PP — Produção Própria”: os produtos que a loja fabrica.",
+        "“PA — Produto Acabado”: os produtos acabados (comprados prontos). Só aparece se a loja usa Produto Acabado.",
+        "“PI — Produto Importado”: os produtos importados. Só aparece se a loja usa Produto Importado.",
+        "“Acessórios”: os produtos do grupo Acessórios.",
+      ]),
+      p("PP, PA e PI vêm ligados de fábrica. O interruptor Acessórios vem desligado de fábrica."),
+      p("Um acessório só aparece na lista quando o de Acessórios e o do tipo dele (PP, PA ou PI) estão ligados; com um dos dois desligado, ele fica de fora. O que conta como acessório é o grupo da categoria principal do produto: produto sem categoria é tratado como roupa."),
+      p("Desligar um interruptor só tira o produto da lista: não apaga nenhuma medida. As medidas já gravadas continuam guardadas e voltam a aparecer se o interruptor for ligado de novo."),
     ],
   },
 ];
@@ -368,6 +472,7 @@ export const PCP_EXPEDICAO_CONTEUDO: ConteudoTelas = {
   producao_oficina: OFICINA,
   producao_etapas: ETAPAS,
   producao_cq: CQ,
+  producao_cq_pcp: CQ_PCP,
   producao_direcionamento: DIRECIONAMENTO,
   producao_lancamentos: LANCAMENTOS,
 };

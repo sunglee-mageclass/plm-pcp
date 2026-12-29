@@ -3,7 +3,8 @@
 // grupo "Guia geral" no topo do índice, para TODOS os logados (não depende de loja nem de permissão).
 // ATENÇÃO: descreve só o que JÁ existe (atualização automática, anéis de presença, a seta de quem está com você, aviso de conflito).
 // NÃO prometer co-edição ao vivo (ver o campo mudar enquanto o outro digita) — isso é futuro. A seta mostra ONDE a pessoa aponta e o nome dela, nunca o que ela digita.
-// A seção das setas (Deploy E, parte e) segue o que o código faz hoje (`src/lib/colab/ancora-dom.ts`, `src/components/shared/CursoresDoRegistro.tsx`): se a regra mudar lá, mude aqui junto. Sem nome de arquivo nem número de milissegundo no texto.
+// A seção das setas (Deploy E, parte e; a 7ª tela, o CQ do PCP, entrou no Deploy F) segue o que o código faz hoje (`src/lib/colab/ancora-dom.ts`, `src/components/shared/CursoresDoRegistro.tsx`): se a regra mudar lá, mude aqui junto. Sem nome de arquivo nem número de milissegundo no texto.
+// A lista "Sete telas mostram a seta" tem 1 item por tela com seta (`TELAS` em `cursores-do-registro-telas.test.ts`); tela nova = mais 1 item e o número por extenso no parágrafo que a abre (`manual-cq-pcp.test.ts` confere os dois).
 import { p, lista, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
 
 const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
@@ -41,9 +42,19 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
     titulo: "A seta de quem está com você",
     intro: [
       p("Quando outra pessoa está olhando o mesmo card que você, você vê a seta do mouse dela andando na sua tela, com o nome dela. Assim vocês falam do mesmo lugar sem precisar explicar onde clicar."),
+      p("Sete telas mostram a seta:"),
       lista([
-        "Onde aparece: no card do Planejamento e do Desenvolvimento, no Plan. Tecido, na Explosão e nas Ordens de Compra (OC) de Tecido, de Produto Acabado e de Produto Importado. O card do Planejamento e o do Desenvolvimento são o mesmo card: quem abre por uma tela vê quem abre pela outra.",
-        "Só vê a seta quem está no mesmo card, na mesma coleção ou na mesma OC. Em outro card, outra coleção ou outra OC, nada aparece.",
+        "O card do Planejamento e do Desenvolvimento. É o mesmo card: quem abre por uma tela vê quem abre pela outra.",
+        "O Plan. Tecido.",
+        "A Explosão.",
+        "A Ordem de Compra (OC) de Tecido.",
+        "A OC de Produto Acabado.",
+        "A OC de Produto Importado.",
+        "A ficha “Medidas da Peça” do CQ do PCP (PCP › CQ), de cada produto.",
+      ]),
+      p("Nelas, a seta funciona assim:"),
+      lista([
+        "Só vê a seta quem está no mesmo card, na mesma coleção, na mesma OC ou na mesma ficha do CQ do PCP. Em outro card, outra coleção, outra OC ou outro produto do CQ, nada aparece.",
         "A seta mostra onde está o mouse da pessoa e o nome dela, não o que ela digita.",
         "Regra principal: a seta aparece quando a pessoa está num campo; fora dele, só aparece se as duas telas estiverem iguais. Telas iguais são as que têm a janela do mesmo tamanho e as mesmas seções abertas. Se uma pessoa abriu uma seção que a outra não abriu, a seta some até a pessoa entrar num campo que também aparece na sua tela.",
         "Em algumas partes da tela, por exemplo nas linhas de uma tabela, a seta só aparece quando as duas telas estão iguais, mesmo que a pessoa esteja mexendo ali.",

@@ -5,14 +5,15 @@
 //    a função nunca lança.
 //  • `labelDoCampo` usa `label[for="<id>"]` com o id DO PRÓPRIO DOM; id esquisito não pode derrubar a busca por rótulo (e `ordinalPorRotulo` chama isso para TODOS os campos).
 //  • `campoFocadoRecebido(x)` é o que o recebimento da presença deixa passar: texto, até 200 caracteres, sem caractere de controle; o resto vira `null`.
-// O happy-dom é mais frouxo que o navegador (aceita `\n` e NUL dentro da string do seletor): `navegadorEstrito` o faz recusar como o Chrome/Safari (`bad-string` = SyntaxError), para o teste ser vermelho com o código antigo.
+// O happy-dom é mais frouxo que o navegador (aceita quebra de linha dentro da string do seletor): `navegadorEstrito` o faz recusar como o Chrome/Safari (`bad-string` = SyntaxError), para o teste ser vermelho com o código antigo.
+// Quem LANÇA no navegador é a quebra de linha (`\n`, `\r`, `\f`). O NUL (U+0000) o Chrome NÃO recusa no seletor (troca por U+FFFD e não lança): ele é barrado pelo filtro de RECEBIMENTO (`campoFocadoRecebido`, caractere de controle).
 import { describe, it, expect, afterEach } from "vitest";
 import { campoFocadoRecebido, elementoDoPath, MAX_CAMPO_FOCADO, pathDoElemento } from "@/lib/colab/colab-field-path";
 
 const limpezas: Array<() => void> = [];
 afterEach(() => { for (const f of limpezas.splice(0)) f(); document.body.innerHTML = ""; });
 
-/** Faz `scope` e o `document` recusarem, como o navegador, seletor com quebra de linha, `\f`, `\r` ou NUL dentro de uma string. */
+/** Faz `scope` e o `document` recusarem, como o navegador, seletor com quebra de linha (`\n`, `\r`, `\f`) dentro de uma string. O NUL fica na regex só por rigor do teste: o Chrome não lança com ele, e quem o barra é o filtro de recebimento. */
 function navegadorEstrito(scope: HTMLElement): void {
   const ruim = (sel: string) => /[\n\r\f\u0000]/.test(sel);
   const erro = (sel: string) => new DOMException(`'${sel}' is not a valid selector.`, "SyntaxError");

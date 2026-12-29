@@ -30,8 +30,8 @@ describe("Manual: seção de colaboração em tempo real", () => {
   });
   it("as setas: onde aparecem, o que mostram e o que não fazem", () => {
     const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));
-    // as 6 telas, pelo nome que quem usa conhece
-    for (const tela of [/Planejamento/, /Desenvolvimento/, /Plan\. Tecido/, /Explosão/, /de Tecido/, /Produto Acabado/, /Produto Importado/]) expect(t).toMatch(tela);
+    // as 7 telas, pelo nome que quem usa conhece (a 7ª é a ficha "Medidas da Peça" do CQ do PCP, Deploy F)
+    for (const tela of [/Planejamento/, /Desenvolvimento/, /Plan\. Tecido/, /Explosão/, /de Tecido/, /Produto Acabado/, /Produto Importado/, /CQ do PCP/, /Medidas da Peça/]) expect(t).toMatch(tela);
     expect(t).toMatch(/onde está o mouse/);
     expect(t).toMatch(/não o que ela digita|não mostra o que ela digita/);
     expect(t).toMatch(/5 segundos/);
@@ -45,6 +45,14 @@ describe("Manual: seção de colaboração em tempo real", () => {
     expect(t).toMatch(/linhas de custo/);
     // sem termo de programação nem número de milissegundo (mesma lista dos outros testes do Manual)
     expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|payload|query|\bAPI\b|rollback|\bmd5\b|\bms\b|milissegundo|realtime|canal|\.tsx?\b/i);
+  });
+  it("a lista de onde a seta aparece traz 7 telas, a do CQ do PCP entre elas, e quem só lê o CQ também vê e é visto", () => {
+    const sec = secoes.find((s) => s.id === "equipe-setas-ao-vivo")!;
+    const t = JSON.stringify(sec);
+    expect(t).toMatch(/Sete telas mostram a seta/);
+    expect(t).toMatch(/mesma ficha do CQ do PCP/);
+    // sem número solto de "6 telas" que ficou velho
+    expect(t).not.toMatch(/\b(6|seis) telas\b/i);
   });
   it("seção aberta só de um lado: a seta volta quando a pessoa entra num campo que também aparece na tela de quem vê (não em qualquer campo)", () => {
     const t = JSON.stringify(secoes.find((s) => s.id === "equipe-setas-ao-vivo"));

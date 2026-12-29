@@ -149,4 +149,30 @@ describe("montarEstruturaManual", () => {
     const plan = semMural.flatMap((m) => m.telas).find((t) => t.pageKey === "criacao_planejamento");
     expect(plan!.url).toBe("/criacao/planejamento");
   });
+  it("o CQ do PCP (producao_cq_pcp) é uma tela do Manual de quem a vê, em /pcp/cq, SEPARADA da Expedição (producao_cq); quem não a vê não a ganha, mesmo vendo a Expedição", () => {
+    const base = { modules: resolverModulos(null), isStockOnly: false, criacaoLigada: true };
+    const comTudo = montarEstruturaManual({ ...base, podeVer: veTudo });
+    const telas = comTudo.flatMap((m) => m.telas);
+    const cqPcp = telas.find((t) => t.pageKey === "producao_cq_pcp");
+    expect(cqPcp, "tela do CQ do PCP").toBeTruthy();
+    expect(cqPcp!.url).toBe("/pcp/cq");
+    expect(cqPcp!.label).toBe("CQ");
+    expect(cqPcp!.moduloKey).toBe("pcp");
+    expect(cqPcp!.moduloLabel).toBe("PCP");
+    // a Expedição (antigo CQ) segue com a chave e a rota dela
+    const expedicao = telas.find((t) => t.pageKey === "producao_cq");
+    expect(expedicao, "tela da Expedição").toBeTruthy();
+    expect(expedicao!.url).toBe("/expedicao/cq");
+    expect(expedicao!.label).toBe("Expedição");
+    expect(expedicao!.moduloKey).toBe("expedicao");
+
+    // permissão PRÓPRIA: ver a Expedição não dá a tela do CQ do PCP
+    const soExpedicao = montarEstruturaManual({ ...base, podeVer: (k) => k !== "producao_cq_pcp" });
+    expect(pageKeys(soExpedicao)).not.toContain("producao_cq_pcp");
+    expect(pageKeys(soExpedicao)).toContain("producao_cq");
+    // e o contrário: só o CQ do PCP não dá a Expedição
+    const soCqPcp = montarEstruturaManual({ ...base, podeVer: (k) => k !== "producao_cq" });
+    expect(pageKeys(soCqPcp)).toContain("producao_cq_pcp");
+    expect(pageKeys(soCqPcp)).not.toContain("producao_cq");
+  });
 });
