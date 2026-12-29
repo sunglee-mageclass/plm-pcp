@@ -9,6 +9,7 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { um, TENANT_TESTE } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // LIFO: a 999930 (Deploy F, trava das etapas anteriores) fica por cima da 999730 em `salvar_modelo_bom` e `salvar_card_planejamento`
 
 export const T = TENANT_TESTE;
 export type Fam = "pa" | "pi";
@@ -129,6 +130,7 @@ export async function zeraTravas(c: Client): Promise<void> {
 
 export async function aplicaE2(c: Client, id: string, qual: "ida" | "down" | "drop"): Promise<void> {
   exigeBancoLocal();
+  if (id === "999730") await voltaExpTravaSePreciso(c); // Deploy F (999930): a ida e a volta da 999730 recusam o texto que a 999930 deixa em `salvar_modelo_bom` e `salvar_card_planejamento`; ela fica NEUTRA ate o fim da txn do teste
   const a = E2_ARQ[id];
   const rel = qual === "ida" ? a.mig : qual === "down" ? a.down : a.drop;
   if (!rel) throw new Error(`E2 ${id}: sem arquivo ${qual}`);
@@ -385,6 +387,7 @@ export async function desfazE2_740SePreciso(c: Client): Promise<void> {
 
 /** Desfaz NESTA txn a 999730 (o `_down` devolve os 9 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
 export async function desfazE2_730SePreciso(c: Client): Promise<void> {
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): a mais nova do banco sai primeiro (as 6 funcoes dela voltam ao DEPOIS da 999730; no-op sem ela)
   await desfazE2_740SePreciso(c); // LIFO: a 999740 sai antes da 999730
   for (const [sig, depois] of Object.entries(MD5_730_DEPOIS)) {
     if ((await md5Fn(c, sig)) === depois) {

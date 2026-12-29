@@ -28,6 +28,8 @@
  */
 import type { Client } from "pg";
 import { existsSync } from "node:fs";
+import { voltaExpTravaSePreciso } from "./exp-trava-volta";
+import { EXP_TRAVA_ARQUIVOS, EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados (sem vitest): a 999930 do Deploy F entra no registro das sucessoras (md5 ANTES/DEPOIS das 6 funções que ela redefine)
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { dropObrigSePreciso } from "./obrig-helpers";
@@ -419,6 +421,19 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
+  // 999930 (Deploy F / trava das etapas anteriores, Tarefa 2): REDEFINE 6 funcoes POR CIMA de tudo (entre elas `salvar_card_planejamento` e `salvar_modelo_bom`, que a 999730 redefiniu). O ANTES de cada uma = o texto vivo antes dela
+  // (`salvar_card_planejamento` 16e639b9 e `salvar_modelo_bom` 52dea1d7 = o DEPOIS da 999730); os md5 vem de `exp-trava-dados.ts` (o teste "registro" de exp-trava-ciclo.test.ts os confere contra o cabecalho ACCEPTED-MD5 do arquivo).
+  // `foraDoGancho`: vive pela copia local. Sem `drop` aqui: o `_down_drop` dela e do ciclo da propria frente. O `_down` (FREIO) devolve as 6 ao ANTES; a volta (LIFO) a tira ANTES da 999900 e de todas as outras.
+  {
+    id: "999930",
+    arq: {
+      mig: EXP_TRAVA_ARQUIVOS.ida,
+      down: EXP_TRAVA_ARQUIVOS.down,
+    },
+    sentinela: EXP_TRAVA_REDEFINIDAS[2].sig,
+    MD5: Object.fromEntries(EXP_TRAVA_REDEFINIDAS.map((r) => [r.sig, { antes: r.antes, depois: r.depois }])),
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
@@ -460,6 +475,10 @@ export async function voltaSucessorasSePreciso(
   sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS,
   aplica: (c: Client, rel: string) => Promise<void> = aplicarArquivo,
 ): Promise<void> {
+  // Deploy F (999930): ela redefine `salvar_card_planejamento` e `salvar_modelo_bom` POR CIMA da 999730 e fica no topo da cadeia. Lista filtrada (ex.: so a 995700 e a 999730) nao a traz, entao quem desfaz uma
+  // sucessora que tem uma das 6 funcoes dela chama a volta LIFO dela antes (vale so com o `aplicarArquivo` de verdade; `aplica` injetado e o teste do proprio harness). No-op sem ela viva.
+  const sigsExpTrava = new Set(EXP_TRAVA_REDEFINIDAS.map((r) => r.sig));
+  if (aplica === aplicarArquivo && lossgSucessoras(undefined, sucessoras).some((s) => Object.keys(s.MD5).some((sig) => sigsExpTrava.has(sig)))) await voltaExpTravaSePreciso(c);
   for (const s of lossgSucessoras(undefined, sucessoras).reverse()) {
     if (!(await blocoAlgumaViva(c, s, []))) continue; // só o md5 DELA (a cadeia seguinte já saiu antes, no laço reverso)
     exigeBancoLocal();

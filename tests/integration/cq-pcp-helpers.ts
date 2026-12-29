@@ -6,6 +6,9 @@
  *   999900 = Config da Loja (4 interruptores) + tabela `producao_cq_pcp` + RPCs `salvar_cq_pcp` / `reabrir_cq_pcp`;
  *   999910 = so catalogo: `_auditoria_numjson_ok` mostra `linhas` e `rev` para quem nao ve custo;
  *   999920 = `fn_rebaixa_cq_pcp` + 5 gatilhos que devolvem o CQ do PCP a "pendente" quando a Expedicao e desfeita (Tarefa 5).
+ * Ordem LIFO do banco inteiro (Deploy F): a 999930 (trava das etapas anteriores, `exp-trava-*`) e a MAIS NOVA e fica por cima da 999920: na volta de verdade ela sai PRIMEIRO
+ * (999930_down -> 999920_down -> 999910_down -> 999900_down) e na ida entra por ULTIMO. Estes helpers nao mexem nas 6 funcoes que ela redefine (nem pinam o texto delas), entao nao a tiram da frente;
+ * quem volta uma frente que as pina (S3b, S3c, Mod T1, 999730) chama `voltaExpTravaSePreciso` (exp-trava-volta.ts) antes, e a 999930 fica NEUTRA ate o fim da txn do teste.
  * Cada migration e conferida pela SUA sentinela (o estado vivo da funcao), nunca pelo numero do arquivo:
  *   999900 viva = `_salvar_cq_pcp_core` existe e NAO esta no texto NEUTRO do `_down`;
  *   999910 viva = `_auditoria_numjson_ok` no texto `0562e18f...`;

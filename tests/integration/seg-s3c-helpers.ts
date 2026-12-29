@@ -7,6 +7,8 @@
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { S3C_MD5 } from "./seg-s3c-dados";
+import { EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados: a 999930 (Deploy F) redefine `salvar_cad_completo` por cima da S3c (eba98c3b → o DEPOIS dela)
+import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // LIFO: a 999930 (a mais nova do banco) sai antes — o `_down` e a ida da S3c recusam com o `salvar_cad_completo` dela
 
 export const S3C_MIGS = [
   "supabase/migrations/20261101160000_seg_s3c_gates_ficha.sql",
@@ -42,6 +44,7 @@ async function zeraTimeouts(c: Client): Promise<void> {
 /** Aplica a S3c (e a S3a antes, se ainda não estiver viva — a S3c exige o helper dela). */
 export async function aplicaS3c(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): a ida da S3c só aceita o `salvar_cad_completo` de antes/depois dela
   await voltaObrig5700SePreciso(c); // LIFO: a 995700 (Deploy E) redefine 2 RPCs da S3c por cima; a ida da S3c recusa o texto dela
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
@@ -53,6 +56,7 @@ export async function aplicaS3c(c: Client): Promise<void> {
 
 export async function voltaS3c(c: Client, comDrop = false): Promise<void> {
   exigeBancoLocal();
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): o `_down` da S3c recusa com o `salvar_cad_completo` da 999930 (a 999930 fica NEUTRA até o fim da txn do teste)
   await voltaObrig5700SePreciso(c); // LIFO: a 995700 (Deploy E) sai antes (o _down da S3c só aceita o texto da S3c nas 2 RPCs)
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (20261101240000, grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
@@ -81,7 +85,10 @@ export function md5OuSucessorS3c(sig: string, md5Antes: string): string[] {
   const k = sig.startsWith("public.") ? sig : `public.${sig}`;
   const s = S3C_MD5[k];
   if (!s || s.antes !== md5Antes) return [md5Antes];
-  return OBRIG_5700_MD5[k] ? [md5Antes, s.depois, OBRIG_5700_MD5[k]] : [md5Antes, s.depois];
+  const base = OBRIG_5700_MD5[k] ? [md5Antes, s.depois, OBRIG_5700_MD5[k]] : [md5Antes, s.depois];
+  // Deploy F (999930): redefine `salvar_cad_completo` por cima da S3c (o DEPOIS da S3c é o ANTES dela)
+  for (const r of EXP_TRAVA_REDEFINIDAS) if (r.sig === k && base.includes(r.antes) && !base.includes(r.depois)) base.push(r.depois);
+  return base;
 }
 
 /**

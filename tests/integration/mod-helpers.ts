@@ -24,6 +24,8 @@ import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
 import { voltaBxeSePreciso } from "./bxe-helpers"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
+import { EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados (sem vitest): o elo da 999930 do Deploy F (trava das etapas anteriores) nas 6 funções que ela redefine (cadeia `md5ModSucessor`)
+import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // LIFO: a 999930 (a mais nova do banco) sai antes de todas — módulo leve, sem ciclo
 import { OBRIG_998000_MD5 } from "./obrig-envio-dados"; // só dados (sem vitest): o elo da 998000 do Deploy E (Task 6) em `enviar_modelo_para_cad`, por cima da T1 (cadeia `md5ModSucessor`)
 import { voltaEntradaSePreciso } from "./entrada-helpers"; // OC Tecido › Entrada (20261231250000/260000): a RPC de opções e o core do Exportar CITAM `_modelo_colecao_rotulo` — o `_down_drop` da T3 (montado em código aqui) recusaria com elas vivas
 
@@ -141,6 +143,7 @@ export async function aplicaMod(c: Client, ate = 5): Promise<void> {
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (a T4 fica: o `_down` dela é no-op). */
 export async function voltaMod(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): a trava das etapas anteriores, a mais nova de todas, sai antes — o `_down` da T1 recusa com as 6 funções dela vivas
   await voltaBxeSePreciso(c); // LIFO: a 700000 (a mais nova; redefine as 3 estreitas da T1) sai antes de todas — no-op sem ela
   await voltaEntradaSePreciso(c); // LIFO (E6): a Entrada da OC Tecido (250000/260000, a mais nova) sai antes de todas — mesmo padrão do `voltaSlmSePreciso` logo abaixo
   await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
@@ -156,6 +159,7 @@ export async function voltaMod(c: Client): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a S6 ou qualquer release anterior dentro da txn tira esta frente antes (voltaS6SePreciso). */
 export async function voltaModSePreciso(c: Client): Promise<void> {
+  await voltaExpTravaSePreciso(c); // LIFO (Deploy F, 999930): sai antes de todas, mesmo que nenhum bloco desta frente esteja vivo (no-op sem ela)
   await voltaBxeSePreciso(c); // LIFO: a 700000 sai antes de todas — no-op sem ela
   await voltaEntradaSePreciso(c); // LIFO (E6): a Entrada da OC Tecido (250000/260000, a mais nova) sai antes de todas — mesmo padrão do `voltaSlmSePreciso` logo abaixo
   await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
@@ -195,6 +199,10 @@ export function md5ModSucessor(sig: string, pinado?: string): string[] {
   // Deploy E Task 6 (20261231998000): redefine enviar_modelo_para_cad por cima da T1 do Mod (55a928b7 -> o DEPOIS da 998000)
   if (k === OBRIG_998000_MD5.enviar.sig && out.includes(OBRIG_998000_MD5.enviar.antes) && !out.includes(OBRIG_998000_MD5.enviar.depois)) {
     out.push(OBRIG_998000_MD5.enviar.depois);
+  }
+  // Deploy F (20261231999930, trava das etapas anteriores): redefine 6 funcoes por cima de tudo (o ANTES de cada uma e o texto vivo antes dela); o DEPOIS entra se o ANTES ja esta na cadeia
+  for (const r of EXP_TRAVA_REDEFINIDAS) {
+    if (k === r.sig && out.includes(r.antes) && !out.includes(r.depois)) out.push(r.depois);
   }
   return out;
 }

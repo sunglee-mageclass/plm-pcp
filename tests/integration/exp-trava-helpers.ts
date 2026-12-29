@@ -13,43 +13,26 @@ import type { Client } from "pg";
 import { TENANT_TESTE, semJwt, um } from "./db";
 import { aplicaArquivoCq, md5Fn, comoUsuario } from "./cq-pcp-helpers";
 import { blocoDeLinha, blocoParaPayload } from "@/lib/servicos-payload";
+import { EXP_TRAVA_ARQUIVOS, EXP_TRAVA_AUXILIARES, EXP_TRAVA_NEUTRAVEIS, EXP_TRAVA_NEUTRO_SENTINELA, EXP_TRAVA_REDEFINIDAS, EXP_TRAVA_SENTINELA } from "./exp-trava-dados";
+import { expTravaVivaLeve, voltaExpTravaSePreciso } from "./exp-trava-volta";
+
+export { voltaExpTravaSePreciso };
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-export const EXP_TRAVA = {
-  ida: "supabase/migrations/20261231999930_exp_trava_etapas_anteriores.sql",
-  down: "supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down.sql",
-  drop: "supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down_drop.sql",
-} as const;
+export const EXP_TRAVA = EXP_TRAVA_ARQUIVOS;
 
-/** As 8 funcoes novas, na ordem do cabecalho ACCEPTED-MD5. As 4 primeiras de gatilho/trava ficam NEUTRAS no `_down`. */
-export const EXP_FUNCOES_NEUTRAVEIS = [
-  "public.fn_exp_trava_servico()",
-  "public.fn_exp_trava_origem()",
-  "public.fn_exp_trava_devolucao()",
-  "public._exp_trava_exigir(uuid)",
-] as const;
-export const EXP_FUNCOES_AUXILIARES = [
-  "public._exp_recebimento_confirmado_origem(uuid,text)",
-  "public._exp_recebimento_confirmado(uuid)",
-  "public._exp_pre_finalizado(uuid)",
-  "public._exp_explosao_retrato(uuid)",
-] as const;
-export const EXP_FUNCOES_NOVAS = [...EXP_FUNCOES_NEUTRAVEIS, ...EXP_FUNCOES_AUXILIARES] as const;
+/** As 8 funcoes novas, na ordem do cabecalho ACCEPTED-MD5. As 4 primeiras de gatilho/trava ficam NEUTRAS no `_down`. (Os md5 moram em `exp-trava-dados.ts`.) */
+export const EXP_FUNCOES_NEUTRAVEIS = EXP_TRAVA_NEUTRAVEIS.map((f) => f.sig) as readonly string[];
+export const EXP_FUNCOES_AUXILIARES = EXP_TRAVA_AUXILIARES.map((f) => f.sig) as readonly string[];
+export const EXP_FUNCOES_NOVAS = [...EXP_FUNCOES_NEUTRAVEIS, ...EXP_FUNCOES_AUXILIARES] as readonly string[];
 
 /** As 6 funcoes que a 999930 redefine (assinatura -> md5 de ANTES, guardados em arquivos de outras frentes). */
-export const EXP_REDEFINIDAS: Record<string, string> = {
-  "public._explosao_check_rev(uuid,integer)": "8ebef8fdeafdc55fcb6d8616cd9b58c7",
-  "public.reverter_corte_tecido(uuid)": "4d396d24df2de754981e39eac12a64ac",
-  "public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)": "a8a4e3897521959ed703a3ed3334d2a1",
-  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "16e639b95b1c66c3d6120a4b951c0256",
-  "public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "eba98c3bed577eedfdb5aad91a8a9b50",
-  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "52dea1d74aefeb293904fb22782ed541",
-};
+export const EXP_REDEFINIDAS: Record<string, string> = Object.fromEntries(EXP_TRAVA_REDEFINIDAS.map((r) => [r.sig, r.antes]));
 
 /** md5 (pg_get_functiondef) do texto NEUTRO de `fn_exp_trava_servico` = o que o `_down` deixa (corpo fixado pelo plano, I2). */
-export const NEUTRO_TRAVA_SERVICO = "8691626bedca81cf94f26edf42fb9092";
-export const SENTINELA = "public.fn_exp_trava_servico()";
+export const NEUTRO_TRAVA_SERVICO = EXP_TRAVA_NEUTRO_SENTINELA;
+export const SENTINELA = EXP_TRAVA_SENTINELA;
 
 export const MSG_CONFIRMADO = /^exp_recebimento_confirmado:/;
 export const MSG_PRE = /^exp_pre_nao_finalizado:/;
@@ -57,21 +40,12 @@ export const MSG_PRE = /^exp_pre_nao_finalizado:/;
 export const arquivosExpTravaExistem = (): boolean => existsSync(ROOT + EXP_TRAVA.ida) && existsSync(ROOT + EXP_TRAVA.down) && existsSync(ROOT + EXP_TRAVA.drop);
 
 /** A 999930 esta viva? (a funcao sentinela existe e nao esta no NEUTRO.) */
-export async function expTravaViva(c: Client): Promise<boolean> {
-  const m = await md5Fn(c, SENTINELA);
-  return m !== null && m !== NEUTRO_TRAVA_SERVICO;
-}
+export const expTravaViva = expTravaVivaLeve;
 
 /** Aplica a ida DENTRO da transacao do teste se a sentinela nao esta viva (sem o arquivo, nao faz nada: e o estado "antes" do TDD). */
 export async function aplicaExpTrava(c: Client): Promise<void> {
   if (!existsSync(ROOT + EXP_TRAVA.ida)) return;
   if (!(await expTravaViva(c))) await aplicaArquivoCq(c, EXP_TRAVA.ida);
-}
-
-/** LIFO dentro da transacao do teste: se a 999930 esta viva, roda o `_down` (as 5 voltam ao ANTES, as 4 ficam NEUTRAS). */
-export async function voltaExpTravaSePreciso(c: Client): Promise<void> {
-  if (!existsSync(ROOT + EXP_TRAVA.down)) return;
-  if (await expTravaViva(c)) await aplicaArquivoCq(c, EXP_TRAVA.down);
 }
 
 /** Ultima instrucao DENTRO do `withTx` de cada caso: um caso que rodou com a 999930 neutra nao prova nada. */
@@ -176,6 +150,8 @@ export interface OpcPalco {
   recebidaNoSalvar?: boolean;
   /** CQ da Expedicao: `pendente` (padrao), `nenhum` ou `confirmado` (gravado direto, como o caso Elara, sem passar pelo Confirmar) */
   cq?: "pendente" | "nenhum" | "confirmado";
+  /** loja do palco (padrao: a Loja Teste). Com `loja` nao se cria a "outra loja" nem o usuario dela (`outraLoja` fica vazio): serve ao palco COMMITADO de uma loja descartavel (`exp-trava-corrida.test.ts`). */
+  loja?: string;
 }
 
 const PAGINAS = ["producao_terceirizados", "producao_etapas", "producao_cq", "producao_explosao", "criacao_desenvolvimento", "criacao_planejamento", "producao_servico_aprovacao"];
@@ -184,23 +160,25 @@ const GRADE_SO_ENVIADA = '{"P":{"enviada":5,"recebida":0,"defeito":0},"M":{"envi
 
 /** Loja Teste, card, CAD com tecido (2 cores), aviamento, etiqueta e grade (CAD coerente com o card), servicos e CQ. Tudo como dono do banco, sem JWT. */
 export async function palcoExpTrava(c: Client, o: OpcPalco = {}): Promise<PalcoExp> {
-  const T = TENANT_TESTE;
+  const T = o.loja ?? TENANT_TESTE;
   const origem = o.origem ?? "interno";
   const sfx = randomUUID().slice(0, 8);
-  const outra = await um<{ id: string } | undefined>(c, "SELECT id FROM public.tenants WHERE id <> $1 AND coalesce(ativo, true) ORDER BY nome, id LIMIT 1", [T]);
-  if (!outra) throw new Error("palcoExpTrava: preciso de uma 2a loja ativa na copia local");
+  const outra = o.loja ? null : await um<{ id: string } | undefined>(c, "SELECT id FROM public.tenants WHERE id <> $1 AND coalesce(ativo, true) ORDER BY nome, id LIMIT 1", [T]);
+  if (!o.loja && !outra) throw new Error("palcoExpTrava: preciso de uma 2a loja ativa na copia local");
   const editor = randomUUID();
-  const outraLoja = randomUUID();
+  const outraLoja = o.loja ? "" : randomUUID();
   return semJwt(c, async () => {
     const id = async (sql: string, p: any[]) => (await um<{ id: string }>(c, sql, p)).id;
-    for (const [uid, tenant, nome] of [[editor, T, "exp editor"], [outraLoja, outra.id, "exp outra loja"]] as const) {
+    const usuarios: Array<readonly [string, string, string]> = [[editor, T, "exp editor"]];
+    if (outra) usuarios.push([outraLoja, outra.id, "exp outra loja"]);
+    for (const [uid, tenant, nome] of usuarios) {
       await c.query("INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING", [uid, `${uid}@teste`]);
       await c.query("INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, $4, 'user')", [uid, tenant, `${uid}@teste`, nome]);
       for (const pg of PAGINAS) {
         await c.query("INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)", [uid, tenant, pg]);
       }
     }
-    for (const t of [T, outra.id]) {
+    for (const t of outra ? [T, outra.id] : [T]) {
       for (const m of ["criacao", "entrada_saida", "producao"]) {
         await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || jsonb_build_object($2::text, true::boolean) WHERE tenant_id = $1", [t, m]);
       }

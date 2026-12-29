@@ -33,6 +33,7 @@ import {
   salvaCard,
   salvaServicos,
 } from "./exp-trava-helpers";
+import { EXP_TRAVA_AUXILIARES, EXP_TRAVA_NEUTRAVEIS, EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados";
 
 const RODA = hasDb && ehBancoLocal();
 const T_MAX = 180_000;
@@ -191,6 +192,11 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
       expect(conta(ida, h.depois!), `DEPOIS de ${sig} na ida: cabecalho + guarda + pos`).toBe(3);
     }
     expect(cab.get("public.fn_exp_trava_servico()")?.neutro, "NEUTRO_TRAVA_SERVICO (sentinela dos helpers) = o NEUTRO do cabecalho").toBe(NEUTRO_TRAVA_SERVICO);
+    // `exp-trava-dados.ts` (lido pela cadeia das suites antigas: md5ModSucessor, s3bViva, volta em LIFO) = o cabecalho, funcao por funcao
+    expect(EXP_TRAVA_REDEFINIDAS.map((r) => r.sig).sort(), "as 6 redefinidas dos dados = as 6 do cabecalho").toEqual([...SIGS_REDEF].sort());
+    for (const r of EXP_TRAVA_REDEFINIDAS) expect(cab.get(r.sig), `dados x cabecalho: ${r.sig}`).toEqual({ antes: r.antes, depois: r.depois });
+    for (const r of EXP_TRAVA_NEUTRAVEIS) expect(cab.get(r.sig), `dados x cabecalho: ${r.sig}`).toEqual({ depois: r.depois, neutro: r.neutro });
+    for (const r of EXP_TRAVA_AUXILIARES) expect(cab.get(r.sig), `dados x cabecalho: ${r.sig}`).toEqual({ depois: r.depois });
     expect(ida, "guarda da ida confere o texto das 6").toContain("exptrava999930_md5");
     expect(drop, "o _down_drop exige a confirmacao").toContain(CONFIRMA_DROP);
     // o que e novo (cabecalho e as 8 funcoes) so tem ASCII (a mensagem do RAISE vira erro 5xx: erro-mensagem.ts); as 6 redefinidas levam o texto vivo, com acento

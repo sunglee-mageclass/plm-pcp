@@ -14,6 +14,7 @@ import type { Client } from "pg";
 import { expect } from "vitest";
 import { TENANT_TESTE, USER_TESTE, um, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // Deploy F (999930): a mais nova do banco sai primeiro (LIFO)
 import { desfazE2SePreciso } from "./e2-grade-helpers";
 
 export interface ObrigEntrada {
@@ -271,6 +272,9 @@ export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[
   const menor = pos.length > 0 && pos.every((p) => p >= 0) ? Math.min(...pos) : -1;
   const idx9995 = posNaFila("999500");
   const pre = menor >= 0 && menor <= idx9995 ? SUCESSORAS_POS_OBRIG : [];
+  // Deploy F (999930, trava das etapas anteriores): fica POR CIMA de todas as sucessoras abaixo (as 6 funcoes dela estao no texto novo, e o `_down` da 999730 recusa `salvar_modelo_bom`/`salvar_card_planejamento` nesse texto):
+  // sai ANTES de qualquer uma delas (LIFO). Ate o fim da transacao do teste a trava fica NEUTRA (so o `exp-trava*.test.ts` a exercita). No-op sem ela viva.
+  if (pre.length > 0) await voltaExpTravaSePreciso(c);
   // A 999720 (Deploy E parte d / E2) fica por cima das RPCs de produto (995500), do importar (997500) e da Explosao (998000/998700): as guardas dessas migrations so aceitam o texto da propria epoca.
   // Qualquer volta que toque a 998700 ou entrada abaixo dela desfaz a 720 (pelo `_down`: texto de ANTES; as 6 novas ficam inertes) ANTES, em LIFO. No-op sem a 720 no ar.
   if (menor >= 0 && menor <= posNaFila("998700")) await desfazE2SePreciso(c);

@@ -8,12 +8,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { hasDb, ehBancoLocal, dbUrl, um } from "./db";
 import { T, criaCq, criaGrupo, criaProduto, md5Fn } from "./e2-grade-helpers";
+import { EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
 const g = (total: number) => ({ P: total / 2, M: total / 2 });
 const linha = (vn: number, total: number) => ({ variante_numero: vn, grades: g(total) });
 const MD5_WRAPPER_BOM = "52dea1d74aefeb293904fb22782ed541";
+/** Deploy F (999930, trava das etapas anteriores): redefine `salvar_modelo_bom` POR CIMA da 999730 (o pino da 999730 em si nao muda: o ANTES da 999930 e `52dea1d7`). Com ela viva a funcao esta neste texto, que e o sucessor aceito. */
+const MD5_WRAPPER_BOM_999930 = EXP_TRAVA_REDEFINIDAS.find((r) => r.sig === "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)")!.depois;
 
 describe.skipIf(!RODA)("E2 Tarefa 3 (I1): ordem unica de travas, 2 conexoes reais, COMMIT real na copia (limpo no fim)", () => {
   let admin: Client;
@@ -97,7 +100,7 @@ describe.skipIf(!RODA)("E2 Tarefa 3 (I1): ordem unica de travas, 2 conexoes reai
   beforeAll(async () => {
     admin = await conectar();
     const vivo = await md5Fn(admin, "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)");
-    if (vivo !== MD5_WRAPPER_BOM) throw new Error(`a 20261231999730 nao esta aplicada na copia com o texto do repositorio (salvar_modelo_bom ${vivo}) - aplique-a (o teste nunca aplica migration)`);
+    if (vivo !== MD5_WRAPPER_BOM && vivo !== MD5_WRAPPER_BOM_999930) throw new Error(`a 20261231999730 nao esta aplicada na copia com o texto do repositorio (salvar_modelo_bom ${vivo}) - aplique-a (o teste nunca aplica migration)`);
     const u = await admin.query("SELECT id FROM public.users WHERE tenant_id = $1 ORDER BY created_at LIMIT 1", [T]);
     if (!u.rows[0]) throw new Error("precisa de um usuario da loja de teste em public.users");
     userLoja = u.rows[0].id as string;
