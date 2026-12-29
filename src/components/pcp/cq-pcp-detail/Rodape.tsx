@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 
 export const TEXTO_CONFIRMAR_SEM_MEDIDA = "Preencha pelo menos uma medida antes de confirmar.";
+/** Nomeia o problema e como achá-lo (cor + aviso embaixo da tabela): quem não distingue o vermelho também entende. */
+export const TEXTO_CORRIJA_MEDIDAS = "Há medida inválida: corrija as células marcadas em vermelho e com aviso.";
 
 export type GravandoCq = "salvar" | "confirmar" | "reabrir" | null;
 

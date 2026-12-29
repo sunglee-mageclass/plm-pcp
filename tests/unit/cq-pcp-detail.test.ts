@@ -11,6 +11,9 @@
 //   · P0409 e `cq_pcp_expedicao_pendente`: aviso, o digitado FICA, nada regrava sozinho; "Recarregar" lê a tabela;
 //   · Cancelar com alteração pergunta "Descartar alterações?"; linha manual (adicionar, nome repetido, renomear, remover); limite de 80 linhas;
 //   · registro antigo sem as 5 linhas padrão ganha as 5; tamanho fora da grade e produto que virou acessório continuam visíveis; erro dos tamanhos da loja = "Tentar de novo".
+// Rodada 1 da correção (revisão da T14): o Voltar do NAVEGADOR com medida não salva pergunta "Descartar alterações?" (`useBlocker` capturado: `shouldBlockFn` + `status`/`proceed`/`reset`
+// controláveis, e o `onClose` do teste faz o papel do roteador); coluna extra que não some; cabeçalho completo; varredura exata do leitor; toast de erro; acessibilidade (descrição da célula inválida,
+// rótulo estável da linha renomeável).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,6 +35,10 @@ const m = vi.hoisted(() => ({
   chamadas: [] as { nome: string; args: any }[],
   leituras: [] as string[],
   toasts: [] as string[],
+  /** A URL da foto que `useFotoUrl` devolve (`null` = sem foto: o zoom não existe). */
+  foto: null as string | null,
+  /** O `useBlocker` simulado: guarda o ÚLTIMO argumento (o `shouldBlockFn` troca quando `dirty` muda) e o `status` que o roteador diria; `proceed`/`reset` o devolvem a "idle" como o roteador. */
+  blocker: { arg: null as any, status: "idle" as "idle" | "blocked", proceeds: 0, resets: 0 },
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -68,19 +75,28 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenantId: () => "loja-1",
 }));
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: () => null }));
+vi.mock("@/hooks/useFotoUrl", () => ({ useFotoUrl: () => ({ url: m.foto, carregando: false }) }));
 vi.mock("sonner", () => ({ toast: { success: (t: string) => m.toasts.push(t), error: (t: string) => m.toasts.push(`erro: ${t}`), info: () => {}, message: () => {} } }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
-  const { createElement: h } = await import("react");
+  const { createElement: h, useReducer } = await import("react");
   return {
     ...actual,
     Link: (p: { to?: string; children?: unknown }) => h("a", { href: p.to }, p.children as never),
-    useBlocker: () => ({ status: "idle", proceed: () => {}, reset: () => {} }),
+    useBlocker: (arg: unknown) => {
+      const [, redesenhar] = useReducer((n: number) => n + 1, 0); // o roteador de verdade redesenha quem usa o blocker quando o status muda
+      m.blocker.arg = arg;
+      return {
+        status: m.blocker.status,
+        proceed: () => { m.blocker.proceeds += 1; m.blocker.status = "idle"; redesenhar(); },
+        reset: () => { m.blocker.resets += 1; m.blocker.status = "idle"; redesenhar(); },
+      };
+    },
   };
 });
 
 const { CqPcpDetail } = await import("@/components/pcp/CqPcpDetail");
-const { TEXTO_CONFIRMAR_SEM_MEDIDA } = await import("@/components/pcp/cq-pcp-detail/Rodape");
+const { TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS } = await import("@/components/pcp/cq-pcp-detail/Rodape");
 const { TEXTO_LIMITE_DE_LINHAS, TEXTO_CELULA_INVALIDA } = await import("@/components/pcp/cq-pcp-detail/TabelaMedidas");
 
 // ───────────────────────── fixtures ─────────────────────────
@@ -114,9 +130,10 @@ let container: HTMLElement | null = null;
 let qc: QueryClient;
 let fechou = 0;
 const aoFechar = () => { fechou += 1; };
-const props = (over: { item?: any; modelo?: any } = {}) => ({ item: over.item ?? item(), modelo: over.modelo ?? modelo(), onClose: aoFechar });
+type Sobre = { item?: any; modelo?: any; onClose?: () => void };
+const props = (over: Sobre = {}) => ({ item: over.item ?? item(), modelo: over.modelo ?? modelo(), onClose: over.onClose ?? aoFechar });
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-async function montar(over: { item?: any; modelo?: any } = {}) {
+async function montar(over: Sobre = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -124,7 +141,7 @@ async function montar(over: { item?: any; modelo?: any } = {}) {
   const render = (el: ReactElement) => act(async () => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
   await render(createElement(CqPcpDetail, props(over)));
   await flush();
-  return { rerender: async (novo: { item?: any; modelo?: any }) => { await render(createElement(CqPcpDetail, props(novo))); await flush(); } };
+  return { rerender: async (novo: Sobre) => { await render(createElement(CqPcpDetail, props(novo))); await flush(); } };
 }
 
 const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -135,9 +152,19 @@ const rotuloDaLinha = (tr: HTMLElement) => tr.querySelector<HTMLInputElement>('i
 const rotulos = () => linhasDaTabela().map(rotuloDaLinha);
 const colunas = () => Array.from(tabela().querySelectorAll("thead th")).map((t) => t.textContent!.trim()).filter((t) => t !== "Medida" && t !== "Remover");
 const celula = (rotulo: string, tam: string) => dialogo().querySelector<HTMLInputElement>(`input[aria-label="${rotulo} — ${tam}"]`);
+/** O campo do nome de uma linha MANUAL, pela CHAVE da linha (o rótulo do campo é estável: "Nome da linha manual N", pela posição entre as manuais — não muda a cada tecla). */
+const campoNome = (chave: string) => dialogo().querySelector<HTMLInputElement>(`tr[data-linha="${chave}"] input[aria-label^="Nome da linha manual"]`);
 const travado = (el: Element) => /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && ((el as HTMLButtonElement).disabled === true || el.closest("fieldset[disabled]") !== null);
 const botoes = (escopo: ParentNode = dialogo()) => Array.from(escopo.querySelectorAll<HTMLElement>('button, [role="button"]'));
 const botao = (texto: string, escopo: ParentNode = dialogo()) => botoes(escopo).find((b) => (b.textContent ?? "").trim() === texto) ?? null;
+/** O nome do controle: `aria-label`, senão o texto, senão o `data-testid` (o zoom da foto não tem texto). */
+const nomeDe = (el: Element) => el.getAttribute("aria-label") || (el.textContent ?? "").trim() || el.getAttribute("data-testid") || "";
+/** Os controles HABILITADOS na ficha agora (a varredura do leitor, no padrão de `planejamento-leitor-navega`): form-controls não travados (`disabled` ou dentro de `fieldset[disabled]`) + todo `[role="button"]` sem `aria-disabled`. */
+const habilitados = (escopo: ParentNode = document): string[] =>
+  [
+    ...Array.from(escopo.querySelectorAll("button, input, select, textarea, [role='combobox'], [contenteditable='true'], a[href]")).filter((e) => !travado(e)),
+    ...Array.from(escopo.querySelectorAll('[role="button"]:not([aria-disabled="true"])')),
+  ].map(nomeDe);
 const desligado = (el: HTMLElement | null) => !!el && (travado(el) || el.getAttribute("aria-disabled") === "true");
 const clicar = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const digitar = async (el: HTMLInputElement | null, valor: string) => {
@@ -145,6 +172,11 @@ const digitar = async (el: HTMLInputElement | null, valor: string) => {
   await act(async () => { set.call(el, valor); el!.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const motivo = () => document.getElementById("cq-pcp-motivo")?.textContent ?? null;
+/** O valor (`dd`) do campo `rotulo` (`dt`) do cabeçalho da ficha; `null` se o campo não existe. */
+const valorDe = (rotulo: string): string | null => {
+  const dt = Array.from(dialogo().querySelectorAll("dt")).find((e) => (e.textContent ?? "").trim() === rotulo);
+  return dt?.nextElementSibling?.tagName === "DD" ? dt.nextElementSibling.textContent : null;
+};
 const aviso = () => Array.from(dialogo().querySelectorAll<HTMLElement>('[role="alert"]')).map((a) => a.textContent ?? "");
 const NAO_SALVO = "alterações não salvas";
 const gravacoes = () => m.chamadas.filter((c) => c.nome === "salvar_cq_pcp");
@@ -161,6 +193,8 @@ beforeEach(() => {
   m.tamanhos.data = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"]; m.tamanhos.erro = null;
   m.recarga = { data: null, error: null };
   m.respostas = {}; m.chamadas = []; m.leituras = []; m.toasts = [];
+  m.foto = null;
+  m.blocker.arg = null; m.blocker.status = "idle"; m.blocker.proceeds = 0; m.blocker.resets = 0;
   fechou = 0;
 });
 afterEach(() => {
@@ -171,6 +205,12 @@ afterEach(() => {
 
 // ═══════════════════════════ 1. Pendente (quem edita) ═══════════════════════════
 describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
+  it("cabecalho: o dd de 'Referência do molde' traz o molde e o de 'Proporção' o peso por tamanho", async () => {
+    await montar();
+    expect(valorDe("Referência do molde")).toBe("MOLDE-77");
+    expect(valorDe("Proporção")).toBe("P:1 · M:2");
+  });
+
   it("pendente_editor: 5 linhas padrão na ordem, uma coluna por tamanho da grade, Salvar parado, Confirmar parado COM o motivo visível, Cancelar e + Adicionar linha", async () => {
     await montar();
     expect(dialogo().textContent).toContain("Medidas da Peça");
@@ -228,6 +268,14 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     await montar({ modelo: modelo({ cad: [], molde: null, proporcoes: null }) });
     expect(dialogo().textContent).toContain("Sem grade real registrada.");
     expect(dialogo().textContent).not.toContain("MOLDE-77");
+    expect(valorDe("Referência do molde")).toBe("—"); // o campo existe e diz que está vazio
+    expect(valorDe("Proporção")).toBe("—"); // sem peso na proporção
+  });
+
+  it("cabecalho: molde só com espaços também é '—'", async () => {
+    await montar({ modelo: modelo({ molde: "   " }) });
+    expect(valorDe("Referência do molde")).toBe("—");
+    expect(valorDe("Proporção")).toBe("P:1 · M:2");
   });
 });
 
@@ -268,6 +316,57 @@ describe("CQ do PCP › Sheet Medidas da Peça: confirmado, leitor e acessório"
     expect(fechou).toBe(1);
   });
 
+  // A varredura: o leitor só pode ter VIVOS os controles que NAVEGAM, relêem ou ampliam — Fechar (o × do Sheet, "Close"), Voltar, o "CQ" do breadcrumb, o zoom da foto, "Tentar de novo"/"Recarregar".
+  // Casa por IGUALDADE EXATA da lista (um controle novo, de qualquer tipo, derruba o teste) e prova que a varredura não é vazia (há células travadas e, para o editor, controles de escrita vivos).
+  it("leitor (pendente): a varredura acha SÓ Close, CQ e Voltar habilitados — nenhuma célula, nada de Salvar/Confirmar/Cancelar/Adicionar", async () => {
+    m.edita = false;
+    await montar({ item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]) }) }) });
+    const celulas = Array.from(dialogo().querySelectorAll("input"));
+    expect(celulas.length).toBeGreaterThanOrEqual(30); // 5 linhas × 6 tamanhos: a varredura passa por elas
+    expect(celulas.every(travado)).toBe(true);
+    expect(habilitados().sort()).toEqual(["CQ", "Close", "Voltar"]);
+  });
+
+  it("leitor (com foto): o zoom da foto (abre o lightbox, só lê) é o único a mais", async () => {
+    m.edita = false;
+    m.foto = "https://exemplo.test/foto.jpg";
+    await montar({ item: item({ registro: registro() }) });
+    expect(dialogo().querySelector('[data-testid="zoom-abrir"]')).not.toBeNull();
+    expect(habilitados().sort()).toEqual(["CQ", "Close", "Voltar", "zoom-abrir"]);
+  });
+
+  it("leitor (confirmado): só Close, CQ e Voltar", async () => {
+    m.edita = false;
+    await montar({ item: item({ status: "confirmado", registro: confirmado() }) });
+    expect(Array.from(dialogo().querySelectorAll("input")).every(travado)).toBe(true);
+    expect(habilitados().sort()).toEqual(["CQ", "Close", "Voltar"]);
+  });
+
+  it("leitor (conflito): o aviso traz 'Recarregar' (só relê) e mais nada de escrita", async () => {
+    m.edita = false;
+    const t = await montar({ item: item({ registro: registro({ rev: 1 }) }) });
+    await t.rerender({ item: item({ registro: registro({ rev: 3 }) }) });
+    expect(botao("Recarregar")).not.toBeNull();
+    expect(habilitados().sort()).toEqual(["CQ", "Close", "Recarregar", "Voltar"]);
+  });
+
+  it("leitor (tamanhos da loja com erro): o 'Tentar de novo' (só relê) é o único a mais", async () => {
+    m.edita = false;
+    m.tamanhos.erro = { code: "08006", message: "connection failure" };
+    await montar({ item: item({ registro: registro() }) });
+    await flush(20);
+    expect(botao("Tentar de novo")).not.toBeNull();
+    expect(habilitados().sort()).toEqual(["CQ", "Close", "Tentar de novo", "Voltar"]);
+  });
+
+  it("a varredura não é vazia: para quem edita, ela enxerga as células, Cancelar, Salvar, Confirmar e + Adicionar linha (e some o 'Voltar' do leitor)", async () => {
+    await montar({ item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]) }) }) });
+    const vivos = habilitados();
+    expect(vivos).toEqual(expect.arrayContaining(["CQ", "Close", "Cancelar", "+ Adicionar linha", "BUSTO — P"]));
+    expect(vivos.filter((n) => / — /.test(n))).toHaveLength(30);
+    expect(vivos).not.toContain("Voltar");
+  });
+
   it("leitor: confirmado também só lê (sem Reabrir) e mostra o selo", async () => {
     m.edita = false;
     await montar({ item: item({ status: "confirmado", registro: confirmado() }) });
@@ -280,6 +379,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: confirmado, leitor e acessório"
     await montar({ item: item({ grupoNome: "Acessórios" }), modelo: modelo({ proporcoes: null, cad: [] }) });
     expect(rotulos()).toEqual([]);
     expect(colunas()).toEqual(["UN"]);
+    expect(valorDe("Proporção")).toBe("UN");
     expect(dialogo().textContent).toContain("Nenhuma linha ainda.");
     expect(botao("+ Adicionar linha")).not.toBeNull();
     // uma linha manual do acessório recebe medida em UN e vai para a RPC com tam "UN"
@@ -299,6 +399,21 @@ describe("CQ do PCP › Sheet Medidas da Peça: confirmado, leitor e acessório"
     expect(celula("BUSTO", "P")!.value).toBe("90");
   });
 
+  it("coluna_extra_nao_some: a coluna de um tamanho FORA da grade fica enquanto o registro SALVO tem medida nela — apagar a única célula não a tira; salvar e o retorno vir sem a medida, ela sai", async () => {
+    await montar({ item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "50|XXG", cm: 120 }]) }) }) });
+    expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG", "XXG"]);
+    await digitar(celula("BUSTO", "XXG"), "");
+    expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG", "XXG"]); // a pessoa apagou a única célula: a coluna continua (senão a tabela mexe sob o dedo)
+    expect(celula("BUSTO", "XXG")!.value).toBe("");
+    expect(dialogo().textContent).toContain(NAO_SALVO);
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 2, linhas: cincoPadrao() }) }; // o servidor devolve sem a medida do XXG
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(gravacoes()[0].args._linhas).toEqual(cincoPadrao()); // a célula apagada não vai
+    expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG"]); // agora o registro SALVO não tem o tamanho: a coluna sai
+    expect(celula("BUSTO", "XXG")).toBeNull();
+  });
+
   it("tamanho_fora_da_grade: medida salva num tamanho que a grade da loja não tem ganha a coluna (e o rótulo no tipo do produto)", async () => {
     await montar({ item: item({ registro: registro({ linhas: cincoPadrao([{ tam: "50|XXG", cm: 120 }]) }) }) });
     expect(colunas()).toEqual(["PPP", "PP", "P", "M", "G", "GG", "XXG"]);
@@ -315,7 +430,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: gravar", () => {
     expect(celula("BUSTO", "P")!.title).toBe(TEXTO_CELULA_INVALIDA);
     expect(desligado(botao("Salvar"))).toBe(true);
     expect(desligado(botao("Confirmar"))).toBe(true);
-    expect(motivo()).toBe("Corrija as medidas marcadas em vermelho.");
+    expect(motivo()).toBe(TEXTO_CORRIJA_MEDIDAS);
     await digitar(celula("BUSTO", "P"), "38,555"); // 3 casas
     expect(celula("BUSTO", "P")!.getAttribute("aria-invalid")).toBe("true");
     await digitar(celula("BUSTO", "P"), "38,5");
@@ -323,6 +438,29 @@ describe("CQ do PCP › Sheet Medidas da Peça: gravar", () => {
     expect(desligado(botao("Salvar"))).toBe(false);
     expect(motivo()).toBeNull();
     expect(gravacoes()).toHaveLength(0);
+  });
+
+  it("a11y: a célula inválida aponta (`aria-describedby`) para o TEXTO do motivo, que está na tela; a válida não aponta; o rodapé nomeia o problema (não só a cor)", async () => {
+    await montar();
+    expect(celula("BUSTO", "P")!.getAttribute("aria-describedby")).toBeNull();
+    expect(dialogo().querySelector("#cq-pcp-celula-invalida")).toBeNull(); // sem célula inválida não há o que explicar
+    await digitar(celula("BUSTO", "P"), "abc");
+    await digitar(celula("CINTURA", "M"), "12,345");
+    const id = celula("BUSTO", "P")!.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(celula("CINTURA", "M")!.getAttribute("aria-describedby")).toBe(id);
+    expect(celula("BUSTO", "M")!.getAttribute("aria-describedby")).toBeNull(); // a célula válida não aponta
+    const texto = document.getElementById(id!)!;
+    expect(texto.textContent).toBe(TEXTO_CELULA_INVALIDA);
+    expect(dialogo().contains(texto)).toBe(true);
+    // o rodapé diz QUAL é o problema e como achar a célula (cor + aviso), sem depender só do vermelho
+    expect(TEXTO_CORRIJA_MEDIDAS).toMatch(/inválida/);
+    expect(TEXTO_CORRIJA_MEDIDAS).toMatch(/aviso/);
+    expect(motivo()).toBe(TEXTO_CORRIJA_MEDIDAS);
+    await digitar(celula("BUSTO", "P"), "38");
+    await digitar(celula("CINTURA", "M"), "70");
+    expect(document.getElementById(id!)).toBeNull(); // corrigidas: o texto some junto
+    expect(celula("BUSTO", "P")!.getAttribute("aria-describedby")).toBeNull();
   });
 
   it("salvar: manda as 5 linhas com a medida em número, `_confirmar` falso e `_rev_base` null (1ª gravação); depois o estado É o retorno da RPC e o 'não salvo' some", async () => {
@@ -444,7 +582,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     expect(dialogo().textContent).toContain(NAO_SALVO);
     expect(gravacoes()).toHaveLength(1); // nada foi regravado
     expect(invalida).toHaveBeenCalledWith({ queryKey: CHAVE_LISTA_CQ_PCP });
-    expect(m.toasts).toEqual([]);
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.conflito}`]); // M-4: o aviso fica no topo do corpo que rola; o toast chega à vista de quem está com a tabela rolada
 
     // "Recarregar": a leitura direta da tabela (o `rev` de agora) vira o estado
     m.recarga = { data: { id: "r1", status: "pendente", linhas: cincoPadrao([{ tam: "38|P", cm: 40 }]), rev: 5, confirmado_em: null, confirmado_por_nome: null, reaberto_em: null, reaberto_por_nome: null }, error: null };
@@ -474,6 +612,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     expect(botao("Recarregar")).not.toBeNull();
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
     expect(aviso().join(" ")).not.toContain("connection failure"); // nunca o texto cru
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.conflito}`]); // só o do Salvar: quem clica em "Recarregar" está olhando o aviso (o botão mora nele), sem toast novo
   });
 
   it("expedicao_pendente_mantem_o_digitado: o produto saiu da Expedição com a ficha aberta → a mensagem, o digitado fica, a lista é relida", async () => {
@@ -484,6 +623,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     await clicar(botao("Salvar"));
     await flush();
     expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.expedicao_pendente);
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.expedicao_pendente}`]);
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
     expect(dialogo().textContent).toContain(NAO_SALVO);
     expect(invalida).toHaveBeenCalledWith({ queryKey: CHAVE_LISTA_CQ_PCP });
@@ -497,6 +637,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     await clicar(botao("Salvar"));
     await flush();
     expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.ja_confirmado);
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.ja_confirmado}`]);
     expect(botao("Recarregar")).not.toBeNull();
     expect(dialogo().textContent).not.toContain("cq_pcp_ja_confirmado");
   });
@@ -509,6 +650,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     await clicar(botao("Salvar"));
     await flush();
     expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.duplicado);
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.duplicado}`]);
     expect(botao("Recarregar")).not.toBeNull();
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
     expect(gravacoes()).toHaveLength(1);
@@ -531,6 +673,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     await clicar(botao("Salvar"));
     await flush();
     expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.rotulo_repetido);
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.rotulo_repetido}`]);
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
   });
 
@@ -542,6 +685,8 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     await flush();
     expect(aviso().join(" ")).not.toContain("does not exist");
     expect(aviso().join(" ")).toContain("Não foi possível salvar o CQ.");
+    expect(m.toasts).toEqual(["erro: Não foi possível salvar o CQ. Tente de novo."]); // o MESMO texto do aviso, nunca o cru
+    expect(m.toasts.join(" ")).not.toContain("does not exist");
   });
 
   it("retorno que não é um registro vira erro (nunca estado inventado): o digitado fica e não há toast de sucesso", async () => {
@@ -550,9 +695,20 @@ describe("CQ do PCP › Sheet Medidas da Peça: conflito e erros do servidor", (
     m.respostas.salvar_cq_pcp = { data: null };
     await clicar(botao("Salvar"));
     await flush();
-    expect(m.toasts).toEqual([]);
+    expect(m.toasts).toEqual(["erro: Não foi possível salvar o CQ. Tente de novo."]); // só o toast de ERRO (nada de "Medidas salvas.")
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
     expect(aviso().length).toBe(1);
+  });
+
+  it("reabrir com erro: o aviso (com Recarregar) e o toast de erro; o confirmado segue travado", async () => {
+    await montar({ item: item({ status: "confirmado", registro: registro({ status: "confirmado", rev: 3, linhas: cincoPadrao([{ tam: "38|P", cm: 90 }]), confirmado_em: "2026-12-28T10:00:00Z", confirmado_por_nome: "Ana" }) }) });
+    m.respostas.reabrir_cq_pcp = { error: { code: "P0409", message: "conflito_versao: cq_pcp" } };
+    await clicar(botao("Reabrir"));
+    await flush();
+    expect(aviso()[0]).toContain(TEXTOS_CQ_PCP.conflito);
+    expect(botao("Recarregar")).not.toBeNull();
+    expect(m.toasts).toEqual([`erro: ${TEXTOS_CQ_PCP.conflito}`]);
+    expect(dialogo().querySelector("[data-selo]")).not.toBeNull();
   });
 
   it("defasado: a lista traz um `rev` MAIOR que o da ficha → aviso com Recarregar, o digitado fica, Salvar/Confirmar desligados; o `rev` MENOR (a nossa gravação ainda não refletida) é ignorado", async () => {
@@ -624,7 +780,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     expect(rotulos()).toEqual([...PADRAO, "Cós"]);
     expect(dialogo().querySelector('button[aria-label="Remover linha Cós"]')).not.toBeNull();
     expect(dialogo().querySelector('button[aria-label^="Remover linha BUSTO"]')).toBeNull(); // linha padrão não se remove
-    expect(dialogo().querySelector('input[aria-label="Nome da linha BUSTO"]')).toBeNull(); // nem se renomeia
+    expect(dialogo().querySelector('tr[data-linha="busto"] input[aria-label^="Nome da linha"]')).toBeNull(); // nem se renomeia
     await digitar(celula("Cós", "M"), "70,25");
     m.respostas.salvar_cq_pcp = { data: retorno({ rev: 1, linhas: [...cincoPadrao(), { chave: "cos", rotulo: "Cós", manual: true, medidas: [{ tam: "40|M", cm: 70.25 }] }] }) };
     await clicar(botao("Salvar"));
@@ -657,6 +813,24 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     expect(nome()).toBeNull();
   });
 
+  it("a11y: o campo do nome da linha manual tem rótulo ESTÁVEL ('Nome da linha manual N', pela posição entre as manuais) — não muda a cada tecla", async () => {
+    await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
+    expect(campoNome("cos")!.getAttribute("aria-label")).toBe("Nome da linha manual 1");
+    expect(campoNome("barra")!.getAttribute("aria-label")).toBe("Nome da linha manual 2");
+    const campo = campoNome("barra")!;
+    for (const texto of ["B", "Ba", "Bar", "Barr", "Barra nova"]) {
+      await digitar(campoNome("barra"), texto);
+      expect(campoNome("barra")).toBe(campo); // o mesmo elemento (o foco não se perde)
+      expect(campo.getAttribute("aria-label")).toBe("Nome da linha manual 2");
+    }
+    // o nome em si segue dizendo QUAL linha é: o botão de remover leva o nome atual
+    expect(dialogo().querySelector('button[aria-label="Remover linha Barra nova"]')).not.toBeNull();
+    // o campo "Nome da nova linha" (adicionar) é outro controle e não entra na contagem
+    await clicar(botao("+ Adicionar linha"));
+    expect(dialogo().querySelector('input[aria-label="Nome da nova linha"]')).not.toBeNull();
+    expect(dialogo().querySelectorAll('input[aria-label^="Nome da linha manual"]')).toHaveLength(2);
+  });
+
   it("linha_manual: Enter no campo do nome adiciona; remover tira a linha e a medida dela", async () => {
     await montar();
     await clicar(botao("+ Adicionar linha"));
@@ -672,21 +846,20 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
 
   it("rotulo_repetido (na tela): renomear uma linha manual para o nome de outra marca as DUAS, desliga Salvar/Confirmar e diz o motivo; desfazer libera", async () => {
     await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
-    const nomeBarra = dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Barra"]');
-    await digitar(nomeBarra, "cós");
+    await digitar(campoNome("barra"), "cós");
     const marcadas = linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida")).map((tr) => tr.getAttribute("data-linha"));
     expect(marcadas.sort()).toEqual(["barra", "cos"]);
     expect(desligado(botao("Salvar"))).toBe(true);
     expect(desligado(botao("Confirmar"))).toBe(true);
     expect(motivo()).toBe(TEXTOS_CQ_PCP.rotulo_repetido);
-    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha cós"]'), "Barra");
+    await digitar(campoNome("barra"), "Barra");
     expect(linhasDaTabela().some((tr) => tr.hasAttribute("data-repetida"))).toBe(false);
     expect(motivo()).toBeNull();
   });
 
   it("rotulo_repetido (peça comum): uma linha MANUAL com o nome de uma linha padrão (sem caixa) é marcada — a manual, não a padrão — e desliga Salvar/Confirmar", async () => {
     await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }] }) }) });
-    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Cós"]'), "  busto ");
+    await digitar(campoNome("cos"), "  busto ");
     expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida")).map((tr) => tr.getAttribute("data-linha"))).toEqual(["cos"]);
     expect(motivo()).toBe(TEXTOS_CQ_PCP.rotulo_repetido);
     expect(desligado(botao("Salvar"))).toBe(true);
@@ -694,7 +867,7 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
 
   it("rotulo_repetido (acessório): como no servidor, a manual só conta contra OUTRA manual — 'busto' manual ao lado do BUSTO padrão que ficou salvo NÃO é repetido, e esse pacote pode ser salvo", async () => {
     await montar({ item: item({ grupoNome: "Acessórios", registro: registro({ linhas: [linhaPadrao("busto", "BUSTO", [{ tam: "38|P", cm: 90 }]), { chave: "m-cos", rotulo: "Cós", manual: true, medidas: [] }, { chave: "m-barra", rotulo: "Barra", manual: true, medidas: [] }] }) }) });
-    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Cós"]'), "busto");
+    await digitar(campoNome("m-cos"), "busto");
     expect(linhasDaTabela().some((tr) => tr.hasAttribute("data-repetida"))).toBe(false);
     expect(motivo()).toBeNull();
     expect(desligado(botao("Salvar"))).toBe(false);
@@ -704,13 +877,13 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     // o pacote vai inteiro (a padrão salva continua, com a medida em 38|P; a manual com o nome novo) — o servidor aceita padrão em acessório
     expect(gravacoes()[0].args._linhas.map((l: any) => [l.chave, l.rotulo, l.manual])).toEqual([["busto", "BUSTO", false], ["m-cos", "busto", true], ["m-barra", "Barra", true]]);
     // e duas manuais iguais continuam repetidas no acessório
-    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Barra"]'), "BUSTO");
+    await digitar(campoNome("m-barra"), "BUSTO");
     expect(linhasDaTabela().filter((tr) => tr.hasAttribute("data-repetida")).map((tr) => tr.getAttribute("data-linha")).sort()).toEqual(["m-barra", "m-cos"]);
   });
 
   it("rotulo_vazio: apagar o nome de uma linha manual avisa ANTES do Salvar e desliga os botões", async () => {
     await montar({ item: item({ registro: registro({ linhas: [...cincoPadrao([{ tam: "38|P", cm: 90 }]), { chave: "cos", rotulo: "Cós", manual: true, medidas: [] }] }) }) });
-    await digitar(dialogo().querySelector<HTMLInputElement>('input[aria-label="Nome da linha Cós"]'), "   ");
+    await digitar(campoNome("cos"), "   ");
     expect(motivo()).toBe("Dê um nome a toda linha que você adicionou.");
     expect(desligado(botao("Salvar"))).toBe(true);
     expect(desligado(botao("Confirmar"))).toBe(true);
@@ -726,6 +899,100 @@ describe("CQ do PCP › Sheet Medidas da Peça: sair e linhas manuais", () => {
     await clicar(dialogo().querySelector('button[aria-label="Remover linha Linha 74"]'));
     expect(desligado(botao("+ Adicionar linha"))).toBe(false);
     expect(dialogo().textContent).not.toContain(TEXTO_LIMITE_DE_LINHAS);
+  });
+});
+
+// ═══════════════════════════ 5b. Voltar do NAVEGADOR (I-1 da revisão) ═══════════════════════════
+// A ficha abre empilhando `?modelo=` na URL: o "Voltar" do navegador desmonta o Sheet. Com medida não salva o guarda tem de perguntar (`blockNav`), e a navegação que o PRÓPRIO fechar dispara
+// (o `onClose` da rota limpa `?modelo=`) passa sem 2º diálogo (`navPermitida`, 1 leitura). O `onClose` destes testes faz o papel do roteador: pergunta ao `shouldBlockFn` e, se ele bloquear, põe o status em "blocked".
+describe("CQ do PCP › Sheet Medidas da Peça: Voltar do navegador com medida não salva", () => {
+  const PROXIMA = { pathname: "/pcp/cq/", search: {} };
+  /** O que o roteador faria ao NAVEGAR a partir do `onClose` da ficha: pergunta ao `shouldBlockFn` (o mais recente) e, se bloqueia, fica "blocked" (abriria o diálogo). */
+  const respostas: boolean[] = [];
+  const comoRoteador = () => { fechou += 1; const bloqueia = m.blocker.arg.shouldBlockFn({ next: PROXIMA }) as boolean; respostas.push(bloqueia); if (bloqueia) m.blocker.status = "blocked"; };
+  beforeEach(() => { respostas.length = 0; });
+
+  it("blockNav: com medida não salva o `shouldBlockFn` BLOQUEIA a navegação; limpa (nada digitado, ou depois de salvar) deixa passar", async () => {
+    await montar();
+    expect(m.blocker.arg.shouldBlockFn({ next: PROXIMA })).toBe(false); // nada digitado
+    await digitar(celula("BUSTO", "P"), "38,5");
+    expect(m.blocker.arg.shouldBlockFn({ next: PROXIMA })).toBe(true);
+    expect(m.blocker.arg.enableBeforeUnload()).toBe(true); // F5/fechar a aba também avisa (já era assim)
+    m.respostas.salvar_cq_pcp = { data: retorno({ rev: 1, linhas: cincoPadrao([{ tam: "38|P", cm: 38.5 }]) }) };
+    await clicar(botao("Salvar"));
+    await flush();
+    expect(m.blocker.arg.shouldBlockFn({ next: PROXIMA })).toBe(false); // a linha de base é o retorno da RPC
+    expect(m.blocker.arg.enableBeforeUnload()).toBe(false);
+  });
+
+  it("voltar_do_navegador: o roteador bloqueou → aparece 'Descartar alterações?'; 'Continuar editando' chama `reset`, NÃO fecha e mantém o digitado", async () => {
+    const t = await montar({ onClose: comoRoteador });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    m.blocker.status = "blocked"; // o roteador barrou o Voltar do navegador
+    await t.rerender({ onClose: comoRoteador });
+    expect(alerta()!.textContent).toContain("Descartar alterações?");
+    await clicar(botao("Continuar editando", alerta()!));
+    await flush();
+    expect(m.blocker.resets).toBeGreaterThan(0); // `reset` é idempotente no roteador (o botão e o fechar do AlertDialog o chamam)
+    expect(m.blocker.proceeds).toBe(0);
+    expect(fechou).toBe(0);
+    expect(alerta()).toBeNull();
+    expect(celula("BUSTO", "P")!.value).toBe("38,5");
+  });
+
+  it("voltar_do_navegador: 'Descartar' deixa o roteador SEGUIR (`proceed` 1 vez) e não chama o `onClose` da ficha", async () => {
+    const t = await montar({ onClose: comoRoteador });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    m.blocker.status = "blocked";
+    await t.rerender({ onClose: comoRoteador });
+    await clicar(botao("Descartar", alerta()!));
+    await flush();
+    expect(m.blocker.proceeds).toBe(1);
+    expect(fechou).toBe(0); // quem fecha é a navegação que o roteador completa (a rota desmonta o Sheet)
+    expect(respostas).toEqual([]);
+  });
+
+  it("cancelar → Descartar: fecha 1 vez só e a navegação do próprio fechar PASSA (sem 2º 'Descartar alterações?'); a flag é de 1 leitura: a próxima navegação suja volta a ser barrada", async () => {
+    await montar({ onClose: comoRoteador });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    await clicar(botao("Cancelar"));
+    expect(alerta()!.textContent).toContain("Descartar alterações?");
+    await clicar(botao("Descartar", alerta()!));
+    await flush();
+    expect(fechou).toBe(1);
+    expect(respostas).toEqual([false]); // a navegação do próprio fechar passou
+    expect(m.blocker.status).toBe("idle"); // o roteador não abriu um 2º diálogo
+    expect(alerta()).toBeNull();
+    // a flag foi consumida: uma navegação de verdade (ainda sujo) é barrada de novo
+    expect(m.blocker.arg.shouldBlockFn({ next: PROXIMA })).toBe(true);
+  });
+
+  it("Continuar editando (pelo Cancelar) não fecha nem navega", async () => {
+    await montar({ onClose: comoRoteador });
+    await digitar(celula("BUSTO", "P"), "38,5");
+    await clicar(botao("Cancelar"));
+    await clicar(botao("Continuar editando", alerta()!));
+    await flush();
+    expect(fechou).toBe(0);
+    expect(respostas).toEqual([]);
+    expect(m.blocker.resets).toBe(0); // não houve navegação barrada: nada a resetar
+    expect(m.blocker.arg.shouldBlockFn({ next: PROXIMA })).toBe(true); // e a flag NÃO ficou armada
+  });
+
+  it("Cancelar sem alteração fecha direto; a navegação do fechar passa", async () => {
+    await montar({ onClose: comoRoteador });
+    await clicar(botao("Cancelar"));
+    expect(alerta()).toBeNull();
+    expect(fechou).toBe(1);
+    expect(respostas).toEqual([false]);
+  });
+
+  it("fonte: o guarda liga o `blockNav` com `navPermitida` de 1 leitura (`consumirFlag`) e o onClose embrulhado arma a flag", () => {
+    const t = fs.readFileSync(path.join(process.cwd(), "src/components/pcp/CqPcpDetail.tsx"), "utf8");
+    expect(t).toMatch(/useUnsavedGuard\(\{[^}]*blockNav: true[^}]*navPermitida[^}]*\}\)/);
+    expect(t).toContain("consumirFlag(fechandoRef)");
+    expect(t).toMatch(/fechandoRef\.current = true/);
+    expect(t).not.toMatch(/useEffect/);
   });
 });
 

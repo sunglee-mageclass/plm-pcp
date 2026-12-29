@@ -9,7 +9,7 @@
 //  • "alguém salvou antes" (`rev` da lista MAIOR que o da ficha, ou P0409 / `cq_pcp_duplicado` no gravar) = aviso com "Recarregar"; o digitado continua na tela e nada regrava sozinho;
 //  • o produto sair da Expedição com a ficha aberta (`cq_pcp_expedicao_pendente`) = a mesma coisa: mensagem, digitado mantido (o pai guarda o último item, a ficha não some).
 // Colaboração: só `rev` + P0409 (acima). Presença, anel e setas ao vivo desta tela são a Tarefa 15 (`docs/superpowers/plans/2026-12-28-cq-pcp.md`).
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -47,11 +47,12 @@ import {
   type LinhaEdit,
   type ModeloParaGradeReal,
 } from "@/lib/cq-pcp-ficha";
+import { consumirFlag } from "@/lib/cq-status-tela";
 import { TEXTOS_CQ_PCP, mensagemErro } from "@/lib/erro-mensagem";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { rotuloDoTamanho, tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
 import { Cabecalho } from "./cq-pcp-detail/Cabecalho";
-import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, type GravandoCq } from "./cq-pcp-detail/Rodape";
+import { Rodape, TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS, type GravandoCq } from "./cq-pcp-detail/Rodape";
 import { TabelaMedidas } from "./cq-pcp-detail/TabelaMedidas";
 
 /** A página de permissão do CQ do PCP (a mesma do menu e da rota). */
@@ -65,7 +66,13 @@ function chavesDaProporcao(p: unknown): string[] {
   return Object.entries(p as Record<string, unknown>).filter(([, v]) => Number(v) > 0).map(([k]) => k);
 }
 
-export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo: ModeloDoCq; onClose: () => void }) {
+export function CqPcpDetail({ item, modelo, onClose: onCloseProp }: { item: CqPcpItem; modelo: ModeloDoCq; onClose: () => void }) {
+  // A ficha abre empilhando `?modelo=` na URL: o "Voltar" do NAVEGADOR a desmonta, então o guarda também barra a navegação de rota (`blockNav`). O `onClose` da rota NAVEGA (limpa `?modelo=`) enquanto
+  // `dirty` ainda é true (Cancelar → Descartar): sem a flag o roteador pediria a confirmação uma 2ª vez. A flag vale para UMA leitura (`consumirFlag`) e nunca vira bypass permanente — mesmo padrão
+  // do `PlanejamentoDetail` (`fechandoRef`/`navPermitida`) e do `PlanTecidoSheet`/`ProdutoAcabadoSheet` (`justClosingRef`).
+  const fechandoRef = useRef(false);
+  const onClose = useCallback(() => { fechandoRef.current = true; onCloseProp(); }, [onCloseProp]);
+  const navPermitida = useCallback(() => consumirFlag(fechandoRef), []);
   const qc = useQueryClient();
   const { canEdit } = useAuth();
   const podeEditar = canEdit(PAGINA);
@@ -80,7 +87,7 @@ export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [recarregando, setRecarregando] = useState(false);
   const { dirty, reset } = useDirtySnapshot(assinaturaDaFicha(edit));
-  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose });
+  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose, blockNav: true, navPermitida });
 
   const confirmado = registro?.status === "confirmado";
   // Outra pessoa já gravou uma versão MAIS NOVA que a desta ficha (o `rev` da lista passou o nosso): gravar daria P0409. (Prop mais VELHA = a nossa própria gravação ainda não refletida: ignora.)
@@ -152,6 +159,10 @@ export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo
     const conflito = (e as { code?: string } | null)?.code === "P0409"
       || texto === TEXTOS_CQ_PCP.conflito || texto === TEXTOS_CQ_PCP.ja_confirmado || texto === TEXTOS_CQ_PCP.nao_confirmado || texto === TEXTOS_CQ_PCP.duplicado;
     setAviso({ texto, recarregar: conflito });
+    // O aviso mora no TOPO do corpo que rola: com a tabela rolada ele fica fora da vista, então o erro também sobe como toast (o MESMO texto). Vale para todo erro, conflito inclusive: o rodapé só
+    // repete o motivo do conflito depois que a lista é relida (`defasado` vem da prop) e nunca repete `ja_confirmado`/`duplicado`/`expedicao_pendente`/erro desconhecido — no instante do erro ele não diz nada.
+    // (A falha do "Recarregar" fica sem toast: quem clicou está olhando o aviso, que é onde o botão mora.)
+    toast.error(texto);
     // O digitado fica; só a lista é relida (quem entra nela e o `rev` dela mudaram).
     if (conflito || texto === TEXTOS_CQ_PCP.expedicao_pendente) void qc.invalidateQueries({ queryKey: CHAVE_LISTA_CQ_PCP });
   }
@@ -193,7 +204,7 @@ export function CqPcpDetail({ item, modelo, onClose }: { item: CqPcpItem; modelo
   const bloqueio: string | null =
     !hidratado ? "Aguarde: os tamanhos da loja ainda não chegaram."
     : defasado ? TEXTOS_CQ_PCP.conflito
-    : invalidas.size > 0 ? "Corrija as medidas marcadas em vermelho."
+    : invalidas.size > 0 ? TEXTO_CORRIJA_MEDIDAS
     : repetidas.size > 0 ? TEXTOS_CQ_PCP.rotulo_repetido
     : (avisosDeLimite[0] ?? null);
   const livre = podeEditar && !confirmado && !ocupado && !bloqueio;

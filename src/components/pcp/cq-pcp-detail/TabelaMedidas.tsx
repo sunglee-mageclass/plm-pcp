@@ -1,7 +1,8 @@
 // A tabela digitável "Medidas da Peça (cm)" do Sheet do CQ do PCP (Deploy F, Tarefa 14). Só desenha e avisa: o estado, a validação e as chamadas ao servidor ficam em `CqPcpDetail`.
 //  • `travado` (quem só vê, CQ confirmado ou gravação em andamento) = o `fieldset` desabilita toda célula; os valores seguem visíveis.
 //  • `editaLinhas` (pendente + quem edita) = "+ Adicionar linha", renomear e remover linha MANUAL. Linha padrão nunca se remove nem se renomeia.
-//  • célula inválida e linha de nome repetido ficam marcadas (`aria-invalid` + borda/fundo); o aviso com o motivo está no rodapé do Sheet.
+//  • célula inválida e linha de nome repetido ficam marcadas (`aria-invalid` + borda/fundo); o motivo da célula inválida está escrito embaixo da tabela (`ID_AVISO_CELULA_INVALIDA`, ligado por `aria-describedby`) e o rodapé do Sheet repete o bloqueio.
+//  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,8 @@ import { chaveDaCelula, type LinhaEdit } from "@/lib/cq-pcp-ficha";
 import { cn } from "@/lib/utils";
 
 export const TEXTO_CELULA_INVALIDA = "Digite de 0 a 9999, com até 2 casas decimais.";
+/** O id do texto que explica a célula inválida (as células inválidas o apontam por `aria-describedby`). */
+export const ID_AVISO_CELULA_INVALIDA = "cq-pcp-celula-invalida";
 export const TEXTO_LIMITE_DE_LINHAS = `Limite de ${CQ_PCP_LIMITES.linhas} linhas atingido. Remova uma linha para adicionar outra.`;
 
 export function TabelaMedidas({
@@ -33,6 +36,7 @@ export function TabelaMedidas({
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const noLimite = linhas.length >= CQ_PCP_LIMITES.linhas;
+  const posicaoManual = new Map(linhas.filter((l) => l.manual).map((l, i) => [l.chave, i + 1] as const));
 
   const confirmarNome = () => {
     const e = onAdicionar(nome);
@@ -81,7 +85,7 @@ export function TabelaMedidas({
                         <Input
                           value={l.rotulo}
                           onChange={(e) => onRenomear(l.chave, e.target.value)}
-                          aria-label={`Nome da linha ${l.rotulo}`}
+                          aria-label={`Nome da linha manual ${posicaoManual.get(l.chave)}`}
                           aria-invalid={repetida || undefined}
                           title={repetida ? "Duas linhas têm o mesmo nome." : undefined}
                           maxLength={CQ_PCP_LIMITES.rotulo}
@@ -103,6 +107,7 @@ export function TabelaMedidas({
                             placeholder="0,0"
                             aria-label={`${l.rotulo} — ${rotuloTam(t)}`}
                             aria-invalid={invalida || undefined}
+                            aria-describedby={invalida ? ID_AVISO_CELULA_INVALIDA : undefined}
                             title={invalida ? TEXTO_CELULA_INVALIDA : undefined}
                             className={cn("h-9 w-20 text-right tabular-nums", invalida && "border-destructive focus-visible:ring-destructive")}
                           />
@@ -124,6 +129,8 @@ export function TabelaMedidas({
             </tbody>
           </table>
         </div>
+
+        {invalidas.size > 0 && <p id={ID_AVISO_CELULA_INVALIDA} className="text-xs text-destructive">{TEXTO_CELULA_INVALIDA}</p>}
 
         {editaLinhas && !adicionando && (
           <div className="flex flex-wrap items-center gap-2">
