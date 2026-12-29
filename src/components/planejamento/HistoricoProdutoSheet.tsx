@@ -17,8 +17,8 @@ import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
-import { desdobrarRetratoDoHistorico } from "@/lib/auditoria/agrupar";
+import { ACAO_META, ENTIDADE_CQ_PCP, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, rotuloDaAcaoCqPcpPorDados, valLegivel } from "@/lib/audit-legivel";
+import { desdobrarRetratoDoHistorico, paresDoCqPcpNoHistorico, type ParDaLinha } from "@/lib/auditoria/agrupar";
 import { podeVerValoresDeCusto, textoDaFichaSemValor, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
@@ -61,7 +61,10 @@ export function rotuloEtapa(status: string | null | undefined, board: KanbanStat
 type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[]; podeVerCustos: boolean };
 
 function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
-  const meta = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
+  const metaBase = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
+  // CQ do PCP: as 4 ações gravam `acao = 'editar'` (selo "Editou") e a RPC não manda a descrição; a frase ("Confirmou CQ do PCP", "Reabriu CQ do PCP (Expedição desfeita)"…) sai do que mudou. Mesmo tom de antes.
+  const acaoCq = e.tipo === "audit" ? rotuloDaAcaoCqPcpPorDados(e.entidade, e.dados) : null;
+  const meta = acaoCq ? { ...metaBase, label: acaoCq } : metaBase;
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
   // Auditoria global (D4, rodada 1): quem esconde o valor de custo é o BANCO — `historico_modelo` devolve TODA linha do registro (criou, editou, excluiu, salvou) já mascarada
   // para quem não vê custos, com a marca `{"de":null,"para":null,"oculto":true}` no lugar do valor (também no fundo de JSON). Aqui só se mostra o texto de aviso (o nome do
@@ -75,16 +78,25 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const brutos = camposVisiveis(e);
   const retratoEscondido = esconderCusto && brutos.some(([campo, d]) => (campo === "de" || campo === "para") && valorEscondidoNaFicha(e.entidade, campo, d));
   const campos = retratoEscondido ? brutos : desdobrarRetratoDoHistorico(brutos);
-  const expansivel = campos.length > 0;
+  // CQ do PCP (entidade "CQ do PCP"): estado, motivo e medidas por linha e tamanho em português, pelo MESMO texto da Auditoria (`paresDoCqPcpNoHistorico`). A máscara vem ANTES, campo a campo e do mesmo jeito do caminho comum:
+  // o que o banco escondeu (ou o espelho local esconderia, `valorEscondidoNaFicha` pela entidade crua) vira a marca `oculto` e sai com o aviso; o resto passa pelo crivo do texto com dinheiro. As medidas (`linhas`) estão na lista permitida.
+  const paresCq: ParDaLinha[] | null = e.tipo === "audit" && e.entidade === ENTIDADE_CQ_PCP
+    ? paresDoCqPcpNoHistorico(
+        brutos.map(([campo, d]): [string, unknown] => [campo, ehValorOculto(d) || (esconderCusto && valorEscondidoNaFicha(e.entidade, campo, d)) ? { de: null, para: null, oculto: true } : (esconderCusto ? textoDaFichaSemValor(d) : d)]),
+        { nomes, fuso },
+      )
+    : null;
+  const totalCampos = paresCq ? paresCq.length : campos.length;
+  const expansivel = totalCampos > 0;
 
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
       <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-      <span className="text-sm font-medium">{secaoDoEvento(e)}</span>
+      {!(acaoCq && acaoCq.includes(secaoDoEvento(e))) && <span className="text-sm font-medium">{secaoDoEvento(e)}</span>}
       {e.tipo === "etapa" && status && <span className="text-sm">→ {rotuloEtapa(status, board)}</span>}
       {expansivel && (
         <span className="text-xs text-muted-foreground">
-          {campos.length} {campos.length === 1 ? "alteração" : "alterações"}
+          {totalCampos} {totalCampos === 1 ? "alteração" : "alterações"}
         </span>
       )}
       <span className="basis-full text-xs text-muted-foreground">
@@ -110,7 +122,23 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
         {expansivel && (
           <CollapsibleContent>
             <ul className="mx-2 mb-1 space-y-1.5 rounded-md border bg-card/40 p-3 text-sm">
-              {campos.map(([campo, d]) => {
+              {paresCq && paresCq.map((p) => (
+                <li key={p.campo} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="font-medium">{p.rotulo}:</span>
+                  {p.oculto ? (
+                    <span className="break-words italic text-muted-foreground">{TEXTO_VALOR_OCULTO}</span>
+                  ) : p.de !== null ? (
+                    <>
+                      <span className="break-words text-muted-foreground line-through">{p.de}</span>
+                      <span aria-hidden className="text-muted-foreground">→</span>
+                      <span className="break-words">{p.para}</span>
+                    </>
+                  ) : (
+                    <span className="break-words">{p.para}</span>
+                  )}
+                </li>
+              ))}
+              {!paresCq && campos.map(([campo, d]) => {
                 const temDePara = d !== null && typeof d === "object" && ("de" in d || "para" in d);
                 // marca do banco no campo todo = campo escondido; marca no fundo de `de` OU de `para` = só aquele lado vira o aviso (`valLegivel`), o outro mostra o que o banco mandou
                 const valorEscondido = ehValorOculto(d) || (esconderCusto && valorEscondidoNaFicha(e.entidade, campo, d));

@@ -292,6 +292,16 @@ export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados"> & Partial<Pick
 }
 
 /**
+ * Os campos de um evento do CQ do PCP no HISTÓRICO DO PRODUTO, prontos para a tela (o mesmo texto da Auditoria: `paresDaLinha` com a tabela do CQ). Recebe o `dados` cru de `historico_modelo` como pares `[campo, valor]`
+ * (valor = `{de, para}`); o valor que o banco escondeu chega como a marca `{de: null, para: null, oculto: true}` e sai com o aviso. Só para evento da entidade "CQ do PCP": quem chama decide (e aplica antes a máscara de custo).
+ */
+export function paresDoCqPcpNoHistorico(campos: readonly (readonly [string, unknown])[], ctx: ContextoDeValores): ParDaLinha[] {
+  const dados: LinhaAuditoria["dados"] = {};
+  for (const [campo, v] of campos) dados[campo] = lerDado(v);
+  return paresDaLinha({ dados, tabela: TABELA_CQ_PCP }, ctx);
+}
+
+/**
  * O mesmo desdobramento do retrato (`camposDoRetrato`, o da Auditoria) para o HISTÓRICO DO PRODUTO do card, que recebe o `dados` cru de `historico_modelo` como pares `[campo, valor]`
  * (valor = `{de, para}` nas linhas de campo; solto nas linhas de ação). A troca de lançamento do Mural chega ali como `de` e `para` em forma de retrato: no lugar do primeiro dos dois
  * entra UM par `{de, para}` por chave ("Lançamento": 3 → 5, lado sem a chave = `undefined` = "—") e o segundo some; o resto da linha segue na ordem de sempre. Linha sem esse desenho (campo

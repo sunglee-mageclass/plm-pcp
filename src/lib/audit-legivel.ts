@@ -186,6 +186,31 @@ export function rotuloDaAcaoCqPcp(l: { tabela?: string | null; descricao?: strin
   return Object.prototype.hasOwnProperty.call(DESCRICAO_DO_CQ_PCP, l.descricao) ? DESCRICAO_DO_CQ_PCP[l.descricao] : null;
 }
 
+/**
+ * A mesma frase da ação para o HISTÓRICO DO PRODUTO, cuja RPC (`historico_modelo`) NÃO manda `tabela` nem `descricao`: só `entidade` ("CQ do PCP"), `acao` (sempre 'editar' nas 4 ações) e `dados`. A frase sai do que mudou:
+ * `motivo` = `expedicao_desfeita` → "Reabriu CQ do PCP (Expedição desfeita)"; `status.para` = `confirmado` → "Confirmou CQ do PCP"; `status.para` = `pendente` → "Reabriu CQ do PCP"; sem `status` e com `linhas` → "Salvou CQ do PCP"
+ * (o rascunho nunca grava o estado). `null` = não é uma das 4 ações (outra entidade, a tabela crua do gatilho, dados fora do desenho, estado que o site não lê): vale o rótulo de sempre. Nunca afirma "Salvou" quando há
+ * `status` que não se lê (poderia ser um Confirmar).
+ */
+export function rotuloDaAcaoCqPcpPorDados(entidade: string | null | undefined, dados: unknown): string | null {
+  if (entidade !== ENTIDADE_CQ_PCP || dados === null || typeof dados !== "object" || Array.isArray(dados)) return null;
+  const d = dados as Record<string, unknown>;
+  const tem = (campo: string) => Object.prototype.hasOwnProperty.call(d, campo);
+  /** O valor de DEPOIS do campo (`{de, para}`; ou o valor solto de uma linha de ação). */
+  const depois = (campo: string): unknown => {
+    const v = d[campo];
+    return v !== null && typeof v === "object" && !Array.isArray(v) && "para" in v ? (v as { para: unknown }).para : v;
+  };
+  if (tem("motivo") && depois("motivo") === "expedicao_desfeita") return DESCRICAO_DO_CQ_PCP["Reabriu CQ do PCP (Expedicao desfeita)"];
+  if (tem("status")) {
+    const estado = depois("status");
+    if (estado === "confirmado") return DESCRICAO_DO_CQ_PCP["Confirmou CQ do PCP"];
+    if (estado === "pendente") return DESCRICAO_DO_CQ_PCP["Reabriu CQ do PCP"];
+    return null;
+  }
+  return tem("linhas") ? DESCRICAO_DO_CQ_PCP["Salvou CQ do PCP"] : null;
+}
+
 /** O estado do CQ do PCP como o banco grava (`status` da tabela, só estes 2) e como a tela escreve. */
 const NOME_DO_ESTADO_CQ_PCP: Readonly<Record<string, string>> = { pendente: "Pendente", confirmado: "Confirmado" };
 /** O motivo que a Expedição desfeita grava no registro de "Reabriu CQ do PCP (Expedicao desfeita)" (migration 999920). */

@@ -12,14 +12,16 @@ import {
   ehCampoOculto,
   nomeDaEntidade,
   rotuloDaAcaoCqPcp,
+  rotuloDaAcaoCqPcpPorDados,
   textoComNomesDoMural,
   valLegivel,
 } from "@/lib/audit-legivel";
-import { paresDaLinha, partesDaDescricao, tituloDoGrupo } from "@/lib/auditoria/agrupar";
+import { paresDaLinha, paresDoCqPcpNoHistorico, partesDaDescricao, tituloDoGrupo } from "@/lib/auditoria/agrupar";
 import { linhasDoExcel, COLUNAS_EXCEL } from "@/lib/auditoria/exportar";
 import { lerListar, type GrupoAuditoria, type LinhaAuditoria } from "@/lib/auditoria/leitor";
 import { textoDoPar } from "@/lib/auditoria/ficha";
 import { rotuloColuna } from "@/lib/config-loja-colab";
+import { secaoDoEvento } from "@/lib/historico-filtros";
 
 // o detalhe lê os nomes (cor, pessoa…) por um gancho que fala com o banco: aqui não há nada a resolver
 vi.mock("@/components/auditoria/useAuditoria", () => ({
@@ -374,3 +376,73 @@ describe("config_loja_cq_pcp_legivel: os 4 interruptores da Config da Loja na Au
 function lerDadosDe(raw: Record<string, unknown>): LinhaAuditoria["dados"] {
   return grupoDe([raw]).linhas[0].dados;
 }
+
+
+// ── Histórico do produto (rodada de correção 1): a RPC `historico_modelo` NÃO manda `tabela` nem `descricao`, só `entidade`, `acao` (sempre 'editar' no CQ) e `dados`. A frase da ação sai do que mudou. ──
+describe("historico_cq_pcp_acao: a frase da ação pela entidade + dados", () => {
+  const dadosDe = (l: Record<string, unknown>) => l.dados;
+  it("status.para = confirmado → 'Confirmou CQ do PCP' (com ou sem as medidas, 1ª vez ou não)", () => {
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", dadosDe(L_CONFIRMOU))).toBe("Confirmou CQ do PCP");
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", dadosDe(L_CONFIRMOU_PRIMEIRA_VEZ))).toBe("Confirmou CQ do PCP");
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", { status: { de: "pendente", para: "confirmado" } })).toBe("Confirmou CQ do PCP");
+  });
+  it("status.para = pendente → 'Reabriu CQ do PCP'", () => {
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", dadosDe(L_REABRIU))).toBe("Reabriu CQ do PCP");
+  });
+  it("motivo = expedicao_desfeita → 'Reabriu CQ do PCP (Expedição desfeita)' (o motivo vale mais que o status)", () => {
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", dadosDe(L_REABRIU_EXPEDICAO))).toBe("Reabriu CQ do PCP (Expedição desfeita)");
+    // motivo que o site não conhece + status pendente = reabriu comum, nunca a frase da Expedição
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", { status: { de: "confirmado", para: "pendente" }, motivo: { de: null, para: "outro_motivo" } })).toBe("Reabriu CQ do PCP");
+  });
+  it("só `linhas` (sem status) → 'Salvou CQ do PCP'", () => {
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", dadosDe(L_SALVOU))).toBe("Salvou CQ do PCP");
+  });
+  it("tudo o que não é uma das 4 ações do CQ dá `null` (vale o rótulo de sempre): outra entidade, tabela crua, dados vazios ou fora do desenho, status que não se lê", () => {
+    const confirmou = { status: { de: "pendente", para: "confirmado" } };
+    expect(rotuloDaAcaoCqPcpPorDados("Tecidos", confirmou)).toBeNull(); // o mesmo `status` em outra entidade não vira frase do CQ
+    expect(rotuloDaAcaoCqPcpPorDados("Parcela", confirmou)).toBeNull();
+    expect(rotuloDaAcaoCqPcpPorDados("producao_cq_pcp", confirmou)).toBeNull(); // linha do gatilho (exclusão), não é uma das ações
+    expect(rotuloDaAcaoCqPcpPorDados("cq do pcp", confirmou)).toBeNull();
+    expect(rotuloDaAcaoCqPcpPorDados(null, confirmou)).toBeNull();
+    expect(rotuloDaAcaoCqPcpPorDados(undefined, confirmou)).toBeNull();
+    for (const d of [null, undefined, {}, [], "Confirmou", 7, { rev: { de: 1, para: 2 } }]) expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", d), String(JSON.stringify(d))).toBeNull();
+    // status presente mas ilegível ou desconhecido: não se afirma nada (nunca "Salvou" para o que pode ter sido um Confirmar)
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", { status: { de: null, para: null, oculto: true }, linhas: { de: null, para: [] } })).toBeNull();
+    expect(rotuloDaAcaoCqPcpPorDados("CQ do PCP", { status: { de: "pendente", para: "outro" } })).toBeNull();
+  });
+});
+
+describe("historico_cq_pcp_pares: os campos de um evento do CQ no Histórico, legíveis (as mesmas frases da Auditoria)", () => {
+  const campos = (l: Record<string, unknown>) => Object.entries(l.dados as Record<string, unknown>) as [string, unknown][];
+  const texto = (l: Record<string, unknown>) => paresDoCqPcpNoHistorico(campos(l), ctx).map((p) => `${p.rotulo}: ${p.de ?? "·"} → ${p.para}`);
+  it("Confirmou: o estado primeiro, depois as medidas que mudaram por linha e tamanho", () => {
+    expect(texto(L_CONFIRMOU)).toEqual(["Status: Pendente → Confirmado", "BUSTO 38: 92 → 92,5 cm"]);
+  });
+  it("Reabriu e Reabriu por Expedição desfeita: estado e motivo em texto (o código `expedicao_desfeita` nunca aparece)", () => {
+    expect(texto(L_REABRIU)).toEqual(["Status: Confirmado → Pendente"]);
+    expect(texto(L_REABRIU_EXPEDICAO)).toEqual(["Status: Confirmado → Pendente", "Motivo: — → Expedição desfeita"]);
+  });
+  it("Salvou (1º rascunho): só as medidas, sem linha de status", () => {
+    expect(texto(L_SALVOU)).toEqual(["BUSTO 38: — → 92,5 cm"]);
+  });
+  it("campo escondido pelo banco vira o aviso (nunca '—'); `modelo_id` e os ids da ficha não aparecem", () => {
+    const pares = paresDoCqPcpNoHistorico([["linhas", { de: null, para: null, oculto: true }], ["modelo_id", { de: "x", para: null }], ["confirmado_por", { de: "u1", para: null }]], ctx);
+    expect(pares.map((p) => [p.rotulo, p.oculto])).toEqual([["Linhas", true]]);
+  });
+  it("valor que o site não conhece cai no texto de sempre (nunca lança, nunca some)", () => {
+    expect(paresDoCqPcpNoHistorico([["status", { de: "pendente", para: "outro" }]], ctx).map((p) => p.rotulo)).toEqual(["Status"]);
+    expect(paresDoCqPcpNoHistorico([["linhas", { de: 7, para: "lixo" }]], ctx)[0].rotulo).toBe("Linhas");
+  });
+});
+
+describe("historico_cq_pcp_secao: a seção do evento no Histórico", () => {
+  it("a entidade 'CQ do PCP' é a seção 'CQ do PCP' (e a tabela crua do gatilho ganha o mesmo nome)", () => {
+    expect(secaoDoEvento({ tipo: "audit", entidade: "CQ do PCP", dados: {} })).toBe("CQ do PCP");
+    expect(secaoDoEvento({ tipo: "audit", entidade: "producao_cq_pcp", dados: {} })).toBe("CQ do PCP");
+  });
+  it("controle: as outras seções não mudam (Mural, outra entidade, etapa)", () => {
+    expect(secaoDoEvento({ tipo: "audit", entidade: "Tecidos", dados: {} })).toBe("Tecidos");
+    expect(secaoDoEvento({ tipo: "audit", entidade: "Mural", dados: { pedido_id: { de: null, para: "x" } } })).toBe("Pedido de troca de lançamento");
+    expect(secaoDoEvento({ tipo: "etapa", entidade: "Etapa", dados: null })).toBe("Etapa");
+  });
+});

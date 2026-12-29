@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { MENSAGENS_SEG_S3, mensagemBackend, mensagemErro, textoSemPermissaoPagina } from "@/lib/erro-mensagem";
 
 const GENERICO = "Há uma medida ou linha inválida. Confira os valores e tente de novo.";
-const LIMITE = "Há linhas ou medidas demais neste CQ (até 80 linhas e 40 medidas por linha).";
+const LIMITE = "Este CQ tem linhas demais (até 80) ou ficou grande demais. Remova algumas linhas e tente de novo.";
 
 function confere(code: string, message: string, texto: string): void {
   expect(mensagemBackend(code, message), `mensagemBackend(${code}, ${message})`).toBe(texto);
@@ -31,11 +31,15 @@ describe("mensagemBackend / mensagemErro — CQ do PCP (os 9 erros da tabela do 
     confere("P0001", "cq_pcp_linhas_invalidas: detalhe_novo", GENERICO);
     confere("P0001", "cq_pcp_linhas_invalidas", GENERICO);
   });
-  it("cq_pcp_linhas_invalidas: limite → o texto dos limites (80 linhas e 40 medidas por linha, os números da migration)", () => {
+  it("cq_pcp_linhas_invalidas: limite → o texto próprio (mais de 80 linhas OU pacote acima de 128 KB: as duas recusas do banco levantam `limite`)", () => {
     confere("P0001", "cq_pcp_linhas_invalidas: limite", LIMITE);
     const sql = readFileSync("supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql", "utf8");
-    expect(sql).toMatch(/jsonb_array_length\(_linhas\) > 80\b/);
-    expect(sql).toMatch(/jsonb_array_length\(v_it -> 'medidas'\) > 40\b/);
+    // o texto vale para as DUAS condições que levantam `limite` na migration (e só para elas)
+    expect(sql).toMatch(/jsonb_array_length\(_linhas\) > 80 THEN\s+RAISE EXCEPTION 'cq_pcp_linhas_invalidas: limite'/);
+    expect(sql).toMatch(/pg_column_size\(_linhas\) > 131072 THEN\s+RAISE EXCEPTION 'cq_pcp_linhas_invalidas: limite'/);
+    // medidas demais numa linha é OUTRO detalhe (`medidas`): texto genérico, sem prometer limite de linhas
+    expect(sql).toMatch(/jsonb_array_length\(v_it -> 'medidas'\) > 40 THEN\s+RAISE EXCEPTION 'cq_pcp_linhas_invalidas: medidas'/);
+    confere("P0001", "cq_pcp_linhas_invalidas: medidas", GENERICO);
   });
   it("conflito_versao: cq_pcp (P0409)", () => {
     confere("P0409", "conflito_versao: cq_pcp", "Outra pessoa alterou este CQ. Recarregue para ver a versão atual.");

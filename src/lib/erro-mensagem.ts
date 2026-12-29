@@ -904,7 +904,8 @@ export const TEXTOS_CQ_PCP = {
   ja_confirmado: "Este CQ já foi confirmado. Reabra para alterar as medidas.",
   nao_confirmado: "Este CQ não está confirmado.",
   linhas_invalidas: "Há uma medida ou linha inválida. Confira os valores e tente de novo.",
-  linhas_limite: "Há linhas ou medidas demais neste CQ (até 80 linhas e 40 medidas por linha).", // 80 e 40 = os tetos da `_cq_pcp_linhas_validas` (999900)
+  // `limite` = mais de 80 linhas OU o pacote de linhas acima de 128 KB (as duas checagens ficam em `_salvar_cq_pcp_core`, 999900); medidas demais numa linha (mais de 40) é `linhas_invalidas: medidas` e usa o texto genérico acima.
+  linhas_limite: "Este CQ tem linhas demais (até 80) ou ficou grande demais. Remova algumas linhas e tente de novo.",
   conflito: "Outra pessoa alterou este CQ. Recarregue para ver a versão atual.",
   desativado: "O CQ do PCP está desligado no momento.",
   duplicado: "Este produto já tem um CQ do PCP. Recarregue a página.",
@@ -924,7 +925,7 @@ export function mensagemCqPcp(code: string, msg: string): string | null {
     case "expedicao_pendente": return TEXTOS_CQ_PCP.expedicao_pendente;
     case "ja_confirmado": return TEXTOS_CQ_PCP.ja_confirmado;
     case "nao_confirmado": return TEXTOS_CQ_PCP.nao_confirmado;
-    // `limite` (mais de 80 linhas ou lista grande demais) tem frase própria; todo outro detalhe (formato, item, chave, rótulo, medida, tamanho, cm…) ou nenhum fica no texto genérico
+    // `limite` (mais de 80 linhas ou pacote grande demais) tem frase própria; todo outro detalhe (formato, item, chave, rótulo, medidas, tamanho, cm…) ou nenhum fica no texto genérico
     case "linhas_invalidas": return detalhe === "limite" ? TEXTOS_CQ_PCP.linhas_limite : TEXTOS_CQ_PCP.linhas_invalidas;
     case "desativado": return TEXTOS_CQ_PCP.desativado;
     case "duplicado": return TEXTOS_CQ_PCP.duplicado;

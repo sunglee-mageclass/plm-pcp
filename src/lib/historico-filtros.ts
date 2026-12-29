@@ -5,7 +5,7 @@
 // `quemDoEvento` e `camposVisiveis` moram AQUI (e não no componente) porque o filtro precisa deles e uma lib não importa de `src/components/`;
 // o `HistoricoProdutoSheet` os re-exporta, então quem importava do Sheet segue funcionando.
 import type { DadosEtapa, DiffHistorico, EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ENTIDADE_DO_MURAL, NOME_DA_TABELA_DO_MURAL, ehCampoOculto } from "@/lib/audit-legivel";
+import { ENTIDADE_DO_MURAL, NOME_DA_TABELA_DO_MURAL, TABELA_CQ_PCP, ENTIDADE_CQ_PCP, ehCampoOculto } from "@/lib/audit-legivel";
 import { diaNoFuso } from "@/lib/estoque-extrato";
 
 /** Estado dos filtros do Sheet. Tudo vazio = nada filtrado. NADA aqui persiste (é `useState` do Sheet, que nasce limpo a cada abertura). */
@@ -95,6 +95,8 @@ const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
  * "Mural". Só o TEXTO muda: quem decide a máscara de custo (`valorEscondidoNaFicha`) continua usando a `entidade` crua.
  */
 export function secaoDoEvento(e: Pick<EventoHistorico, "tipo" | "entidade" | "dados">): string {
+  // CQ do PCP: as 4 ações chegam com a entidade já escrita "CQ do PCP"; a tabela crua do gatilho (`producao_cq_pcp`) ganha o mesmo nome (a MÁSCARA segue usando a entidade crua)
+  if (e.tipo === "audit" && e.entidade === TABELA_CQ_PCP) return ENTIDADE_CQ_PCP;
   if (e.tipo !== "audit" || e.entidade !== ENTIDADE_DO_MURAL) return e.entidade;
   const d = e.dados;
   if (d === null || typeof d !== "object" || Array.isArray(d)) return e.entidade;
