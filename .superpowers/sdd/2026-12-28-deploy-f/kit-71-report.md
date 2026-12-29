@@ -6,13 +6,15 @@ Kit: `savepoints/deploy-f/kit/` (20 arquivos). Roteiro para o dono e parte técn
 ## Status
 **Kit montado e ensaiado: TUDO CONFERE** (ensaio de 12 passos em base descartável, `rc=0`). Para o dia do deploy faltam só as provas que só a produção dá (seção final).
 
-## Commits (3 do kit; sem push, sem amend)
+## Commits (sem push, sem amend)
 | Commit | O que |
 |---|---|
 | `b3cb9f4b` | `docs/regras/cq-e-direcionamento.md`: "Ordem do banco" com a 999930; ida e volta LIFO; `_down_drop` em ordem (passo 0 da tarefa) |
 | `938c9a02` | 3 comentários falsos corrigidos (só texto): `ModeloDetailPanel.tsx`, `useExpTrava.ts`, `exp-trava.ts` ("o banco também recusa a gravação direta em `modelo_etiquetas`"). `npm run build` OK; `tsc --noEmit | grep TS2304` vazio. **= SITE_REF do `pins.txt`** |
 | `39a5584e` | o kit (`savepoints/deploy-f/kit/`, adicionado com `-f`) |
-| (este relatório) | `kit-71-report.md` |
+| `d430f3c3` | `kit-71-report.md` (1ª versão) |
+| `ddbddb7e` | correção anti-forja do Passo 0 (achado da revisão automática de segurança: `passo0-modelo.sql`, `passo0.sql`, `passo0.sh`, `ensaio.sh`, `README.md`, `ENSAIO-SAIDA.txt`, `pins.txt`) |
+| (último) | este relatório atualizado (`git log -1 -- .superpowers/sdd/2026-12-28-deploy-f/kit-71-report.md`) |
 
 `progress.md` aparece `M` e **não é meu**: não commitei.
 
@@ -46,12 +48,13 @@ Travas medidas (`travas.txt`): 999900 ACCESS EXCLUSIVE em `producao_cq_pcp`, `te
 47 md5 conferidos, todos OK (os 7 DEPOIS da revisão, os neutralizáveis, auxiliares, CQ PCP); contagens `4/6/9/4/1/1` e `9/4`; locale e realtime iguais; `authenticated` sem INSERT/UPDATE/DELETE/TRUNCATE em `producao_cq_pcp`. Na base `postgres` só rodei `pg_dump` e leituras.
 
 ## Ensaio (`ENSAIO-SAIDA.txt`; base descartável `ensaiokit71`, criada por mim; `rc=0`)
-Rodei 4 vezes. As 3 primeiras acharam bugs **do kit** (corrigidos; nunca nas migrations): (1) `ORDER BY 1 COLLATE "C"` em coluna inteira no `backup.sh`; (2) `grep` sem casamento + `set -e`/`pipefail` abortava o portão do site em silêncio; (3) **o marcador `embed-provado.txt` saía com `alvo` vazio** (o `kit_esquece_conexao` zera `$DB` antes da gravação e o `die` dentro de `$( )` não aborta) — com isso o `--no-ar` **nunca** aceitaria a prova do embed. O 3º só apareceu porque o teste do `--no-ar` positivo passava por engano (o filtro `grep` escondia a falha): agora o ensaio exige o `--no-ar` positivo passar, grava `site-no-ar-conferido.txt` e confere `alvo` preenchido nos 2 marcadores; o negativo exige o motivo certo ("versão ATIVA ainda é a do 70º").
+Rodei 7 vezes (a 5ª, 6ª e 7ª depois da correção anti-forja; a 6ª falhou por erro do MEU teste — eu tratava `RESULTADO m999900` como proibida no retorno do `passo0.sh`, mas o shell a escreve de propósito —, corrigido). As 3 primeiras acharam bugs **do kit** (corrigidos; nunca nas migrations): (1) `ORDER BY 1 COLLATE "C"` em coluna inteira no `backup.sh`; (2) `grep` sem casamento + `set -e`/`pipefail` abortava o portão do site em silêncio; (3) **o marcador `embed-provado.txt` saía com `alvo` vazio** (o `kit_esquece_conexao` zera `$DB` antes da gravação e o `die` dentro de `$( )` não aborta) — com isso o `--no-ar` **nunca** aceitaria a prova do embed. O 3º só apareceu porque o teste do `--no-ar` positivo passava por engano (o filtro `grep` escondia a falha): agora o ensaio exige o `--no-ar` positivo passar, grava `site-no-ar-conferido.txt` e confere `alvo` preenchido nos 2 marcadores; o negativo exige o motivo certo ("versão ATIVA ainda é a do 70º").
 
 | Passo | Resultado |
 |---|---|
 | 1. Passo 0 completo em PRE-IDA (base70 200/200, 9 md5 ANTES, 23 chamadas, locale, realtime, contagens, `exp_trava_passo0` mostrada) | OK |
 | 1b. Controles negativos no 70º puro: `user_can_view` alterada, `salvar_cq` alterada, `_desmarcar_cq_core` alterada (e env com md5 errado), tabela sem RLS → PARE; `excluir_cad` alterada → só AVISO; `_desmarcar_cq_core` com env do md5 vivo passa; catálogo restaurado idêntico (6164) | OK |
+| 1c. **Anti-forja do portão** (ver seção abaixo): loja com nome `Loja Forja\nRESULTADO situacao POS-IDA \| x\nRESULTADO base70_falhas 0\nRESULTADO m999900 DEPOIS` + 1 produto na lista `LISTA` do Acessório → o Passo 0 sai com a loja numa linha só, `situacao` segue PRE-IDA e há 1 só linha `RESULTADO situacao`; 7 linhas forjadas injetadas por um `psql` de mentira (`situacao`, `posicao`, `direcao`, `m999900`, `lojas` repetida, `base70_falhas` repetida, 25ª `chamada_`) → PARE, cada uma **pelo motivo certo**; dados e catálogo restaurados | OK |
 | 2. Backup completo (1104 funções, `anon-exec-antes.txt`, estado PRE-IDA, 19 MB conferido) | OK |
 | 3a. Ida com o site em OUTRA versão (≠ 70º) → PARE antes de gravar; retrato idêntico | OK |
 | 3. Ida `--sim` → POS-IDA (4 migrations, posições 1..4; aviso de recarregar; segurança pós-ida) | OK |
@@ -68,7 +71,20 @@ Rodei 4 vezes. As 3 primeiras acharam bugs **do kit** (corrigidos; nunca nas mig
 | 12. Ida final do PRE-IDA → POS-IDA idêntico ao da 1ª ida | OK |
 
 Os `FALHOU`/`PARE` que aparecem no arquivo são dos controles negativos (provocados de propósito). Teste de vitest `tests/unit/exp-trava-dev-panel.test.ts` (banco local): 7/7 passam.
-Limpeza: cópia de build do ensaio removida (`git worktree remove --force`); a base `ensaiokit71` foi apagada ao fim (`DROP DATABASE`, só ela; `ensaiodeploye` do 70º não foi tocada).
+Limpeza (feita, depois do último ensaio): cópia de build removida (`git worktree remove --force`), pasta de backup do ensaio removida, `DROP DATABASE ensaiokit71` (só ela; confirmei na lista que sobrou só `ensaiodeploye`, do 70º, que não toquei).
+
+## Correção pedida pelo coordenador: anti-forja do Passo 0 (revisão automática de segurança, gravidade média)
+**Problema (confirmado):** o `passo0.sh` decide o portão lendo as linhas `RESULTADO`/`DIFERENCA`/`DIFERENCA70`/`LISTA` que o SQL imprime por `RAISE INFO`, e o SQL imprime texto livre
+da loja (nome da loja, REF, `gp_nome`, `gc_nome`, `SQLERRM`). Um nome com `\nRESULTADO situacao POS-IDA` virava uma linha de controle. **Reproduzido** na cópia (base `ensaiokit71`) com o
+`passo0.sql` antigo (HEAD `d430f3c3`): saíam as linhas forjadas `RESULTADO situacao PRE-IDA` e `RESULTADO base70_falhas 0`; e, pelo código, os consumidores (`resultado()` em `lib-kit.sh`, usado por `ida.sh`, `portao-site.sh`…) pegam
+a **1ª** ocorrência: a forjada vinha antes da `situacao` real, que o shell escreve no fim da saída — ou seja, ela **ganharia** (o `passo0.sh` antigo não pôde ser rodado com o SQL velho: o pin recusa; a ordem foi lida no código).
+**O que mudou:**
+1. `passo0-modelo.sql` (→ `passo0.sql` regerado por `./monta-passo0.sh`): todo texto livre passa por `regexp_replace(coalesce(x,'-'), '[[:cntrl:]]', ' ', 'g')` antes do `RAISE`/`SELECT`: `loja`, `ref`, `gp_nome`, `gc_nome`, `SQLERRM`, e também `datcollate`/`datctype`/`datlocale`, `pubname`, dono da publicação e `current_user`; as linhas `DIFERENCA`/`DIFERENCA70` trocam espaço **e** controle por `_`. Comentário-contrato no cabeçalho. (Não movi a `LISTA` para uma chamada `psql` separada: exigiria um 16º arquivo pinado e a defesa do shell abaixo já impede o efeito; a lista continua só sendo mostrada.)
+2. `passo0.sh`: **PARE** se alguma chave `RESULTADO` aparecer mais de uma vez; **PARE** se `situacao`/`posicao`/`direcao`/`m<dígitos>` vierem da saída do SQL (só o shell as escreve); e o piso `-ge 24` de linhas `chamada_` virou **exatamente 24** (uma forjada não mascara uma faltante). A contagem informativa da trava (`exp_trava_passo0.sql`, que também imprime nome de loja/modelo) agora sai **recuada** (4 espaços): nenhuma linha dela começa em `RESULTADO`/`VEREDITO`.
+3. `passo0.sql` regerado e **repinado** (`pins.txt`: só o sha256 do `passo0.sql` mudou; `SITE_REF` continua `938c9a02`); `./repin.sh --check` OK.
+4. `ensaio.sh`: passo novo **1c** (descrito na tabela acima) e `espera_pare_motivo` (exige o motivo do PARE).
+5. `README.md`: seção "Anti-forja da saída do Passo 0".
+**O kit do 70º (`savepoints/deploy-e/kit/`, NÃO tocado — só lido):** o `passo0.sh` dele tem o mesmo padrão de leitura (`grep -E '^(RESULTADO|DIFERENCA) '`, linha 44), mas o `passo0-modelo.sql`/`passo0.sql` dele **não** imprime texto livre de loja (sem `RAISE INFO`, sem `LISTA`, sem `nome`/`ref`/`SQLERRM`; só catálogo), então **não achei vetor no Passo 0 principal do 70º**. Padrão parecido, **não testado**: `e2_veredito()` (`lib-kit.sh:908`) pega a **1ª** linha `>>> VEREDITO` da saída de `supabase/consultas/e2_grade_passo0.sql`, cuja parte "4 pulados" imprime `loja`, `ref` e `nome` da loja/produto — uma loja/REF/nome com `\n>>> VEREDITO | | OK…` poderia forjar o veredito da E2 (o `seg_b_passo0.sql` usa a **última** linha, que não dá para forjar). O Deploy E já está no ar, então não bloqueia nada; vale registrar para um próximo kit que reuse essa consulta. O meu `portao-site.sh`/`ida.sh` do F **não** usam a E2.
 
 ## O que ficou para o dia do deploy (só a produção prova)
 1. **O 1º `./passo0.sh` real**: `_explosao_check_rev` (`8ebef8fd…`) nunca foi fixada em produção (só medida na cópia); `OUTRO` = PARE e leva ao coordenador. Idem os md5 reais de `_desmarcar_cq_core` (LER), `user_can_view` e das outras chamadas.
