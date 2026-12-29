@@ -640,6 +640,17 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
       });
     }, T_MAX);
 
+    it("custos_adicionais_livre: Salvar do card mudando so os CUSTOS ADICIONAIS passa com o recebimento confirmado e grava (a coluna nao entra no retrato; Tarefa 3, rodada 1, I-2)", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const custos = [{ descricao: "Frete", valor: 3.5 }, { descricao: "Lavanderia", valor: 1.25 }];
+        ok(await salvaCard(c, p, (a) => { a.header!.custos_adicionais = custos; }, { quem: USER_TESTE }));
+        const m = await um<any>(c, "SELECT custos_adicionais FROM public.modelos WHERE id = $1", [p.modeloId]);
+        expect(m.custos_adicionais).toEqual(custos);
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
     it("card_noop_real: para CADA interno confirmado da copia, o Salvar do card da tela TRAVADA (cabecalho + _bom, _etiquetas e _cad nulos) passa", async () => {
       await withTx(async (c) => {
         await aplicaExpTrava(c);

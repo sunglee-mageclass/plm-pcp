@@ -41,7 +41,7 @@ vi.mock("sonner", () => ({ toast: Object.assign((..._a: unknown[]) => {}, toastM
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FAKE } from "./_fix_hidratacao/fake-supabase";
-import { montar, esperar, aguardar, clicar } from "./_fix_hidratacao/dom-helpers";
+import { montar, esperar, aguardar, clicar, digitar } from "./_fix_hidratacao/dom-helpers";
 import { ModeloDetailPanel } from "@/components/desenvolvimento/ModeloDetailPanel";
 import { TEXTO_EXP_TRAVA_NAO_CONFERIDA } from "@/lib/exp-trava";
 
@@ -186,6 +186,52 @@ describe("I-1 — Salvar do painel do Dev fecha na dúvida (a escrita direta em 
     await act_soltar(soltar);
     await aguardar(() => !botaoSalvar()?.disabled, "Salvar habilitado depois da leitura");
     expect(botaoSalvar()!.disabled).toBe(false);
+  });
+});
+
+/** Abre os acordeões fechados (o conteúdo só monta aberto). */
+async function abrirTodasSecoes() {
+  for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-acc] > h3 > button[aria-expanded="false"]'))) await clicar(b);
+  await esperar(50);
+}
+const filtroRev = (c: { filtros: { col: string; val: unknown }[] }) => c.filtros.find((f) => f.col === "rev")?.val;
+const updatesModelos = () => FAKE.chamadas.filter((c) => c.op === "update" && c.tabela === "modelos");
+
+describe("I-1 (acréscimo) — o await da releitura da trava não pode deixar o UPDATE usar uma `rev` mais nova que o rascunho", () => {
+  /** Salvar clicado com a releitura da trava SEGURADA; enquanto espera, "outra pessoa" salva (rev 3 → 4) e o canal colab avança a `rev` da tela. */
+  async function salvarComRevAvancandoDuranteAEspera(campoAlheio: Record<string, unknown>) {
+    const soltar = FAKE.segurar("controle_qualidade");
+    await clicar(botaoSalvar()!); // persistModelo lê o rascunho e a rev (3) e fica esperando a releitura
+    await esperar(60);
+    Object.assign(FAKE.linhas.modelos[0], { rev: 4, ...campoAlheio });
+    const { act } = await import("react");
+    await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["modelo-detail", "m1"] }); });
+    await esperar(80); // o efeito de merge adota a mudança alheia e avança `revRef` para 4
+    await act_soltar(soltar);
+    await esperar(300);
+  }
+
+  it("rev avançou DURANTE o await: o UPDATE do cabeçalho usa a `rev` CONGELADA (3), não a nova (4) — dá P0409 e o retry mescla, nunca apaga a mudança alheia", async () => {
+    seed({ cq: "pendente" });
+    await abrir();
+    await salvarComRevAvancandoDuranteAEspera({ observacoes_gerais: "escrito pela outra pessoa" });
+    const ups = updatesModelos();
+    expect(ups.length).toBeGreaterThanOrEqual(1);
+    expect(filtroRev(ups[0])).toBe(3); // a rev do rascunho que foi lido, não a que o canal colab trouxe no meio da espera
+    if (ups.length > 1) expect(filtroRev(ups[1])).toBe(4); // o retry (depois do merge) usa a nova
+  });
+
+  it("conflito que surge DURANTE o await (a outra pessoa mexeu no MESMO campo que eu): o Salvar aborta sem gravar nada", async () => {
+    seed({ cq: "pendente" });
+    await abrir();
+    await abrirTodasSecoes();
+    const nome = Array.from(document.querySelectorAll<HTMLInputElement>("input")).find((i) => i.value === "BLUSA TESTE");
+    expect(nome).toBeTruthy();
+    await digitar(nome!, "MEU NOME");
+    await salvarComRevAvancandoDuranteAEspera({ nome: "NOME DA OUTRA PESSOA" });
+    expect(escritas()).toEqual([]); // nem cabeçalho, nem BOM, nem etiquetas, nem CAD
+    expect(toastMock.error).toHaveBeenCalled();
+    expect(String(toastMock.error.mock.calls[0][0])).toContain("Resolva os conflitos");
   });
 });
 

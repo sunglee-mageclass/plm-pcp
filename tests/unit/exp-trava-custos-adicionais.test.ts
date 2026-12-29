@@ -195,6 +195,38 @@ describe("PlanejamentoDetail — Custos adicionais com o recebimento confirmado 
     expect(headerSalvo()).toHaveProperty("proporcoes");
   });
 
+  it("O ESTADO REAL do produto confirmado (enviado à Explosão + recebimento confirmado): depois do 'Editar' os custos adicionais ficam livres, o material segue travado e o Salvar leva só os custos (sem `proporcoes`)", async () => {
+    perfilEditor();
+    semearCard({ cq: "confirmado", enviadoCad: true });
+    await abrirSheet();
+    await abrirSecao("tecidos");
+    await abrirSecao("preco");
+    await aguardar(() => !!campo("custo-descricao:Frete"), "custos adicionais na tela");
+    await esperar(80);
+    // antes do "Editar": tudo travado pela regra de sempre do card enviado (custos inclusive)
+    expect(travado(campo("custo-descricao:Frete")!)).toBe(true);
+    const editar = document.querySelector<HTMLButtonElement>('button[aria-label="Editar"]');
+    expect(editar).not.toBeNull();
+    await clicar(editar!);
+    await esperar(80);
+    // depois do "Editar": os custos livres; o material NÃO destrava (a trava do recebimento vale também no modo Editar)
+    await aguardar(() => !travado(campo("custo-descricao:Frete")!), "custos adicionais liberados pelo Editar");
+    expect(travado(campo("custo-valor:Frete")!)).toBe(false);
+    expect(botaoAdicionarCusto()).not.toBeNull();
+    expect(consumoTecido1() && travado(consumoTecido1()!)).toBe(true);
+    await digitar(campo("custo-descricao:Frete")!, "Frete novo");
+    await aguardar(() => !botaoSalvar()!.disabled, "Salvar habilitado");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => chamadasRpc("salvar_card_planejamento").length > 0, "RPC salvar_card_planejamento");
+    expect(headerSalvo().custos_adicionais).toEqual([{ descricao: "Frete novo", valor: 2 }]);
+    expect(headerSalvo()).not.toHaveProperty("proporcoes");
+    const p = chamadasRpc("salvar_card_planejamento").at(-1)!.payload as { _bom?: unknown; _cad?: unknown };
+    expect(p._bom ?? null).toBeNull(); // o material NUNCA vai com o recebimento confirmado (R2)
+    expect(p._cad ?? null).toBeNull();
+    await esperar(60);
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
   it("card enviado à Explosão (sem 'Editar'): os custos adicionais seguem desligados — com e sem o recebimento confirmado (a outra trava não mudou)", async () => {
     for (const cq of ["pendente", "confirmado"] as const) {
       FAKE.reset();
