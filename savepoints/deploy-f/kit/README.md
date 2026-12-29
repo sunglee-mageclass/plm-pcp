@@ -103,7 +103,7 @@ O `passo0.sh` decide o portão lendo as linhas `RESULTADO`/`DIFERENCA`/`DIFERENC
 (nome da loja, REF, nome do grupo na lista `LISTA` do "Acessório", `SQLERRM`): um nome com quebra de linha + `RESULTADO situacao POS-IDA` forjaria uma linha de controle.
 Três camadas: (1) `passo0-modelo.sql` passa todo texto livre por `regexp_replace(…, '[[:cntrl:]]', ' ', 'g')` (e os campos de catálogo viram `_`); (2) o `passo0.sh` **recusa (PARE)**
 qualquer chave `RESULTADO` repetida, qualquer `situacao`/`posicao`/`direcao`/`m<chave>` vinda do SQL (só o shell as escreve) e exige **exatamente 24** linhas `chamada_`;
-(3) a contagem informativa da trava (`exp_trava_passo0.sql`, que também traz nome de loja/modelo) sai **recuada** (nenhuma linha começa em `RESULTADO`). Ensaio: seção 1c.
+(3) a contagem informativa da trava (`exp_trava_passo0.sql`, que também traz nome de loja/modelo) é mostrada **depois** de todas as linhas `RESULTADO` reais e os leitores (`resultado()`/`resto()`, awk) usam a **1ª** ocorrência, então um texto dela não ganha; a indentação de 4 espaços é só para quem lê a tela (o awk ignora espaços à esquerda, então a ordem é que protege). Todas as chaves que `ida.sh`, `portao-site.sh`, `volta.sh` e `backup.sh` leem saem antes desse bloco. Ensaio: seção 1c.
 
 ### Portão do site (`./portao-site.sh`, 8 passos) e `--no-ar`
 1. Passo 0 inteiro em POS-IDA (inclui a segurança pós-ida) · 2. `.env` do projeto principal (só confere URL de produção) · 3. **PROVA DO EMBED**
