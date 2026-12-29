@@ -77,8 +77,10 @@ export function nomeBaseArquivo(
   return nomeArquivoExport(PREFIXO_ARQUIVO_EXPORT[tipo], undefined, agora, timeZone);
 }
 
-/** Nível do arquivo (1 = cabeçalho/pai). `ajuda` é o texto cinza ao lado do checkbox. */
-export type NivelExport = { valor: string; rotulo: string; ajuda?: string };
+/** Nível do arquivo (1 = cabeçalho/pai). `ajuda` é o texto cinza ao lado do checkbox. `marcaColunasProprias`: nível com colunas só dele (ex.: as `mov_*` do produto
+ *  "4. Movimentações"): ao MARCAR o nível no Exportar, a tela marca no mesmo clique essas colunas (`marcacaoAoLigarNivel`) e, se nenhuma delas estiver marcada, a
+ *  aba do nível avisa e oferece marcá-las (`nivelSemColunaPropria`). Desmarcar o nível não desmarca coluna. Default: não marca. */
+export type NivelExport = { valor: string; rotulo: string; ajuda?: string; marcaColunasProprias?: boolean };
 
 /** O que o Baixar entrega ao `prepararArquivo` do driver: a resposta da RPC sem limite, os níveis marcados e as colunas que foram à RPC. */
 export type ContextoArquivo = { dados: RespostaExport; niveisSel: string[]; colunas: string[] };

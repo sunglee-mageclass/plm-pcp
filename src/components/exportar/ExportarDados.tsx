@@ -13,8 +13,14 @@
 // - Tipo/colunas/níveis persistem POR USUÁRIO (`useUserPref("export", …)`). Todo valor é string[]: tipo = array de 1 elemento
 //   (vazio = "produto"), níveis = ["1","2"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
 // - Ao LER do pref: colunas passam pelas chaves VISÍVEIS do tipo e dos níveis marcados (chave que saiu do catálogo, ou que está oculta, é ignorada — mas segue guardada).
-// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA) e SÓ as colunas que valem para esse nível
+// - A prévia mostra as linhas de UM nível por vez (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA) e SÓ as colunas que valem para esse nível
 //   (`colunasDoNivel`); o limite da RPC conta ITENS do tipo. Com 2 níveis, a RPC recebe a UNIÃO das colunas e o ARQUIVO leva, em cada aba, só as do nível dela.
+//   ABA POR NÍVEL (pos-f, `@/lib/exportar/previa-abas`): no modo exportar com 2+ níveis marcados a prévia ganha uma aba por nível (rótulo = `driver.nomeAba`); o nível
+//   que ela mostra é a aba escolhida enquanto ainda está marcada, senão o PRIMEIRO marcado (`nivelDaPrevia`). Trocar de aba não consulta o servidor (a RPC já traz
+//   todos os níveis marcados). Com 1 nível, e na Visão Geral, não há abas.
+// - COLUNAS PRÓPRIAS DO NÍVEL (`NivelExport.marcaColunasProprias`, hoje o "4. Movimentações"): ao MARCAR o nível no modo exportar a tela marca, no MESMO clique, as colunas
+//   que só ele tem (`marcacaoAoLigarNivel`) e leva a aba para ele; já marcado e sem nenhuma delas marcada, a aba do nível avisa e oferece marcá-las
+//   (`nivelSemColunaPropria`). Desmarcar o nível NÃO desmarca coluna.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`); o toast "Arquivo gerado" só
 //   aparece se o arquivo foi mesmo gerado. Entre a RPC e o arquivo o driver pode ter um `prepararArquivo` (busca o que falta, pluga estilos/extensão — o
 //   vermelho dos obrigatórios do produto): se ele falhar (`ArquivoNaoPreparadoError`) nada é baixado e o toast explica. As opções do arquivo do tipo
@@ -39,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
@@ -50,6 +57,7 @@ import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } fro
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao, niveisSemColuna } from "@/lib/exportar/visibilidade";
+import { marcacaoAoLigarNivel, nivelDaPrevia, nivelSemColunaPropria } from "@/lib/exportar/previa-abas";
 import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
@@ -165,6 +173,31 @@ function ControleMarcar({
   );
 }
 
+/**
+ * Corpo da prévia com UMA ABA POR NÍVEL (`abas` = modo exportar com 2+ níveis marcados). O corpo (contagem, avisos, tabela) é o painel da aba ativa — o `aria-controls`
+ * da aba ativa aponta para ele; trocar de aba só troca o nível que a tabela mostra (o servidor já trouxe todos). Sem abas, devolve o corpo como está.
+ */
+function PreviaComAbas({
+  abas, niveis, valor, rotuloDaAba, onValor, children,
+}: {
+  abas: boolean;
+  niveis: string[];
+  valor: string;
+  rotuloDaAba: (nivel: string) => string;
+  onValor: (nivel: string) => void;
+  children: React.ReactNode;
+}) {
+  if (!abas) return <>{children}</>;
+  return (
+    <Tabs value={valor} onValueChange={onValor} className="grid gap-3">
+      <TabsList aria-label="Níveis da prévia" className="justify-self-start">
+        {niveis.map((n) => <TabsTrigger key={n} value={n}>{rotuloDaAba(n)}</TabsTrigger>)}
+      </TabsList>
+      <TabsContent value={valor} className="mt-0 grid gap-3">{children}</TabsContent>
+    </Tabs>
+  );
+}
+
 function ExportarCorpo({
   driver, modo, seletorTipo, tipoRotulo, configAberto, setConfigAberto,
 }: {
@@ -206,6 +239,11 @@ function ExportarCorpo({
     if (modo !== "visao-geral") return marcados;
     return marcados.length > 0 ? [marcados[0]] : (niveisDoDriver[0] ? [niveisDoDriver[0]] : []);
   }, [niveisDoDriver, niveisPref, modo]);
+
+  // Aba da prévia (só com 2+ níveis marcados no modo exportar): o nível que a prévia mostra é a aba escolhida enquanto ainda está marcada; senão o primeiro marcado.
+  const [abaPrevia, setAbaPrevia] = useState<string | null>(null);
+  const nivelPrevia = nivelDaPrevia(niveisSel, abaPrevia);
+  const mostrarAbas = modo === "exportar" && niveisSel.length > 1;
 
   const recorte = driver.useRecorte(niveisSel);
   const agrupar = !!recorte.suportaAgrupar && agruparPref[0] === "1";
@@ -320,6 +358,12 @@ function ExportarCorpo({
       return; // não permite desmarcar o único no modo escolha-única
     }
     const set = new Set(niveisSel);
+    // Nível com colunas só dele (ex.: "4. Movimentações"): ao LIGAR, marca-as no MESMO clique — direto na pref, não por `mesclarMarcacao`, porque elas ainda não estão
+    // visíveis (só passam a ser com o nível marcado) — e leva a aba da prévia para ele. Desmarcar o nível não desmarca coluna (ocultar ≠ apagar).
+    if (marcar && !set.has(valor) && niveisDriver.find((n) => n.valor === valor)?.marcaColunasProprias) {
+      setColunasPref(marcacaoAoLigarNivel(colunasPref, catalogo, valor));
+      setAbaPrevia(valor);
+    }
     if (marcar) set.add(valor);
     else set.delete(valor);
     setNiveisPref(niveisDoDriver.filter((v) => set.has(v)));
@@ -355,20 +399,22 @@ function ExportarCorpo({
     : null;
 
   const baixarDesabilitado = !pronto || baixar.isPending;
-  const menorNivel = niveisSel[0];
   const previa = previaQ.data;
-  const linhasDoNivel = previa && menorNivel ? (previa.niveis[menorNivel] ?? []) : [];
+  const linhasDoNivel = previa && nivelPrevia ? (previa.niveis[nivelPrevia] ?? []) : [];
   // Porta do tipo: o tecido por mês acrescenta as linhas de total (a mesma conta do arquivo); sem porta, as linhas do servidor como vieram.
-  const linhasPrevia = recorte.linhasDaPrevia && menorNivel
-    ? recorte.linhasDaPrevia({ nivel: menorNivel, linhas: linhasDoNivel, colunas: colunasSel, niveis: niveisSel })
+  const linhasPrevia = recorte.linhasDaPrevia && nivelPrevia
+    ? recorte.linhasDaPrevia({ nivel: nivelPrevia, linhas: linhasDoNivel, colunas: colunasSel, niveis: niveisSel })
     : linhasDoNivel;
   // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
   // + as colunas DINÂMICAS de grade (`gplan__/greal__<tam>`) que o servidor devolveu: elas não estão em `colunasSel` (lá só há os mestres).
-  // Só as colunas que valem para o nível que a prévia mostra (o menor marcado): com 2 níveis a RPC traz a UNIÃO (o arquivo precisa dela), mas a prévia
+  // Só as colunas que valem para o nível que a prévia mostra (a aba): com 2 níveis a RPC traz a UNIÃO (o arquivo precisa dela), mas a prévia
   // das linhas do SKU não exibe "Cor base" (coluna toda vazia). A grade dinâmica passa (vale nos níveis 1 e 2).
-  const colunasPrevia = previa && menorNivel ? colunasDoNivel(colunasDaPrevia(colunasSel, previa.colunas), menorNivel, catalogo) : [];
-  const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
+  const colunasPrevia = previa && nivelPrevia ? colunasDoNivel(colunasDaPrevia(colunasSel, previa.colunas), nivelPrevia, catalogo) : [];
+  const nomeNivelPrevia = niveisDriver.find((n) => n.valor === nivelPrevia)?.rotulo ?? "";
+  // Aba de nível com colunas próprias (ex.: "4. Movimentações") em que NENHUMA delas está marcada: avisa e oferece marcá-las (a mesma conta de ligar o nível).
+  const nivelPreviaMarcaProprias = !!niveisDriver.find((n) => n.valor === nivelPrevia)?.marcaColunasProprias;
+  const avisoSemColunaPropria = !!nivelPrevia && nivelPreviaMarcaProprias && nivelSemColunaPropria(colunasSel, catalogo, nivelPrevia);
   const nPaginas = previa ? totalPaginas(previa.total, LIMITE_PREVIA) : 0;
   // Fatia da página atual: itens a partir do offset, no máximo LIMITE_PREVIA.
   const itensMostrados = previa ? Math.max(0, Math.min(LIMITE_PREVIA, previa.total - offsetDaPagina(paginaAtiva, LIMITE_PREVIA))) : 0;
@@ -573,10 +619,15 @@ function ExportarCorpo({
         ) : previa.total === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum {driver.item.um} neste recorte.</p>
         ) : (
-          <>
+          <PreviaComAbas
+            abas={mostrarAbas}
+            niveis={niveisSel}
+            valor={nivelPrevia ?? ""}
+            rotuloDaAba={(n) => driver.nomeAba[n] ?? rotuloDoNivel(n)}
+            onValor={setAbaPrevia}
+          >
             <p className="text-xs text-muted-foreground">
-              Mostrando {itensMostrados} {agrupar ? (itensMostrados === 1 ? "conjunto ou produto" : "conjuntos e produtos") : itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
-              {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
+              Mostrando {itensMostrados} {agrupar ? (itensMostrados === 1 ? "conjunto ou produto" : "conjuntos e produtos") : itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeNivelPrevia}”
               {modo === "visao-geral" && tipo === "produto" ? " · Os campos com caixa são editáveis; “Salvar” grava as alterações." : ""}
             </p>
             {mostrarNavegacao && (
@@ -606,6 +657,14 @@ function ExportarCorpo({
                 {avisoNivelSemColuna}
               </p>
             )}
+            {avisoSemColunaPropria && nivelPrevia && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-nivel-sem-coluna-propria">
+                <span>Nenhuma coluna de “{rotuloDoNivel(nivelPrevia)}” está marcada.</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => setColunasPref(marcacaoAoLigarNivel(colunasPref, catalogo, nivelPrevia))}>
+                  Marcar as colunas deste nível
+                </Button>
+              </div>
+            )}
             {avisoMisturaServico && (
               <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">
                 Você marcou colunas-resumo de serviço (por produto) e colunas por serviço (1 linha cada): as colunas-resumo vão se repetir em cada linha de serviço.
@@ -631,7 +690,7 @@ function ExportarCorpo({
               moedaVirgula={modo === "visao-geral"}
               destaqueLinha={recorte.destaqueLinha}
             />
-          </>
+          </PreviaComAbas>
         )}
       </section>
 

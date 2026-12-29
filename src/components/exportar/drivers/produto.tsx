@@ -37,7 +37,7 @@ const TODAS_COLECOES = "__todas_colecoes__";
 export const NIVEIS_PRODUTO: NivelExport[] = [
   { valor: "1", rotulo: "SKU", ajuda: "1 linha por produto" },
   { valor: "2", rotulo: "Até cor", ajuda: "o pai e 1 linha por cor (a grade por tamanho vira colunas)" },
-  { valor: "4", rotulo: "4. Movimentações", ajuda: "1 linha por passagem do card pela etapa (pronta para Tabela Dinâmica)" },
+  { valor: "4", rotulo: "4. Movimentações", ajuda: "1 linha por passagem do card pela etapa (pronta para Tabela Dinâmica)", marcaColunasProprias: true },
 ];
 
 /** Nome da aba do Excel por nível (produto). Passado ao `baixarExport`, que não tem mais nomes fixos. */
