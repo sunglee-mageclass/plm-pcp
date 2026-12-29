@@ -77,6 +77,7 @@ import { Route as AuthenticatedAdminConfiguracoesRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin/auditoria'
 import { Route as AuthenticatedPcpServicosIndexRouteImport } from './routes/_authenticated/pcp.servicos.index'
 import { Route as AuthenticatedPcpOficinaIndexRouteImport } from './routes/_authenticated/pcp.oficina.index'
+import { Route as AuthenticatedPcpCqIndexRouteImport } from './routes/_authenticated/pcp.cq.index'
 import { Route as AuthenticatedExpedicaoDirecionamentoIndexRouteImport } from './routes/_authenticated/expedicao.direcionamento.index'
 import { Route as AuthenticatedExpedicaoCqIndexRouteImport } from './routes/_authenticated/expedicao.cq.index'
 import { Route as AuthenticatedEntradaSaidaExplosaoIndexRouteImport } from './routes/_authenticated/entrada-saida.explosao.index'
@@ -473,6 +474,11 @@ const AuthenticatedPcpOficinaIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedPcpOficinaRoute,
   } as any)
+const AuthenticatedPcpCqIndexRoute = AuthenticatedPcpCqIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedPcpCqRoute,
+} as any)
 const AuthenticatedExpedicaoDirecionamentoIndexRoute =
   AuthenticatedExpedicaoDirecionamentoIndexRouteImport.update({
     id: '/',
@@ -588,7 +594,7 @@ export interface FileRoutesByFullPath {
   '/expedicao/cq': typeof AuthenticatedExpedicaoCqRouteWithChildren
   '/expedicao/direcionamento': typeof AuthenticatedExpedicaoDirecionamentoRouteWithChildren
   '/expedicao/lancamentos': typeof AuthenticatedExpedicaoLancamentosRoute
-  '/pcp/cq': typeof AuthenticatedPcpCqRoute
+  '/pcp/cq': typeof AuthenticatedPcpCqRouteWithChildren
   '/pcp/etapas': typeof AuthenticatedPcpEtapasRoute
   '/pcp/oficina': typeof AuthenticatedPcpOficinaRouteWithChildren
   '/pcp/servicos': typeof AuthenticatedPcpServicosRouteWithChildren
@@ -609,6 +615,7 @@ export interface FileRoutesByFullPath {
   '/entrada-saida/explosao/': typeof AuthenticatedEntradaSaidaExplosaoIndexRoute
   '/expedicao/cq/': typeof AuthenticatedExpedicaoCqIndexRoute
   '/expedicao/direcionamento/': typeof AuthenticatedExpedicaoDirecionamentoIndexRoute
+  '/pcp/cq/': typeof AuthenticatedPcpCqIndexRoute
   '/pcp/oficina/': typeof AuthenticatedPcpOficinaIndexRoute
   '/pcp/servicos/': typeof AuthenticatedPcpServicosIndexRoute
 }
@@ -657,7 +664,6 @@ export interface FileRoutesByTo {
   '/entrada-saida/os-aviamento': typeof AuthenticatedEntradaSaidaOsAviamentoRoute
   '/entrada-saida/os-tecido': typeof AuthenticatedEntradaSaidaOsTecidoRoute
   '/expedicao/lancamentos': typeof AuthenticatedExpedicaoLancamentosRoute
-  '/pcp/cq': typeof AuthenticatedPcpCqRoute
   '/pcp/etapas': typeof AuthenticatedPcpEtapasRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/cadastro': typeof AuthenticatedCadastroIndexRoute
@@ -676,6 +682,7 @@ export interface FileRoutesByTo {
   '/entrada-saida/explosao': typeof AuthenticatedEntradaSaidaExplosaoIndexRoute
   '/expedicao/cq': typeof AuthenticatedExpedicaoCqIndexRoute
   '/expedicao/direcionamento': typeof AuthenticatedExpedicaoDirecionamentoIndexRoute
+  '/pcp/cq': typeof AuthenticatedPcpCqIndexRoute
   '/pcp/oficina': typeof AuthenticatedPcpOficinaIndexRoute
   '/pcp/servicos': typeof AuthenticatedPcpServicosIndexRoute
 }
@@ -736,7 +743,7 @@ export interface FileRoutesById {
   '/_authenticated/expedicao/cq': typeof AuthenticatedExpedicaoCqRouteWithChildren
   '/_authenticated/expedicao/direcionamento': typeof AuthenticatedExpedicaoDirecionamentoRouteWithChildren
   '/_authenticated/expedicao/lancamentos': typeof AuthenticatedExpedicaoLancamentosRoute
-  '/_authenticated/pcp/cq': typeof AuthenticatedPcpCqRoute
+  '/_authenticated/pcp/cq': typeof AuthenticatedPcpCqRouteWithChildren
   '/_authenticated/pcp/etapas': typeof AuthenticatedPcpEtapasRoute
   '/_authenticated/pcp/oficina': typeof AuthenticatedPcpOficinaRouteWithChildren
   '/_authenticated/pcp/servicos': typeof AuthenticatedPcpServicosRouteWithChildren
@@ -757,6 +764,7 @@ export interface FileRoutesById {
   '/_authenticated/entrada-saida/explosao/': typeof AuthenticatedEntradaSaidaExplosaoIndexRoute
   '/_authenticated/expedicao/cq/': typeof AuthenticatedExpedicaoCqIndexRoute
   '/_authenticated/expedicao/direcionamento/': typeof AuthenticatedExpedicaoDirecionamentoIndexRoute
+  '/_authenticated/pcp/cq/': typeof AuthenticatedPcpCqIndexRoute
   '/_authenticated/pcp/oficina/': typeof AuthenticatedPcpOficinaIndexRoute
   '/_authenticated/pcp/servicos/': typeof AuthenticatedPcpServicosIndexRoute
 }
@@ -838,6 +846,7 @@ export interface FileRouteTypes {
     | '/entrada-saida/explosao/'
     | '/expedicao/cq/'
     | '/expedicao/direcionamento/'
+    | '/pcp/cq/'
     | '/pcp/oficina/'
     | '/pcp/servicos/'
   fileRoutesByTo: FileRoutesByTo
@@ -886,7 +895,6 @@ export interface FileRouteTypes {
     | '/entrada-saida/os-aviamento'
     | '/entrada-saida/os-tecido'
     | '/expedicao/lancamentos'
-    | '/pcp/cq'
     | '/pcp/etapas'
     | '/admin'
     | '/cadastro'
@@ -905,6 +913,7 @@ export interface FileRouteTypes {
     | '/entrada-saida/explosao'
     | '/expedicao/cq'
     | '/expedicao/direcionamento'
+    | '/pcp/cq'
     | '/pcp/oficina'
     | '/pcp/servicos'
   id:
@@ -985,6 +994,7 @@ export interface FileRouteTypes {
     | '/_authenticated/entrada-saida/explosao/'
     | '/_authenticated/expedicao/cq/'
     | '/_authenticated/expedicao/direcionamento/'
+    | '/_authenticated/pcp/cq/'
     | '/_authenticated/pcp/oficina/'
     | '/_authenticated/pcp/servicos/'
   fileRoutesById: FileRoutesById
@@ -1475,6 +1485,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPcpOficinaIndexRouteImport
       parentRoute: typeof AuthenticatedPcpOficinaRoute
     }
+    '/_authenticated/pcp/cq/': {
+      id: '/_authenticated/pcp/cq/'
+      path: '/'
+      fullPath: '/pcp/cq/'
+      preLoaderRoute: typeof AuthenticatedPcpCqIndexRouteImport
+      parentRoute: typeof AuthenticatedPcpCqRoute
+    }
     '/_authenticated/expedicao/direcionamento/': {
       id: '/_authenticated/expedicao/direcionamento/'
       path: '/'
@@ -1772,6 +1789,17 @@ const AuthenticatedExpedicaoRouteWithChildren =
     AuthenticatedExpedicaoRouteChildren,
   )
 
+interface AuthenticatedPcpCqRouteChildren {
+  AuthenticatedPcpCqIndexRoute: typeof AuthenticatedPcpCqIndexRoute
+}
+
+const AuthenticatedPcpCqRouteChildren: AuthenticatedPcpCqRouteChildren = {
+  AuthenticatedPcpCqIndexRoute: AuthenticatedPcpCqIndexRoute,
+}
+
+const AuthenticatedPcpCqRouteWithChildren =
+  AuthenticatedPcpCqRoute._addFileChildren(AuthenticatedPcpCqRouteChildren)
+
 interface AuthenticatedPcpOficinaRouteChildren {
   AuthenticatedPcpOficinaModeloIdRoute: typeof AuthenticatedPcpOficinaModeloIdRoute
   AuthenticatedPcpOficinaIndexRoute: typeof AuthenticatedPcpOficinaIndexRoute
@@ -1806,7 +1834,7 @@ const AuthenticatedPcpServicosRouteWithChildren =
   )
 
 interface AuthenticatedPcpRouteChildren {
-  AuthenticatedPcpCqRoute: typeof AuthenticatedPcpCqRoute
+  AuthenticatedPcpCqRoute: typeof AuthenticatedPcpCqRouteWithChildren
   AuthenticatedPcpEtapasRoute: typeof AuthenticatedPcpEtapasRoute
   AuthenticatedPcpOficinaRoute: typeof AuthenticatedPcpOficinaRouteWithChildren
   AuthenticatedPcpServicosRoute: typeof AuthenticatedPcpServicosRouteWithChildren
@@ -1814,7 +1842,7 @@ interface AuthenticatedPcpRouteChildren {
 }
 
 const AuthenticatedPcpRouteChildren: AuthenticatedPcpRouteChildren = {
-  AuthenticatedPcpCqRoute: AuthenticatedPcpCqRoute,
+  AuthenticatedPcpCqRoute: AuthenticatedPcpCqRouteWithChildren,
   AuthenticatedPcpEtapasRoute: AuthenticatedPcpEtapasRoute,
   AuthenticatedPcpOficinaRoute: AuthenticatedPcpOficinaRouteWithChildren,
   AuthenticatedPcpServicosRoute: AuthenticatedPcpServicosRouteWithChildren,

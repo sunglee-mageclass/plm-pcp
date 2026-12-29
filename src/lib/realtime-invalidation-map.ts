@@ -88,6 +88,8 @@ export const REALTIME_INVALIDATION_TABLES = [
   "mural_referencias_arranjo",
   // Mural em Estilo & Engenharia (Parte 2, Task 12C) — a aparência (cores e letra do título) das faixas e dos painéis: salvar ou voltar ao padrão (outra pessoa) refaz o quadro ao vivo.
   "mural_aparencia",
+  // CQ do PCP (Deploy F, Tarefa 13) — o registro das medidas da peça: salvar, confirmar ou reabrir (outra pessoa) refaz a lista PCP › CQ ao vivo.
+  "producao_cq_pcp",
 ] as const;
 
 export type RealtimeTable = (typeof REALTIME_INVALIDATION_TABLES)[number];
@@ -127,6 +129,7 @@ export const BUSINESS_TABLES = [
   "mural_referencias",
   "mural_referencias_arranjo",
   "mural_aparencia",
+  "producao_cq_pcp",
 ] as const;
 export type BusinessTable = (typeof BUSINESS_TABLES)[number];
 type TaxonomyTable = Exclude<RealtimeTable, "tenant_config" | BusinessTable>;
@@ -251,6 +254,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
     "desenv-condicoes",
     // Mural em Estilo & Engenharia (Parte 1): o quadro lê `modelos` (cards) — `["mural-dados", loja, ids, textos]`; salvar/mover um card em outra aba atualiza o quadro ao vivo.
     "mural-dados",
+    // [Deploy F, Tarefa 13] a lista PCP › CQ lê `modelos` (nome, categoria, foto, grade real, produto vinculado): mexer num card em outra aba refaz a lista ao vivo.
+    "pcp-cq-list",
   ],
   ocs_tecido: ["ocs_tecido", "ocs_tecido_artigos", "ocs_tecido_qtd_recebida", "rolos", "estoque-tecidos", "plan-tecido-estoque-extra"],
   // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa). Só isso: as subcoleções e os lançamentos moram em `colecao_subcolecoes`/`colecao_semanas`,
@@ -269,9 +274,12 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   mural_referencias_arranjo: ["mural-dados"],
   // "mural-dados": o quadro lê a aparência de cada faixa e painel (cores, fonte, tamanho e o `rev`); salvar ou voltar ao padrão (outra aba/pessoa) refaz o quadro ao vivo. Com a janela de aparência aberta e sem mudança, ela se refaz do dado novo.
   mural_aparencia: ["mural-dados"],
-  producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
+  // "pcp-cq-list" (Deploy F, Tarefa 13): quem entra na lista PCP › CQ depende do `cqLiberado` (o CQ da Expedição + os serviços pós-costura ativos).
+  producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo", "pcp-cq-list"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
-  controle_qualidade: ["producao-cq-list", "lancamentos-cards"],
+  controle_qualidade: ["producao-cq-list", "lancamentos-cards", "pcp-cq-list"],
+  // CQ do PCP (Deploy F, Tarefa 13): o registro das medidas (status pendente/confirmado) vem embutido na consulta da lista.
+  producao_cq_pcp: ["pcp-cq-list"],
   // Fase 2 — OCs de compra (só keys de LISTA; detalhe = ["oc-*", id] fica de fora)
   ocs_aviamento: ["oc-avi", "ocs-avi-totals", "ocs_aviamento", "estoque-aviamentos", "dash-estoque"],
   ocs_etiqueta: ["etiquetas-oc-insumo", "ocs-insumo-totals", "ocs_etiqueta"],

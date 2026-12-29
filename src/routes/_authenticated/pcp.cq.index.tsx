@@ -1,0 +1,238 @@
+import { useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { AlertTriangle, Ruler } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { FilterButton, SearchToggle } from "@/components/shared/filters";
+import { ModeloFotoHoverRow, ModeloResumoLinhaMobile } from "@/components/shared/ModeloFotoHover";
+import { SkeletonTableRow } from "@/components/shared/Skeletons";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { VersaoBadge } from "@/components/shared/VersaoBadge";
+import { useCqPcpLista } from "@/hooks/useCqPcpLista";
+import { useFieldLabels } from "@/hooks/useFieldLabels";
+import { useFilterState } from "@/hooks/useFilterState";
+import { agrupar, filtrar, type CqPcpAgrupamento, type CqPcpItem } from "@/lib/cq-pcp";
+import { mensagemErro } from "@/lib/erro-mensagem";
+
+// Lista PCP › CQ (Deploy F): os produtos que JÁ foram recebidos na Expedição, para conferir as medidas da peça. O portão de permissão (`producao_cq_pcp`) e o
+// `<Outlet />` estão em `pcp.cq.tsx`; a carga (e a regra de quem entra) em `useCqPcpLista`; a regra de filtrar/agrupar em `@/lib/cq-pcp`.
+// A ficha (Sheet) abre por `?modelo=<id>` na URL: clicar numa linha só põe o id lá; quem monta o Sheet lê o mesmo parâmetro.
+export const Route = createFileRoute("/_authenticated/pcp/cq/")({
+  validateSearch: (s: Record<string, unknown>): { modelo?: string } => ({
+    modelo: typeof s.modelo === "string" && s.modelo ? s.modelo : undefined,
+  }),
+  component: CqPcpListaPage,
+});
+
+/** As chaves das preferências desta tela (a Expedição usa a tela "cq"; esta é outra). */
+const TELA = "pcp-cq";
+
+const OPCOES_AGRUPAMENTO: { id: CqPcpAgrupamento; nome: string }[] = [
+  { id: "status", nome: "Pendente × Confirmado" },
+  { id: "tecido", nome: "Por tecido" },
+  { id: "status_tecido", nome: "Pendente × Confirmado, por tecido" },
+  { id: "lista", nome: "Sem agrupar" },
+];
+const AGRUPAMENTO_PADRAO: CqPcpAgrupamento = "status";
+/** A preferência salva é texto livre: valor desconhecido (de uma versão antiga, ou estragado) cai no padrão. */
+const agrupamentoValido = (v: string | undefined): CqPcpAgrupamento =>
+  OPCOES_AGRUPAMENTO.find((o) => o.id === v)?.id ?? AGRUPAMENTO_PADRAO;
+
+const COLATOR = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+/** Valores distintos (sem os vazios), em ordem natural, no formato das opções do filtro. */
+const opcoesDe = (itens: CqPcpItem[], campo: "colecao" | "subcolecao" | "lancamento" | "categoria" | "subcategoria") =>
+  Array.from(new Set(itens.map((i) => i[campo]).filter((v): v is string => !!v)))
+    .sort((a, b) => COLATOR.compare(a, b))
+    .map((v) => ({ id: v, nome: v }));
+
+const TEXTO_VAZIO = "Nenhum produto recebido na Expedição para conferir.";
+
+function CqPcpListaPage() {
+  const fl = useFieldLabels();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const aberto = Route.useSearch({ select: (s) => s.modelo }) ?? null;
+  const { itens, modelos, carregando, erro, recarregando, recarregar } = useCqPcpLista();
+
+  const [q, setQ] = useState("");
+  const [fColecao, setFColecao] = useFilterState(TELA, "Coleção", []);
+  const [fSubcolecao, setFSubcolecao] = useFilterState(TELA, "Subcoleção", []);
+  const [fLancamento, setFLancamento] = useFilterState(TELA, "Lançamento", []);
+  const [fCategoria, setFCategoria] = useFilterState(TELA, "Categoria", []);
+  const [fSubcategoria, setFSubcategoria] = useFilterState(TELA, "Subcategoria", []);
+  const [prefAgrupar, setPrefAgrupar] = useFilterState(TELA, "Agrupar", [AGRUPAMENTO_PADRAO]);
+  const modo = agrupamentoValido(prefAgrupar[0]);
+
+  const opcoes = useMemo(
+    () => ({
+      colecao: opcoesDe(itens, "colecao"),
+      subcolecao: opcoesDe(itens, "subcolecao"),
+      lancamento: opcoesDe(itens, "lancamento"),
+      categoria: opcoesDe(itens, "categoria"),
+      subcategoria: opcoesDe(itens, "subcategoria"),
+    }),
+    [itens],
+  );
+  const visiveis = useMemo(
+    () => filtrar(itens, { busca: q, colecao: fColecao, subcolecao: fSubcolecao, lancamento: fLancamento, categoria: fCategoria, subcategoria: fSubcategoria }),
+    [itens, q, fColecao, fSubcolecao, fLancamento, fCategoria, fSubcategoria],
+  );
+  const grupos = useMemo(() => agrupar(visiveis, modo), [visiveis, modo]);
+
+  const limparFiltros = () => {
+    setQ("");
+    setFColecao([]);
+    setFSubcolecao([]);
+    setFLancamento([]);
+    setFCategoria([]);
+    setFSubcategoria([]);
+  };
+  // Abrir a ficha = pôr o id do modelo na URL (os outros parâmetros ficam).
+  const abrirFicha = (modeloId: string) => void navigate({ search: (prev) => ({ ...prev, modelo: modeloId }) });
+
+  return (
+    <div className="container mx-auto space-y-6 p-3 sm:p-6">
+      <Breadcrumb items={[{ label: "PCP", to: "/pcp" }, { label: "CQ" }]} />
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="flex items-start gap-3">
+          <Ruler className="mt-0.5 h-7 w-7 shrink-0 text-primary" />
+          <div>
+            <h1 className="font-display text-xl font-semibold tracking-tight">CQ</h1>
+            <p className="text-sm text-muted-foreground">Medidas da peça depois do recebimento na Expedição.</p>
+          </div>
+        </div>
+        {/* Padrão de toolbar: LUPA à esquerda · Agrupar e Filtros à direita (ml-auto). */}
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchToggle value={q} onChange={setQ} placeholder={`${fl("ref")} ou nome…`} ariaLabel="Buscar no CQ" />
+          <div className="ml-auto flex items-center gap-2">
+            <Select value={modo} onValueChange={(v) => setPrefAgrupar([agrupamentoValido(v)])}>
+              <SelectTrigger aria-label="Agrupar por" className="h-9 w-[15rem] max-sm:w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {OPCOES_AGRUPAMENTO.map((o) => (
+                  <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FilterButton
+              screen={TELA}
+              filters={[
+                { label: "Coleção", value: fColecao, onChange: setFColecao, options: opcoes.colecao },
+                { label: "Subcoleção", value: fSubcolecao, onChange: setFSubcolecao, options: opcoes.subcolecao },
+                { label: "Lançamento", value: fLancamento, onChange: setFLancamento, options: opcoes.lancamento },
+                { label: "Categoria", value: fCategoria, onChange: setFCategoria, options: opcoes.categoria },
+                { label: "Subcategoria", value: fSubcategoria, onChange: setFSubcategoria, options: opcoes.subcategoria },
+              ]}
+            />
+          </div>
+        </div>
+      </header>
+
+      {erro ? (
+        // Erro de carga NUNCA vira "lista vazia" (nem mostra a lista de um cache velho como se fosse a de agora).
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Não foi possível carregar a lista do CQ.</p>
+            <p className="text-muted-foreground">{mensagemErro(erro, "Verifique a conexão e tente de novo.")}</p>
+          </div>
+          <Button size="sm" variant="outline" disabled={recarregando} onClick={recarregar}>
+            {recarregando ? "Tentando…" : "Tentar de novo"}
+          </Button>
+        </div>
+      ) : carregando ? (
+        <Card className="overflow-x-auto">
+          <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Carregando…</p>
+          <table className="w-full text-sm">
+            <tbody>
+              <SkeletonTableRow cols={4} />
+            </tbody>
+          </table>
+        </Card>
+      ) : itens.length === 0 ? (
+        <EmptyState
+          icon={Ruler}
+          title={TEXTO_VAZIO}
+          description="Os produtos aparecem aqui depois que a Expedição confirma o recebimento e se o tipo do produto estiver ligado no card “CQ do PCP” da Config da Loja."
+        />
+      ) : visiveis.length === 0 ? (
+        <EmptyState
+          icon={Ruler}
+          title="Nenhum produto encontrado"
+          description="Nenhum produto confere com a busca e os filtros atuais."
+          action={{ label: "Limpar filtros", onClick: limparFiltros }}
+        />
+      ) : (
+        grupos.map((g) => (
+          <section key={g.titulo || "todos"} data-grupo={g.titulo || undefined} className="space-y-2">
+            {g.titulo && (
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                {g.titulo}
+                <Badge variant="secondary">{g.itens.length}</Badge>
+              </h2>
+            )}
+            <Card className="overflow-x-auto">
+              <table className="card-table card-table-foto w-full text-sm">
+                <thead className="bg-muted/50 text-left">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">{fl("ref")}</th>
+                    <th className="px-4 py-2 font-medium">Nome</th>
+                    <th className="px-4 py-2 font-medium">Tecido</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.itens.map((i) => (
+                    <ModeloFotoHoverRow key={i.modeloId} fonte={modelos.get(i.modeloId) ?? null} nome={i.nome}>
+                      <tr
+                        className="cursor-pointer border-t hover:bg-muted/30 focus-visible:bg-muted/50 focus-visible:outline-none"
+                        tabIndex={0}
+                        data-aberto={aberto === i.modeloId ? "" : undefined}
+                        onClick={() => abrirFicha(i.modeloId)}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            abrirFicha(i.modeloId);
+                          }
+                        }}
+                      >
+                        <ModeloResumoLinhaMobile
+                          fonte={modelos.get(i.modeloId) ?? null}
+                          refModelo={i.ref}
+                          versao={i.versao}
+                          nome={i.nome}
+                          categoria={i.categoria}
+                          extra={<StatusCq status={i.status} />}
+                        />
+                        <td className="px-4 py-2" data-label={fl("ref")}>
+                          <span className="inline-flex items-center gap-2">
+                            <span className="font-mono text-primary">{i.ref ?? "—"}</span>
+                            <VersaoBadge versao={i.versao} className="text-[10px]" />
+                          </span>
+                        </td>
+                        <td className="px-4 py-2" data-label="Nome">{i.nome || "—"}</td>
+                        <td className="px-4 py-2 text-muted-foreground" data-label="Tecido">{i.tecido ?? "—"}</td>
+                        <td className="px-4 py-2" data-label="Status"><StatusCq status={i.status} /></td>
+                      </tr>
+                    </ModeloFotoHoverRow>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          </section>
+        ))
+      )}
+
+      {/* Tarefa 14: aqui entra o Sheet da ficha (`CqPcpDetail`), aberto por `aberto` (o `?modelo=` da URL) com `modelos.get(aberto)`; ao fechar, tira `modelo` da URL. */}
+      {aberto && null}
+    </div>
+  );
+}
+
+function StatusCq({ status }: { status: CqPcpItem["status"] }) {
+  return status === "confirmado" ? <StatusBadge tone="success">Confirmado</StatusBadge> : <StatusBadge tone="warning">Pendente</StatusBadge>;
+}

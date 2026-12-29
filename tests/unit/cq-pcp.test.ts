@@ -519,6 +519,31 @@ describe("agrupar", () => {
     agrupar(itens, "status_tecido");
     expect(itens.map((i) => i.modeloId)).toEqual(antes);
   });
+
+  // Tarefa 13: o modo pode vir de uma PREFERÊNCIA salva (texto livre) — modo inválido não pode quebrar a tela (antes: devolvia undefined).
+  it("modo inválido (preferência velha ou estragada) → 1 grupo sem título com tudo, na ordem de entrada; sem item → nenhum grupo", () => {
+    for (const modo of ["por-cor", "", "STATUS", undefined, null, 7]) {
+      const g = agrupar(itens, modo as any);
+      expect(Array.isArray(g), String(modo)).toBe(true);
+      expect(g).toHaveLength(1);
+      expect(g[0].titulo).toBe("");
+      expect(ids(g[0])).toEqual(["1", "2", "3", "4", "5", "6"]);
+      expect(agrupar([], modo as any)).toEqual([]);
+    }
+  });
+
+  it("modo inválido devolve uma lista NOVA (não a mesma da entrada)", () => {
+    const g = agrupar(itens, "xyz" as any);
+    expect(g[0].itens).not.toBe(itens);
+  });
+});
+
+describe("semAcento (fonte única)", () => {
+  it("a regra pura usa o `semAcento` de @/lib/busca — sem cópia local", () => {
+    const fonte = readFileSync("src/lib/cq-pcp.ts", "utf8");
+    expect(fonte).toMatch(/import \{ semAcento \} from "@\/lib\/busca"/);
+    expect(fonte).not.toMatch(/(const|function)\s+semAcento\b/);
+  });
 });
 
 describe("filtrar", () => {

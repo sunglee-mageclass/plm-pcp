@@ -106,6 +106,8 @@ describe("realtime-invalidation-map: tabelas", () => {
         "mural_referencias_arranjo",
         // Mural em Estilo & Engenharia (Parte 2, Task 12C) — a aparência (cores e letra do título) das faixas e dos painéis
         "mural_aparencia",
+        // Deploy F (Tarefa 13) — o CQ do PCP: confirmar/reabrir/salvar medidas (outra pessoa) refaz a lista PCP › CQ ao vivo
+        "producao_cq_pcp",
       ].sort(),
     );
   });
@@ -154,12 +156,19 @@ describe("realtime-invalidation-map: nenhuma key morta", () => {
   // Tabelas acessadas por VARIÁVEL (não `.from("nome")` literal): as OSs via `.from(cfg.headerTable)`
   // (o nome literal "ordens_saida_tecido"/"_aviamento" está no `cfg`, conferido abaixo).
   const TABELAS_FROM_VARIAVEL = new Set(["ordens_saida_tecido", "ordens_saida_aviamento"]);
+  // Tabelas lidas SÓ por EMBED dentro da consulta de outra tabela (nunca por `.from("<tabela>"`): a leitura viva é o embed `<tabela>(` no select.
+  // `producao_cq_pcp` (Deploy F, Tarefa 13): a lista PCP › CQ lê o registro dentro de `modelos(...)`; a ficha (Tarefa 14) grava por RPC.
+  const TABELAS_LIDAS_POR_EMBED = new Set(["producao_cq_pcp"]);
 
   it("cada nome de tabela aparece como .from(\"<tabela>\") em src/ (leitura viva)", () => {
     for (const t of REALTIME_INVALIDATION_TABLES) {
       if (TABELAS_FROM_VARIAVEL.has(t)) {
         // acessada por variável, mas o nome literal existe em src/ (no config do OrdemSaidaPage)
         expect(SRC_BLOB.includes(`"${t}"`), `tabela ${t} (from-variável) sem literal em src/`).toBe(true);
+        continue;
+      }
+      if (TABELAS_LIDAS_POR_EMBED.has(t)) {
+        expect(SRC_BLOB.includes(`${t}(`), `tabela ${t} (lida por embed) sem o embed "${t}(" em src/`).toBe(true);
         continue;
       }
       // lojas_direcionamento é lida via `.from("lojas_direcionamento" as any)`.
@@ -286,6 +295,31 @@ describe("realtime-invalidation-map: comportamento do predicate", () => {
     // ocs_importado/ocs_p_acabado com tab-string = LISTA (não ambíguos) → casa
     expect(matchesTable("ocs_importado", ["ocs_importado", "encomendado"])).toBe(true);
     expect(matchesTable("ocs_p_acabado", ["ocs_p_acabado", "recebido"])).toBe(true);
+  });
+});
+
+describe("realtime-invalidation-map: CQ do PCP (Deploy F, Tarefa 13)", () => {
+  it("mapa_realtime: producao_cq_pcp está no mapa, é tabela de negócio e invalida 'pcp-cq-list'", () => {
+    expect(REALTIME_INVALIDATION_TABLES as readonly string[]).toContain("producao_cq_pcp");
+    expect(BUSINESS_TABLES as readonly string[]).toContain("producao_cq_pcp");
+    expect(BUSINESS_KEY_TOKENS.producao_cq_pcp).toEqual(["pcp-cq-list"]);
+    expect(matchesTable("producao_cq_pcp", ["pcp-cq-list"])).toBe(true);
+  });
+
+  it("mapa_realtime: modelos, controle_qualidade e producao_terceirizados também invalidam 'pcp-cq-list' (o `_cq_liberado` lê o CQ da Expedição e os serviços)", () => {
+    expect(matchesTable("modelos", ["pcp-cq-list"])).toBe(true);
+    expect(matchesTable("controle_qualidade", ["pcp-cq-list"])).toBe(true);
+    expect(matchesTable("producao_terceirizados", ["pcp-cq-list"])).toBe(true);
+  });
+
+  it("mapa_realtime: a config da loja (tenant_config) refaz a lista pela key própria da config, e producao_cq_pcp não invalida as listas de outras telas", () => {
+    expect(matchesTable("tenant_config", ["tenant_config", "cq_pcp", "t1"])).toBe(true);
+    for (const k of [["producao-cq-list"], ["producao-terc-list"], ["lancamentos-cards"], ["modelos-planejamento"]]) {
+      expect(matchesTable("producao_cq_pcp", k), JSON.stringify(k)).toBe(false);
+    }
+    // e a lista PCP › CQ não é invalidada por tabelas que ela não lê
+    expect(matchesTable("colecoes", ["pcp-cq-list"])).toBe(false);
+    expect(matchesTable("ocs_tecido", ["pcp-cq-list"])).toBe(false);
   });
 });
 

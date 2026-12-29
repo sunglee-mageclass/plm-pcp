@@ -4,6 +4,7 @@
 // O SERVIDOR é a autoridade (`_salvar_cq_pcp_core`, migration 20261231999900): o que está aqui só impede o navegador de mandar o que ele recusaria
 // e diz a mesma coisa que ele (limites de cm, rótulo repetido, chave da linha manual, o que é acessório). Cada regra cita de onde vem.
 // Quem usa: a lista (Tarefa 13: `entraNoCqPcp`, `filtrar`, `agrupar`) e o Sheet "Medidas da Peça" (Tarefa 14: o resto).
+import { semAcento } from "@/lib/busca";
 import { cqLiberado } from "@/lib/cq-status";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { parseTamanho } from "@/lib/tamanho";
@@ -286,7 +287,8 @@ function porTecido(itens: CqPcpItem[], prefixo: string): { titulo: string; itens
 }
 
 /** Os grupos da lista. "status" = Pendente, Confirmado; "tecido" = um por tecido; "status_tecido" = "Pendente · <tecido>" (todos) e depois
- *  "Confirmado · <tecido>"; "lista" = 1 grupo sem título (`""`). Grupo vazio não existe (lista vazia = nenhum grupo). Dentro do grupo, a ordem de entrada. */
+ *  "Confirmado · <tecido>"; "lista" = 1 grupo sem título (`""`). Grupo vazio não existe (lista vazia = nenhum grupo). Dentro do grupo, a ordem de entrada.
+ *  Modo desconhecido (vindo de preferência salva) = como "lista", nunca `undefined`. */
 export function agrupar(itens: CqPcpItem[], modo: CqPcpAgrupamento): { titulo: string; itens: CqPcpItem[] }[] {
   const pendentes = itens.filter((i) => i.status !== "confirmado");
   const confirmados = itens.filter((i) => i.status === "confirmado");
@@ -302,11 +304,11 @@ export function agrupar(itens: CqPcpItem[], modo: CqPcpAgrupamento): { titulo: s
       return [...porTecido(pendentes, "Pendente · "), ...porTecido(confirmados, "Confirmado · ")];
     case "lista":
       return itens.length > 0 ? [{ titulo: "", itens: [...itens] }] : [];
+    default:
+      // Modo que não existe (preferência salva velha ou estragada, valor de URL): a tela não quebra — tudo num grupo só, sem título, como "lista".
+      return itens.length > 0 ? [{ titulo: "", itens: [...itens] }] : [];
   }
 }
-
-/** Sem acento e sem caixa (o `trim` é só das pontas). */
-const semAcento = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** A busca acha por REF ou por nome (pedaço do texto, sem acento e sem caixa). Cada filtro de lista é OU dentro dele e E entre os filtros; lista vazia
  *  não filtra; item com o campo vazio (null ou "") fica fora quando o filtro daquele campo tem valor. Devolve uma lista nova, na ordem de entrada. */
