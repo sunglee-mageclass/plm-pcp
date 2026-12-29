@@ -81,3 +81,45 @@ Semeei (SQL só na loja do palco) 6 produtos: A e B (interno confirmado), REV (r
 - Não corrigi os 24 testes da BASE.
 - Não toquei no Corvo, no `progress.md` nem no `handoff.md`.
 - Não rodei `seg-*`/o resto da integração de novo na íntegra (só os arquivos que alterei e o `exp-trava`, reconferido ao fim: 38/38).
+
+## Rodada 1 (correção de I-1 e I-2 da revisão; os Menores NÃO entraram)
+
+Commit do código, dos testes e da regra: `2e6f0a61` (este relatório vai num commit à parte).
+
+### I-1 — o Salvar do painel do Desenvolvimento FECHA NA DÚVIDA
+**Problema:** `persistModelo` decidia pular o material pela leitura da TELA (`expTravaRef`), e o banco NÃO recusa a escrita direta em `modelo_etiquetas` (a tabela não tem o gatilho `exp_trava`). Com a leitura carregando, em erro ou velha, o painel gravava etiquetas num produto de recebimento confirmado.
+
+**O que mudou:**
+- `src/hooks/useExpTrava.ts`: a leitura virou a função `lerExpTravaDoServidor` (a mesma de antes, corpo da `queryFn`), mais `expTravaQueryKey` e `reLerExpTrava(qc, modeloId, tela)`: `qc.fetchQuery` com `staleTime: 0` e a MESMA chave do hook (o cache da tela também se atualiza), sem retentativa; devolve `{ trava, congelada }` ou `null` quando a leitura falha ou não vem.
+- `src/lib/exp-trava.ts`: `TEXTO_EXP_TRAVA_NAO_CONFERIDA` = "Não foi possível conferir se o recebimento deste produto está confirmado. Tente salvar de novo."
+- `ModeloDetailPanel.tsx`, `persistModelo`: logo depois do guarda de conflitos e ANTES de qualquer escrita (inclusive o cabeçalho e o `savedAtRef`), relê a trava. `null` ⇒ `throw new Error(TEXTO_EXP_TRAVA_NAO_CONFERIDA)`: o Salvar inteiro é abortado sem gravar nada (o `onError` mostra o texto em português). `pularMaterial` agora vem desta releitura, nunca da tela. Trava ligada ⇒ pula BOM, `modelo_etiquetas` e CAD como antes (cabeçalho e M.O. seguem). `enviarCad` também passa por `persistModelo`, então herda a guarda.
+- O botão Salvar do painel fica desligado (com `title` "Conferindo o recebimento na Expedição…") enquanto a trava carrega (`expTravaCarregando`).
+- Regra atualizada em `docs/regras/planejamento-sheet.md` (bullet "Tela do card travado").
+
+**Teste (`tests/unit/exp-trava-dev-panel.test.ts`, 5 testes, o `ModeloDetailPanel` REAL com o Supabase falso):**
+1. controle: CQ pendente ⇒ grava `salvar_modelo_bom`, `modelo_etiquetas` e `salvar_cad_completo` (prova que o teste enxerga as escritas);
+2. CQ confirmado ⇒ cabeçalho grava; nenhuma das 3 escritas de material;
+3. **leitura da trava com ERRO na hora do Salvar** (a tela tinha lido "destravado"): ZERO escritas (nem `modelos`, nem M.O.), nenhuma chamada a `salvar_modelo_bom`/`modelo_etiquetas`/`salvar_cad_completo`, e `toast.error` com `TEXTO_EXP_TRAVA_NAO_CONFERIDA`;
+4. depois do erro, salvar de novo (leitura voltou) funciona e a releitura vê "confirmado" (não o cache velho de "pendente");
+5. Salvar desligado (e `title`) enquanto a leitura está segurada; liga quando ela chega.
+Prova de que o teste tem dentes: com a guarda trocada por `lidaTrava?.trava ?? false` (o comportamento antigo), os testes 3 e 4 FALHAM; guarda restaurada.
+
+### I-2 — "Custos adicionais" do card seguem LIVRES com `exp_trava` (opção A)
+**O que mudou:**
+- `ficha/useFichaTecnica.ts`: o motivo virou `motivoDe(comExpTrava)`; `motivoSomenteLeitura = motivoDe(true)` (igual a antes) e novo `podeEditarCustosAdicionais = carregado && motivoDe(false) === null` (exposto no retorno do hook e como `FichaSave.podeGravarCustosAdicionais`). Permissão, custo fechado, enviado à Explosão e carregando continuam travando os custos; só o `exp_trava` deixou de travar.
+- `PlanejamentoDetail.tsx` (~2595): `custosBom.editavel` = `ficha.podeEditarCustosAdicionais` (era `ficha.podeEditar`).
+- `save-ficha.ts`: `aplicarColunasFicha` ganhou `podeGravarCustosAdicionais?` (ausente = falso = comportamento de antes): com a ficha travada, `proporcoes` sai sempre e `custos_adicionais` só sai se não for livre. `draftEnviadoComColunasDev` ganhou o 4º parâmetro, para o baseline não "desfazer" os custos que FORAM ao servidor.
+- `usePlanejamentoSave.ts`: captura `podeGravarCustosAdicionaisNaCaptura` no mesmo instante síncrono do `podeGravarColunasDevNaCaptura` e a passa às duas funções.
+- O Manual (`criacao.ts:214`, "…e custos seguem livres") já dizia isto; não precisou mudar.
+
+**Teste (`tests/unit/exp-trava-custos-adicionais.test.ts`, 9 testes):**
+- Parte A (puras): com `exp_trava` o `custos_adicionais` VAI no UPDATE e `proporcoes` não; com outro motivo os dois saem (como antes); ficha editável leva os dois; o baseline mantém os custos enviados e devolve só as proporções.
+- Parte B (o `PlanejamentoDetail` REAL): CQ confirmado ⇒ consumo do Tecido 1 TRAVADO, mas os campos de custo adicional e o "Adicionar custo" NÃO ficam desligados; editar a descrição e Salvar leva `custos_adicionais` editado no `_header` e NÃO leva `proporcoes`, sem toast de erro; controle sem trava ⇒ o cabeçalho leva custos E `proporcoes`; card enviado à Explosão (sem "Editar") ⇒ custos desligados e sem "Adicionar custo", com e sem recebimento confirmado (a outra trava não mudou).
+- Prova de dentes: com `editavel: ficha.podeEditar` de volta no `PlanejamentoDetail`, o teste do card travado FALHA; restaurado.
+
+### Verificação (comandos e saídas)
+- Novos: `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/unit/exp-trava-dev-panel.test.ts --no-file-parallelism` → `Tests 5 passed (5)`; idem `tests/unit/exp-trava-custos-adicionais.test.ts` → `Tests 9 passed (9)`.
+- Suíte unitária inteira: `npx vitest run tests/unit --no-file-parallelism` (mesma `DATABASE_URL`) → `Test Files 2 failed | 887 passed (889)`, `Tests 24 failed | 18063 passed (18087)`. Os 2 arquivos vermelhos são os 24 testes JÁ vermelhos na BASE (`plan-tecido-lupa-render` e `plan-tecido-colab-lista-render`, `useAuth` sem `AuthProvider`; ver "Preocupações" 2). Nada novo vermelho.
+- `npm run build` → `✓ built in 26.95s`. `npx tsc --noEmit 2>&1 | grep TS2304` → vazio (e nenhum erro de tipo citando os nomes novos).
+- Nenhuma migration, nenhuma mudança de banco, nenhum navegador/servidor nesta rodada (só vitest).
+- Observação: durante esta rodada havia edições de OUTRA frente no mesmo working tree (`cq-pcp*`, `CqPcpDetail`, `Cabecalho`, Manual `pcp-expedicao`, `docs/regras/cq-e-direcionamento`); não são minhas, não entraram no meu commit (`git commit --only`) e a suíte inteira passou com elas presentes.
