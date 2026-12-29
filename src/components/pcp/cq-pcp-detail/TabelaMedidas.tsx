@@ -117,6 +117,8 @@ export function TabelaMedidas({
                       const invalida = invalidas.has(chaveDaCelula(l.chave, t));
                       return (
                         <td key={t} className="px-1 py-1 text-center">
+                          {/* `w-full px-1`: a célula tem 5,5 rem (88 px) − 4 px de cada lado = 80 px de campo; com o `px-3` do Input sobravam só 54 px de texto e "9.999,99" (o maior valor, 58 px a 14 px e 67 px a 16 px no celular) cortava.
+                              Com `px-1` sobram 70 px: cabe nos dois tamanhos de letra, centralizado, sem mexer na largura das colunas (`ColunasFicha`, igual nas duas tabelas). */}
                           <Input
                             inputMode="decimal"
                             autoComplete="off"
@@ -129,7 +131,7 @@ export function TabelaMedidas({
                             aria-invalid={invalida || undefined}
                             aria-describedby={invalida ? ID_AVISO_CELULA_INVALIDA : undefined}
                             title={invalida ? TEXTO_CELULA_INVALIDA : undefined}
-                            className={cn("mx-auto h-9 w-20 text-center tabular-nums", invalida && "border-destructive focus-visible:ring-destructive")}
+                            className={cn("mx-auto h-9 w-full px-1 text-center tabular-nums", invalida && "border-destructive focus-visible:ring-destructive")}
                           />
                         </td>
                       );

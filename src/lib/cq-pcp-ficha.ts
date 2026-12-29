@@ -5,6 +5,7 @@
 //  • `gradeRealPorCor` lê, da linha crua do modelo, a Grade Real por cor × tamanho do cabeçalho (a soma do que se vê manda; o escalar guardado não).
 import { serializeSnapshot } from "@/hooks/useDirtySnapshot";
 import { comLinhasPadrao, paraRpc, parseCm, type CqPcpLinha, type CqPcpRegistro } from "@/lib/cq-pcp";
+import { groupInt } from "@/lib/money-mask";
 import { varianteLabel } from "@/lib/variante";
 
 /** Uma linha do estado em edição: `celulas` = o texto de cada tamanho (a chave é o `tam` cheio da medida, "38|P" ou "UN"). */
@@ -17,7 +18,7 @@ export const chaveDaCelula = (chave: string, tam: string): string => `${chave}|$
  *  É o MESMO texto de quando a pessoa sai do campo (`textoNaSaida`) e de quando o valor salvo volta do servidor, então o texto não muda depois do Salvar. A ida de volta é `parseCm`. */
 export function cmParaTexto(cm: number): string {
   const [inteiro, decimais] = String(cm).split(".");
-  const comMilhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const comMilhar = groupInt(inteiro);
   return decimais ? `${comMilhar},${decimais}` : comMilhar;
 }
 

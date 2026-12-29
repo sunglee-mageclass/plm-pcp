@@ -313,7 +313,12 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     expect(medida.classList.contains("text-left")).toBe(true);
     const campo = celula("BUSTO", "P")!;
     expect(centraliza(campo.closest("td")!)).toBe(true); // a célula centraliza o campo...
-    expect(campo.classList.contains("mx-auto")).toBe(true); // ...e o campo (flex, w-20) se põe no meio dela
+    expect(campo.classList.contains("mx-auto")).toBe(true); // ...e o campo se põe no meio dela
+    // o campo ocupa a célula (`w-full`, 80 px) com respiro curto (`px-1`): "9.999,99" mede 58 px (letra 14) / 67 px (letra 16 do celular) e com o `px-3` do Input sobravam só 54 px (cortava); com `px-1` sobram 70 px
+    expect(campo.classList.contains("w-full")).toBe(true);
+    expect(campo.classList.contains("px-1")).toBe(true);
+    expect(campo.classList.contains("px-3")).toBe(false);
+    expect(campo.classList.contains("w-20")).toBe(false);
     expect(campo.classList.contains("text-center")).toBe(true); // ...e o número fica no meio do campo
     expect(campo.classList.contains("text-right")).toBe(false);
     const nomeDaLinha = tabela().querySelector<HTMLElement>("tbody tr[data-linha] th")!;
