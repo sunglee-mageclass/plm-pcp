@@ -6,12 +6,19 @@
 // Migration 20261026200000_custo_real_mo_prevista. Tudo em txn revertida (nada grava); só na cópia local.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
-import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal } from "./db";
+import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal, semJwt } from "./db";
 import { totaisBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { recomputeEtiqueta, type EtiquetaInfo } from "@/components/desenvolvimento/modelo-detail/types";
 import { md5CamadaSucessor } from "./camada-helpers";
 
 const RODA = hasDb && ehBancoLocal();
+
+/** (Deploy F, 71o) Produto INTERNO com o recebimento confirmado nao aceita servico novo (`exp_recebimento_confirmado:`): os testes que MEXEM nos servicos da VESTAL (fixture ja confirmada na copia) desmarcam a Expedicao dela antes. */
+async function desmarcaExpedicao(c: Client, cadId: string): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("UPDATE public.controle_qualidade SET status = 'pendente', confirmado_at = NULL WHERE cad_id = $1 AND status = 'confirmado'", [cadId]);
+  });
+}
 const SIG = "public._custo_unitario_modelos_core(uuid[])";
 const MD5_DEPOIS = "4bf2770e4932d00914d5209a71ca6312";
 
@@ -242,6 +249,7 @@ describe.skipIf(!RODA)("R16 preço M7 — custo real com M.O. por serviço (P-18
       if (!antes) throw new Error("fixture ausente: VESTAL 1494e80b (Loja Teste)");
       expect(antes.real).toBeCloseTo(146.23, 6);
       const cad = await um<{ id: string }>(c, `select id from cad where modelo_id = $1 and enviado_corte`, [vestal]);
+      await desmarcaExpedicao(c, cad.id);
       const cat = await um<{ id: string }>(
         c,
         `insert into categorias_terceirizado (tenant_id, nome, etapa) values ($1,'Bordado R16-M2','ate_costura') returning id`,
@@ -265,6 +273,7 @@ describe.skipIf(!RODA)("R16 preço M7 — custo real com M.O. por serviço (P-18
       const materiais = antes.real! - antes.mao_obra_real;
       expect(materiais).toBeCloseTo(86.23, 6);
       const cad = await um<{ id: string }>(c, `select id from cad where modelo_id = $1 and enviado_corte`, [vestal]);
+      await desmarcaExpedicao(c, cad.id);
       const cat = await um<{ id: string }>(
         c,
         `insert into categorias_terceirizado (tenant_id, nome, etapa) values ($1,'Bordado R16-R1','ate_costura') returning id`,

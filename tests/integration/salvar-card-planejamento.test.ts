@@ -387,6 +387,24 @@ describe.skipIf(!RODA)("salvar_card_planejamento — paridade com a cadeia antig
       // #Erro das etapas a jusante: o CQ (agora existe) é marcado. A cadeia antiga faz o mesmo com marcar_revisao_por_mudanca(grade=true).
       const cad2: any = CAD_NOVO(fx, 14);
       delete cad2.proporcoes;
+      // Deploy F (71o, migration 20261231999930): produto INTERNO com o recebimento confirmado NAO muda mais a grade planejada pelo Salvar do card
+      // (`exp_recebimento_confirmado:`). O Salvar recusado nao muda nada; o resto do teste (grade REAL preservada, #Erro do CQ, paridade com a cadeia antiga)
+      // segue num produto de REVENDA, onde o caminho antigo vive (a origem so troca com a Expedicao desmarcada, R1: desmarca, troca e confirma de novo).
+      const rX0b = await rev(c, x);
+      const dAntesRecusa = await dump(c, x);
+      await c.query("SAVEPOINT recusa_exp");
+      await expect(salvaTopo(c, x, { rev: rX0b, cad: cad2, revisao: { grade: true, consumo: false, aviamentos: false } })).rejects.toThrow(/^exp_recebimento_confirmado:/);
+      await c.query("ROLLBACK TO SAVEPOINT recusa_exp");
+      expect(await dump(c, x)).toEqual(dAntesRecusa);
+      expect(await rev(c, x)).toBe(rX0b);
+      await semJwt(c, async () => {
+        for (const m of [x, y]) {
+          const cad = (await um<{ id: string }>(c, `select id from cad where modelo_id = $1`, [m])).id;
+          await c.query(`update controle_qualidade set status = 'pendente' where cad_id = $1`, [cad]);
+          await c.query(`update modelos set origem = 'revenda' where id = $1`, [m]);
+          await c.query(`update controle_qualidade set status = 'confirmado' where cad_id = $1`, [cad]);
+        }
+      });
       const rX1 = await rev(c, x);
       const rY1 = await rev(c, y);
       const r2 = await salvaTopo(c, x, { rev: rX1, cad: cad2, revisao: { grade: true, consumo: false, aviamentos: false } });

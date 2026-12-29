@@ -344,16 +344,22 @@ describe.skipIf(!RODA)("cq-pcp-acesso: quem acessa, portao da Expedicao, versao,
   it(
     "gate_expedicao_so_pos_costura_ativo_segura: servico ate-costura ativo ou pos-costura INATIVO nao seguram; o Pre pendente segura sempre",
     () =>
-      cena(async ({ c, p, salvar, gravada }) => {
-        await servico(c, p.cadId, "ate_costura");
-        await servico(c, p.cadId, "pos_costura", false);
-        expect((await salvar(p.editor, [LINHA_OK])).status).toBe("pendente");
-        // Pre desfeito: o portao volta a segurar, mesmo com o Pos "confirmado"
-        await c.query("UPDATE public.controle_qualidade SET status = 'pendente', status_pos = 'confirmado' WHERE cad_id = $1", [p.cadId]);
-        const g = await gravada();
-        await expect(salvar(p.editor, [LINHA_OK, GOLA(1)], { rev: g!.rev })).rejects.toMatchObject(EXPEDICAO_PENDENTE);
-        expect(await gravada()).toEqual(g);
-      }),
+      cena(
+        async ({ c, p, salvar, gravada }) => {
+          // (Deploy F, 71o) o palco nasce com a Expedicao PENDENTE: o INTERNO nao aceita servico ate a costura novo com ela confirmada (trava das etapas anteriores).
+          // Os servicos nascem primeiro e a Expedicao e confirmada depois, como a Expedicao deixa.
+          await servico(c, p.cadId, "ate_costura");
+          await servico(c, p.cadId, "pos_costura", false);
+          await confirmaExpedicao(c, p.cadId);
+          expect((await salvar(p.editor, [LINHA_OK])).status).toBe("pendente");
+          // Pre desfeito: o portao volta a segurar, mesmo com o Pos "confirmado"
+          await c.query("UPDATE public.controle_qualidade SET status = 'pendente', status_pos = 'confirmado' WHERE cad_id = $1", [p.cadId]);
+          const g = await gravada();
+          await expect(salvar(p.editor, [LINHA_OK, GOLA(1)], { rev: g!.rev })).rejects.toMatchObject(EXPEDICAO_PENDENTE);
+          expect(await gravada()).toEqual(g);
+        },
+        { expedicao: "pendente" },
+      ),
     T_MAX,
   );
 

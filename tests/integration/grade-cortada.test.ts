@@ -3,7 +3,8 @@
 // (tecido principal + variante, sem bloco de serviço e sem CQ) para determinismo — o setup cria
 // a própria categoria de confecção e o próprio bloco-fonte, tudo desfeito no ROLLBACK.
 import { describe, it, expect } from "vitest";
-import { hasDb, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
+import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, semJwt } from "./db";
+import { liberaConfirmarCq } from "./exp-trava-palco";
 import type { Client } from "pg";
 
 const TAM = "38";
@@ -44,6 +45,17 @@ async function inserirBlocoFonte(c: Client, s: Setup, gradeDetalhe: object): Pro
     [s.cadId, TENANT_TESTE, s.catId, JSON.stringify(gradeDetalhe)],
   );
   return row.id;
+}
+
+// Deploy F (71o, migration 20261231999930): confirmar o CQ de um produto INTERNO so passa com o card enviado ao corte, o corte
+// enviado e os servicos ate a costura finalizados (E3, `exp_pre_nao_finalizado:`), e com o recebimento confirmado o PCP nao mexe mais
+// nas etapas anteriores (`exp_recebimento_confirmado:`). Os palcos abaixo cumprem as condicoes por `liberaConfirmarCq` (nada e afrouxado);
+// o caso que mostra o Salvar do PCP movendo a Grade Real roda como REVENDA (o trecho antigo continua vivo la) e o interno confere a recusa.
+/** O mesmo produto como REVENDA: a trava da Expedicao so vale para interno. */
+async function comoRevenda(c: Client, cadId: string): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("UPDATE public.modelos SET origem = 'revenda' WHERE id = (SELECT modelo_id FROM public.cad WHERE id = $1)", [cadId]);
+  });
 }
 
 describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
@@ -102,6 +114,7 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
       const s = await setupFonte(c);
       if (!s) return; // sem CAD adequado → não falha
       await inserirBlocoFonte(c, s, { [s.vid]: { [TAM]: { enviada: 10, cortada: 10, recebida: 8, defeito: 3 } } });
+      await liberaConfirmarCq(c, s.cadId);
       const variantes = JSON.stringify([
         { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 8 }, grade_total: 8 },
         { variante_numero: s.vnum, etapa: "defeito", grades: { [TAM]: 3 }, grade_total: 3, destino_defeito: null },
@@ -136,12 +149,15 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
     });
   });
 
-  it("guard do jsonb_set: bloco-fonte começando com grade_detalhe='{}' grava a célula (não é no-op)", async () => {
+  it("guard do jsonb_set: bloco-fonte sem a chave da variante no grade_detalhe grava a célula (não é no-op)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
       const s = await setupFonte(c);
       if (!s) return;
-      const fonteId = await inserirBlocoFonte(c, s, {}); // vazio: exercita o guard de chave intermediária
+      // sem a chave da variante do CQ: exercita o guard de chave intermediaria. Uma celula de OUTRA variante leva a enviada (o Salvar do CQ
+      // refaz o escalar como a soma das celulas e o interno so confirma com enviada > 0, E3), sem tocar na chave que o guard cria.
+      const fonteId = await inserirBlocoFonte(c, s, { "00000000-0000-0000-0000-000000000001": { [TAM]: { enviada: 8 } } });
+      await liberaConfirmarCq(c, s.cadId);
       const variantes = JSON.stringify([
         { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 8 }, grade_total: 8 },
       ]);
@@ -167,7 +183,8 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
       await comoUsuario(c);
       const s = await setupFonte(c);
       if (!s) return;
-      await inserirBlocoFonte(c, s, { [s.vid]: { [TAM]: { recebida: 8, defeito: 3 } } });
+      await inserirBlocoFonte(c, s, { [s.vid]: { [TAM]: { enviada: 10, recebida: 8, defeito: 3 } } });
+      await liberaConfirmarCq(c, s.cadId);
       // linha de grade com PLANEJADA = 20 (que deve sobreviver ao derivar a real). Upsert porque
       // o CAD já nasce com uma linha de grade planejada — é exatamente o caso do invariante #7.
       await c.query(
@@ -212,6 +229,8 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
         [TENANT_TESTE],
       );
       if (!cad) return;
+      // sem servico nenhum o INTERNO nao confirma mais (E3/D3); o assunto aqui e de onde vem a Grade Real sem fonte, e isso nao depende da origem
+      await comoRevenda(c, cad.cad_id);
       const fonte = await um<{ f: string | null }>(c, `select _resolver_fonte_confeccao($1) f`, [cad.cad_id]);
       expect(fonte.f).toBeNull();
       const variantes = JSON.stringify([
@@ -233,44 +252,75 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
     });
   });
 
-  it("editar recebida no PCP (salvar_terceirizados) move a Grade Real quando o CQ está confirmado", async () => {
+  /** Palco comum dos 2 casos "editar recebida no PCP com o CQ confirmado": bloco-fonte feito pelo salvar_terceirizados (recebida = 10) e CQ confirmado (Grade Real = 10). */
+  async function confirmadoComRecebida10(c: Client, s: Setup, origem: "interno" | "revenda") {
+    if (origem === "revenda") await comoRevenda(c, s.cadId);
+    const blocos1 = JSON.stringify([
+      { categoria_terceirizado_id: s.catId, ativo: true, detalhado: true, grade_detalhe: { [s.vid]: { [TAM]: { enviada: 10, recebida: 10 } } } },
+    ]);
+    await c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos1]);
+    const blk = await um<{ id: string }>(
+      c,
+      `select id from producao_terceirizados where cad_id=$1 and detalhado order by created_at desc limit 1`,
+      [s.cadId],
+    );
+    await liberaConfirmarCq(c, s.cadId);
+    // Confirma o CQ → deriva a Grade Real do fonte = 10.
+    const variantes = JSON.stringify([
+      { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 10 }, grade_total: 10 },
+    ]);
+    const reais = JSON.stringify([{ variante_numero: s.vnum, grades: { [TAM]: 10 }, grade_total: 10 }]);
+    await c.query(`select salvar_cq($1,'{}'::jsonb,$2::jsonb,$3::jsonb,true)`, [s.cadId, variantes, reais]);
+    const real = await um<{ v: number }>(
+      c,
+      `select coalesce((grades_reais->>$2)::int,0) v from cad_grades where cad_id=$1 and variante_numero=$3`,
+      [s.cadId, TAM, s.vnum],
+    );
+    expect(real.v).toBe(10);
+    const blocos2 = JSON.stringify([
+      { id: blk.id, categoria_terceirizado_id: s.catId, ativo: true, detalhado: true, grade_detalhe: { [s.vid]: { [TAM]: { enviada: 10, recebida: 6 } } } },
+    ]);
+    return { blocos2, s };
+  }
+
+  it("editar recebida no PCP (salvar_terceirizados) move a Grade Real quando o CQ está confirmado (REVENDA: o trecho antigo segue vivo)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
       const s = await setupFonte(c);
       if (!s) return;
-      // Cria o bloco-fonte via salvar_terceirizados (recebida=10).
-      const blocos1 = JSON.stringify([
-        { categoria_terceirizado_id: s.catId, ativo: true, detalhado: true, grade_detalhe: { [s.vid]: { [TAM]: { recebida: 10 } } } },
-      ]);
-      await c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos1]);
-      const blk = await um<{ id: string }>(
-        c,
-        `select id from producao_terceirizados where cad_id=$1 and detalhado order by created_at desc limit 1`,
-        [s.cadId],
-      );
-      // Confirma o CQ → deriva a Grade Real do fonte = 10.
-      const variantes = JSON.stringify([
-        { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 10 }, grade_total: 10 },
-      ]);
-      const reais = JSON.stringify([{ variante_numero: s.vnum, grades: { [TAM]: 10 }, grade_total: 10 }]);
-      await c.query(`select salvar_cq($1,'{}'::jsonb,$2::jsonb,$3::jsonb,true)`, [s.cadId, variantes, reais]);
-      let real = await um<{ v: number }>(
-        c,
-        `select coalesce((grades_reais->>$2)::int,0) v from cad_grades where cad_id=$1 and variante_numero=$3`,
-        [s.cadId, TAM, s.vnum],
-      );
-      expect(real.v).toBe(10);
+      const { blocos2 } = await confirmadoComRecebida10(c, s, "revenda");
       // Edita a recebida no PCP: 10 → 6. CQ confirmado + fonte ⇒ salvar_terceirizados re-deriva.
-      const blocos2 = JSON.stringify([
-        { id: blk.id, categoria_terceirizado_id: s.catId, ativo: true, detalhado: true, grade_detalhe: { [s.vid]: { [TAM]: { recebida: 6 } } } },
-      ]);
       await c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos2]);
-      real = await um<{ v: number }>(
+      const real = await um<{ v: number }>(
         c,
         `select coalesce((grades_reais->>$2)::int,0) v from cad_grades where cad_id=$1 and variante_numero=$3`,
         [s.cadId, TAM, s.vnum],
       );
       expect(real.v).toBe(6); // a Grade Real seguiu a edição do PCP
+    });
+  });
+
+  it("Deploy F: a mesma edição da recebida no PCP, num produto INTERNO com o recebimento confirmado, é RECUSADA e nada muda", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c);
+      const s = await setupFonte(c);
+      if (!s) return;
+      const { blocos2 } = await confirmadoComRecebida10(c, s, "interno");
+      await c.query("SAVEPOINT antes_pcp");
+      await expect(c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos2])).rejects.toThrow(/exp_recebimento_confirmado:/);
+      await c.query("ROLLBACK TO SAVEPOINT antes_pcp");
+      const real = await um<{ v: number }>(
+        c,
+        `select coalesce((grades_reais->>$2)::int,0) v from cad_grades where cad_id=$1 and variante_numero=$3`,
+        [s.cadId, TAM, s.vnum],
+      );
+      expect(real.v).toBe(10); // a Grade Real e a recebida do bloco ficaram como o Confirmar deixou
+      const rec = await um<{ rec: number }>(
+        c,
+        `select (grade_detalhe->$2->$3->>'recebida')::int rec from producao_terceirizados where cad_id=$1 and detalhado order by created_at desc limit 1`,
+        [s.cadId, s.vid, TAM],
+      );
+      expect(rec.rec).toBe(10);
     });
   });
 
@@ -299,6 +349,7 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
       const s = await setupFonte(c);
       if (!s) return;
       await inserirBlocoFonte(c, s, { [s.vid]: { [TAM]: { enviada: 8, cortada: 8, recebida: 8, defeito: 0 } } });
+      await liberaConfirmarCq(c, s.cadId);
       const variantes = JSON.stringify([
         { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 8 }, grade_total: 8 },
       ]);
@@ -327,6 +378,7 @@ describe.skipIf(!hasDb)("Grade Cortada — fonte única", () => {
       const fonteId = await inserirBlocoFonte(c, s, {
         [s.vid]: { [TAM]: { enviada: 10, cortada: 10, recebida: 8, defeito: 0 } },
       });
+      await liberaConfirmarCq(c, s.cadId);
       const variantes = JSON.stringify([
         { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: 8 }, grade_total: 8 },
       ]);

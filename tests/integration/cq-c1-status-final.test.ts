@@ -6,10 +6,15 @@
 //   prod #5  CQ deixa de estar liberado com Direcionamento 'separado' → 'pendente' + #Erro 'direcionamento', em
 //            modelo lançado E não lançado (antes: só rebaixava `lancado`, e saía cedo se não lançado).
 // Txn revertida (BEGIN…ROLLBACK): nada é gravado. Fixture ausente = FALHA (nunca passa calado).
+// Deploy F (71o, migration 20261231999930 — trava das etapas anteriores): num produto INTERNO o Confirmar so passa com o pre finalizado
+// (`liberaConfirmarCq` cumpre isso no palco) e, confirmado, o PCP NAO edita mais o servico (`exp_recebimento_confirmado:`). Os casos de
+// P-192 A e os que montam um CQ confirmado SEM servico (o assunto deles nao depende da origem) rodam como REVENDA (`cadRevenda`), onde o
+// trecho antigo do salvar_terceirizados segue vivo; o INTERNO tem o caso novo "P-192 A recusada" e o C1 com fonte.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { Client as PgClient } from "pg";
-import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, dbUrl, ehBancoLocal } from "./db";
+import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, dbUrl, ehBancoLocal, semJwt } from "./db";
+import { liberaConfirmarCq } from "./exp-trava-palco";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { md5OuSucessorS3b } from "./seg-s3b-helpers";
 
@@ -44,6 +49,20 @@ async function cadLimpo(c: Client, pular = 0): Promise<Setup> {
   return { cadId: cad.cad_id, modeloId: cad.modelo_id, vnum: cad.vnum, vid: cad.vid };
 }
 
+/** O mesmo produto como REVENDA (a trava da Expedicao so vale para interno). */
+async function comoRevenda(c: Client, cadId: string): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("UPDATE public.modelos SET origem = 'revenda' WHERE id = (SELECT modelo_id FROM public.cad WHERE id = $1)", [cadId]);
+  });
+}
+
+/** CAD limpo de um produto de REVENDA (palco dos casos que nao dependem da origem). */
+async function cadRevenda(c: Client, pular = 0): Promise<Setup> {
+  const s = await cadLimpo(c, pular);
+  await comoRevenda(c, s.cadId);
+  return s;
+}
+
 /** Cria (via salvar_terceirizados, como o PCP) o bloco-fonte de confecção destrinchado com a recebida dada. */
 async function criarFonte(
   c: Client,
@@ -60,7 +79,7 @@ async function criarFonte(
       categoria_terceirizado_id: cat.id,
       ativo: true,
       detalhado: true,
-      grade_detalhe: { [s.vid]: { [TAM]: { recebida } } },
+      grade_detalhe: { [s.vid]: { [TAM]: { enviada: Math.max(recebida, 1), recebida } } },
     },
   ]);
   await c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos]);
@@ -84,6 +103,7 @@ function payloadRecebido(s: Setup, n: number) {
 }
 
 async function confirmarCq(c: Client, s: Setup, n: number) {
+  await liberaConfirmarCq(c, s.cadId); // interno: card enviado, corte enviado e servicos ate a costura com data de entrega (E3); revenda: nao muda nada
   const p = payloadRecebido(s, n);
   const r = await um<{ r: { status: string } }>(
     c,
@@ -167,7 +187,7 @@ describe.skipIf(!hasDb)("R13 prod #4 — [C1] pelo status FINAL (_salvar_cq_core
   it("sem fonte: Salvar de um CQ confirmado com _reais Σ=0 → recusa; com Σ>0 passa e segue confirmado", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
-      const s = await cadLimpo(c);
+      const s = await cadRevenda(c);
       expect(
         (await um<{ f: string | null }>(c, `select _resolver_fonte_confeccao($1) f`, [s.cadId])).f,
       ).toBeNull();
@@ -215,7 +235,7 @@ describe.skipIf(!hasDb)(
     it("o salvar PASSA; o CQ volta a pendente (Pós confirmado volta junto) + #Erro 'cq'; Grade Real = 0", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c);
+        const s = await cadRevenda(c);
         const { catId, blocoId } = await criarFonte(c, s, 10);
         await confirmarCq(c, s, 10);
         // Pós confirmado (o [M2] diz que ele se apoia na Grade Real do Pré)
@@ -260,7 +280,7 @@ describe.skipIf(!hasDb)(
     it("PCP reduz a recebida mas Σ>0: CQ segue confirmado e sem #Erro 'cq' (só a Grade Real acompanha)", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c);
+        const s = await cadRevenda(c);
         const { catId, blocoId } = await criarFonte(c, s, 10);
         await confirmarCq(c, s, 10);
         const blocos = JSON.stringify([
@@ -281,6 +301,39 @@ describe.skipIf(!hasDb)(
           [s.cadId, TAM, s.vnum],
         );
         expect(real.v).toBe(4);
+      });
+    });
+
+    it("Deploy F — produto INTERNO com o recebimento confirmado: o PCP zerar a recebida é RECUSADO (exp_recebimento_confirmado:) e nada muda", async () => {
+      await withTx(async (c) => {
+        await comoUsuario(c);
+        const s = await cadLimpo(c); // INTERNO
+        const { catId, blocoId } = await criarFonte(c, s, 10);
+        await confirmarCq(c, s, 10);
+        const blocos = JSON.stringify([
+          {
+            id: blocoId,
+            categoria_terceirizado_id: catId,
+            ativo: true,
+            detalhado: true,
+            grade_detalhe: { [s.vid]: { [TAM]: { enviada: 10, recebida: 0 } } },
+          },
+        ]);
+        await c.query("savepoint pcp");
+        const err = await erroDe(c.query(`select salvar_terceirizados($1,$2::jsonb,null)`, [s.cadId, blocos]));
+        await c.query("rollback to savepoint pcp");
+        expect(err.message).toMatch(/^exp_recebimento_confirmado:/);
+        // o CQ segue confirmado, a Grade Real segue 10 e a recebida do bloco segue 10
+        expect((await cqDe(c, s.cadId)).status).toBe("confirmado");
+        expect((await revisao(c, s.modeloId)).rp.cq ?? false).toBe(false);
+        const real = await um<{ v: number }>(
+          c,
+          `select coalesce((grades_reais->>$2)::int,0) v from cad_grades where cad_id=$1 and variante_numero=$3`,
+          [s.cadId, TAM, s.vnum],
+        );
+        expect(real.v).toBe(10);
+        const blk = await um<{ q: number }>(c, `select quantidade_recebida q from producao_terceirizados where id=$1`, [blocoId]);
+        expect(blk.q).toBe(10);
       });
     });
 
@@ -316,7 +369,7 @@ describe.skipIf(!hasDb)("R13 — Pós segue igual", () => {
   it("Salvar do Pré confirmado com Σ>0 não mexe no status_pos; salvar_cq_pos sem confirmar mantém o Pós confirmado", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
-      const s = await cadLimpo(c);
+      const s = await cadRevenda(c);
       await confirmarCq(c, s, 5);
       await c.query(
         `update controle_qualidade set status_pos='confirmado', confirmado_pos_at=now() where cad_id=$1`,
@@ -382,7 +435,7 @@ describe.skipIf(!hasDb)(
       lancado: boolean,
       tabela: "novo" | "legado",
     ): Promise<Setup> {
-      const s = await cadLimpo(c, pular);
+      const s = await cadRevenda(c, pular);
       await confirmarCq(c, s, 5);
       await c.query(
         `update cad_grades set grades_planejadas = grades_reais, grade_total_planejada = grade_total_real where cad_id=$1`,
@@ -468,7 +521,7 @@ describe.skipIf(!hasDb)(
     it("Pós ativo: desmarcar o Pós (Pré segue confirmado) também rebaixa o Direcionamento separado", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c, 3);
+        const s = await cadRevenda(c, 3);
         await confirmarCq(c, s, 5);
         const cat = await um<{ id: string }>(
           c,
@@ -644,7 +697,7 @@ describe.skipIf(!hasDb)(
     it("PCP zera com o modelo LANÇADO e Direcionamento separado → CQ pendente → lançado=false + #Erro lancamentos; Direcionamento pendente + #Erro", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c);
+        const s = await cadRevenda(c);
         const { catId, blocoId } = await criarFonte(c, s, 10);
         await confirmarCq(c, s, 10);
         const loja = await um<{ id: string } | undefined>(
@@ -696,6 +749,7 @@ describe.skipIf(!hasDb)(
       await withTx(async (c) => {
         await comoUsuario(c);
         const m = await cadDuasVariantes(c);
+        await comoRevenda(c, m.cadId);
         const [a, b] = m.v;
         const cat = await um<{ id: string }>(
           c,
@@ -759,7 +813,7 @@ describe.skipIf(!hasDb)(
     it("Pós JÁ pendente: PCP zera → Pré vai a pendente, Pós continua pendente (confirmado_pos_at intocado) + #Erro 'cq'", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c);
+        const s = await cadRevenda(c);
         const { catId, blocoId } = await criarFonte(c, s, 10);
         await confirmarCq(c, s, 10);
         await c.query(
@@ -792,7 +846,7 @@ describe.skipIf(!hasDb)(
     it("desmarcar o Pós com bloco pós-costura de ativo NULL → Direcionamento separado vai a pendente + #Erro", async () => {
       await withTx(async (c) => {
         await comoUsuario(c);
-        const s = await cadLimpo(c, 4);
+        const s = await cadRevenda(c, 4);
         await confirmarCq(c, s, 5);
         const cat = await um<{ id: string }>(
           c,

@@ -16,6 +16,7 @@ import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicaLacrado, lacradoViva, voltaLacradoDepoisDe, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
 import { aplicarArquivo } from "./mig-txn";
+import { liberaConfirmarCq } from "./exp-trava-palco";
 import { aplicarAoModeloAposentado } from "./e2-grade-helpers"; // E2 T5 (999750): pino "ANTES ou DEPOIS" do nucleo do Aplicar ao modelo
 import { revenda } from "./integracao-helpers";
 
@@ -866,6 +867,13 @@ describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela
         expect(await ctids(c, lc.m)).toEqual(ct0);
         expect(await lacradoDe(c, lc.m)).toBe(true);
       };
+      // Deploy F (71o): o INTERNO so confirma o CQ com o pre finalizado. Palco: 1 servico ate a costura (Bordado, que nao e a fonte de confeccao) ja entregue e recebido,
+      // o card enviado e o corte enviado (`liberaConfirmarCq`). O assunto do teste (grade REAL livre no lacrado) segue o mesmo.
+      await semJwt(c, async () => {
+        const catPre = (await um<{ id: string }>(c, `INSERT INTO public.categorias_terceirizado (tenant_id, nome, ativo) VALUES ($1, 'LT Bordado pre', true) RETURNING id`, [T])).id;
+        await c.query(`INSERT INTO public.producao_terceirizados (cad_id, tenant_id, categoria_terceirizado_id, ativo, quantidade_enviada, quantidade_recebida) VALUES ($1, $2, $3, true, 4, 3)`, [cadId, T, catPre]);
+      });
+      await liberaConfirmarCq(c, cadId);
       // CQ: confirma recebendo 3 onde a planejada e 4 (real != planejada)
       const rq = sucesso(await chama(c, U.ed, `SELECT public.salvar_cq($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb, true) AS r`, [
         cadId,

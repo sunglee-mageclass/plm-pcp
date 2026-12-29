@@ -8,9 +8,13 @@
 //                                                  (RPC reprocessar_faltas_corte, só admin, por loja)
 // Txn revertida (BEGIN…ROLLBACK): nada é gravado. Fixture ausente = FALHA (nunca passa calado). Testes de 2 conexões: só
 // na cópia local.
+// Deploy F (71o, migration 20261231999930): produto INTERNO com o recebimento confirmado trava as etapas anteriores (`exp_recebimento_confirmado:`)
+// e so confirma com o pre finalizado (`exp_pre_nao_finalizado:`). Palco: `liberaConfirmarCq` (interno) / REVENDA onde o assunto nao depende da origem /
+// fixture que nao seja interno confirmado onde o teste so quer a 2a conexao esperando. Nenhuma conferencia foi afrouxada.
 import { describe, it, expect } from "vitest";
 import { Client } from "pg";
-import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, dbUrl, ehBancoLocal } from "./db";
+import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, dbUrl, ehBancoLocal, semJwt } from "./db";
+import { liberaConfirmarCq } from "./exp-trava-palco";
 import { mensagemErro } from "@/lib/erro-mensagem";
 
 const TAM = "38";
@@ -63,6 +67,13 @@ async function cadLimpo(c: Client, pular = 0): Promise<Setup> {
   return { cadId: cad.cad_id, modeloId: cad.modelo_id, vnum: cad.vnum, vid: cad.vid };
 }
 
+/** O mesmo produto como REVENDA (a trava da Expedicao so vale para interno). */
+async function comoRevenda(c: Client, cadId: string): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("UPDATE public.modelos SET origem = 'revenda' WHERE id = (SELECT modelo_id FROM public.cad WHERE id = $1)", [cadId]);
+  });
+}
+
 async function criarFonte(
   c: Client,
   s: Setup,
@@ -94,6 +105,7 @@ async function criarFonte(
 }
 
 async function confirmarCq(c: Client, s: Setup, n: number) {
+  await liberaConfirmarCq(c, s.cadId); // interno: card enviado, corte enviado, servicos ate a costura com data de entrega; revenda: nao muda nada
   const variantes = JSON.stringify([
     { variante_numero: s.vnum, etapa: "recebimento", grades: { [TAM]: n }, grade_total: n },
   ]);
@@ -295,9 +307,13 @@ describe.skipIf(!hasDb)("L6 prod #11 — producao_terceirizados.ativo NOT NULL",
                 (select attnum from pg_attribute where attrelid='public.producao_terceirizados'::regclass and attname='ativo')) d`,
       );
       expect(com.d ?? "").toMatch(/^leves_l6:not_null/);
+      // (Deploy F) o gatilho da trava dispara ANTES do NOT NULL: o bloco tem de ser de um produto que nao seja INTERNO com o recebimento confirmado
       const bloco = await um<{ id: string } | undefined>(
         c,
-        `select id from producao_terceirizados limit 1`,
+        `select pt.id from producao_terceirizados pt
+          where not exists (select 1 from controle_qualidade q join cad c on c.id = q.cad_id join modelos m on m.id = c.modelo_id
+                             where q.cad_id = pt.cad_id and q.status = 'confirmado' and coalesce(m.origem, 'interno') not in ('revenda', 'importado'))
+          limit 1`,
       );
       if (!bloco) throw new Error("fixture ausente: nenhum bloco de servico na copia");
       const e = await erroDe(c, `update producao_terceirizados set ativo = null where id=$1`, [
@@ -314,6 +330,7 @@ describe.skipIf(!hasDb)("L6 R13 Pós [C1] — vale pelo STATUS FINAL (_salvar_cq
     await withTx(async (c) => {
       await comoUsuario(c);
       const s = await cadLimpo(c);
+      await comoRevenda(c, s.cadId); // sem servico o INTERNO nao confirma (E3); o assunto (Pos C1) nao depende da origem
       await confirmarCq(c, s, 5);
       const pt = (
         await um<{ id: string }>(
@@ -783,6 +800,17 @@ async function fixtureCadCqBloco(c: Client): Promise<string> {
   return fx.cad_id;
 }
 
+/** (Deploy F) O cad e de um INTERNO com o recebimento confirmado? Entao o gatilho dos servicos recusa o Reverter chamado direto no _core (`exp_recebimento_confirmado:`; o Reverter da tela ja e recusado antes, no wrapper). */
+async function internoConfirmado(a: Client, cadId: string): Promise<boolean> {
+  const r = await um<{ b: boolean }>(
+    a,
+    `select exists (select 1 from controle_qualidade q join cad c on c.id = q.cad_id join modelos m on m.id = c.modelo_id
+                     where q.cad_id = $1 and q.status = 'confirmado' and coalesce(m.origem, 'interno') not in ('revenda', 'importado')) as b`,
+    [cadId],
+  );
+  return r.b;
+}
+
 async function esperarTrava(
   a: Client,
   pid: number,
@@ -865,8 +893,8 @@ describe.skipIf(!hasDb || !ehBancoLocal())(
         await b.query("SET LOCAL lock_timeout = '5000ms'");
         const bPid = (await um<{ pid: number }>(b, `select pg_backend_pid() pid`)).pid;
         const rev = b.query(`select public._reverter_corte_tecido_core($1)`, [cadId]).then(
-          () => ({ ok: true as const, code: "" }),
-          (e: { code?: string }) => ({ ok: false as const, code: String(e.code) }),
+          () => ({ ok: true as const, code: "", msg: "" }),
+          (e: { code?: string; message?: string }) => ({ ok: false as const, code: String(e.code), msg: String(e.message) }),
         );
         const w = await esperarTrava(a, bPid);
         expect(w.tipo).toBe("Lock");
@@ -877,7 +905,14 @@ describe.skipIf(!hasDb || !ehBancoLocal())(
         await a.query("ROLLBACK"); // o PCP termina → o Reverter segue sozinho
         const res = await rev;
         expect(res.code).not.toBe("40P01");
-        expect(res).toEqual({ ok: true, code: "" });
+        // (Deploy F) o cad da fixture pode ser de um INTERNO com o recebimento confirmado: ai o Reverter, depois de esperar o PCP, termina na RECUSA da trava (nao em deadlock)
+        if (await internoConfirmado(a, cadId)) {
+          expect(res.ok).toBe(false);
+          expect(res.code).toBe("P0001");
+          expect(res.msg).toMatch(/^exp_recebimento_confirmado:/);
+        } else {
+          expect(res).toEqual({ ok: true, code: "", msg: "" });
+        }
       } finally {
         await a.query("ROLLBACK").catch(() => undefined);
         await b.query("ROLLBACK").catch(() => undefined);

@@ -9,6 +9,12 @@
  *
  * Cada `it` roda em `withTx` (BEGIN...ROLLBACK): nada fica gravado. A frente e aplicada DENTRO da transacao quando ainda nao esta viva (`aplicaCqPcp`).
  * A UNICA excecao e `concorrencia_portao`: 3 conexoes REAIS (commit de verdade) na copia local, que exige a 999920 JA aplicada no `postgres` e limpa tudo o que gravou.
+ *
+ * Deploy F (71o, migration 20261231999930 - trava das etapas anteriores): num produto INTERNO com a Expedicao confirmada o PCP nao inclui, nao troca de categoria nem
+ * zera servico ATE a costura (`exp_recebimento_confirmado:`); pos-costura segue livre. O palco dos casos que mexem em servico ate a costura com a Expedicao confirmada
+ * passou a ser a REVENDA (onde o caminho antigo vive e os 5 gatilhos da 999920 seguem de guarda); o INTERNO tem os casos `*_interno_*` (servicos montados ANTES de a
+ * Expedicao ser confirmada, `preConfirma`). Nenhuma conferencia da trava foi afrouxada.
+ *
  * Rodar UM arquivo por vez, com caminho literal:
  *   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/cq-pcp-rebaixa.test.ts --no-file-parallelism
  */
@@ -95,11 +101,17 @@ async function criaD(c: Client): Promise<{ id: string; nome: string }> {
  */
 async function cena(
   fn: (x: Cena) => Promise<void>,
-  o: { origem?: "interno" | "revenda" | "importado"; confirmar?: boolean | "rascunho"; antes?: (x: Cena) => Promise<void> } = {},
+  o: {
+    origem?: "interno" | "revenda" | "importado";
+    confirmar?: boolean | "rascunho";
+    antes?: (x: Cena) => Promise<void>;
+    /** (Deploy F) o palco nasce com a Expedicao PENDENTE, `antes` monta os servicos e SO ENTAO a Expedicao e confirmada (UPDATE direto, como a Expedicao deixa): o INTERNO nao aceita servico novo com ela confirmada */
+    preConfirma?: boolean;
+  } = {},
 ): Promise<void> {
   await withTx(async (c) => {
     await aplicaCqPcp(c);
-    const p = await palcoCqPcp(c, { origem: o.origem });
+    const p = await palcoCqPcp(c, { origem: o.origem, expedicao: o.preConfirma ? "pendente" : "confirmada" });
     const d = await criaD(c);
     const como: Cena["como"] = (quem, f) => comoUsuario(c, quem, f);
     const x: Cena = {
@@ -149,6 +161,11 @@ async function cena(
       liberado: async () => (await um<{ l: boolean }>(c, "SELECT public._cq_liberado($1) AS l", [p.cadId])).l,
     };
     if (o.antes) await o.antes(x);
+    if (o.preConfirma) {
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.controle_qualidade SET status = 'confirmado' WHERE cad_id = $1", [p.cadId]);
+      });
+    }
     if (o.confirmar !== false) {
       await como(p.editor, () => c.query("SELECT public.salvar_cq_pcp($1, $2::jsonb, $3, NULL)", [p.modeloId, JSON.stringify(LINHAS), o.confirmar !== "rascunho"]));
     }
@@ -225,10 +242,41 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
         },
         {
           // a fonte de confeccao (nome com 'oficina') destrinchada, com 10 recebidas: o primeiro Salvar nao zera nada
+          // (Deploy F) REVENDA: num interno com a Expedicao confirmada o PCP nao zera mais a grade (ver `caminho_pcp_zera_grade_interno_recusado`)
+          origem: "revenda",
           antes: async (x) => {
             const catId = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST Oficina ${randomUUID().slice(0, 8)}`])).id;
             await x.salvaServicos([{ categoria_terceirizado_id: catId, ativo: true, detalhado: true, grade_detalhe: { [randomUUID()]: { "38": { recebida: 10, defeito: 0 } } } }]);
             expect((await um<{ s: string }>(x.c, "SELECT status AS s FROM public.controle_qualidade WHERE cad_id = $1", [x.p.cadId])).s, "10 recebidas: a Expedicao fica confirmada").toBe("confirmado");
+          },
+        },
+      ),
+    T_MAX,
+  );
+
+  it(
+    "caminho_pcp_zera_grade_interno_recusado: INTERNO com a Expedicao confirmada, o PCP zerar a grade e RECUSADO (exp_recebimento_confirmado:) e nada muda",
+    () =>
+      cena(
+        async (x) => {
+          const antes = (await x.cq())!;
+          const b = (await um<{ id: string; categoria_terceirizado_id: string }>(x.c, "SELECT id, categoria_terceirizado_id FROM public.producao_terceirizados WHERE cad_id = $1", [x.p.cadId]))!;
+          await falha(
+            x.salvaServicos([{ id: b.id, categoria_terceirizado_id: b.categoria_terceirizado_id, ativo: true, detalhado: true, grade_detalhe: { [randomUUID()]: { "38": { recebida: 0, defeito: 0 } } } }]),
+            /^exp_recebimento_confirmado:/,
+            "P0001",
+          );
+          expect((await um<{ s: string }>(x.c, "SELECT status AS s FROM public.controle_qualidade WHERE cad_id = $1", [x.p.cadId])).s, "a Expedicao segue confirmada").toBe("confirmado");
+          const dep = (await x.cq())!;
+          expect(dep.status).toBe("confirmado");
+          expect(dep.rev).toBe(antes.rev);
+          expect(await x.motivo()).toHaveLength(0);
+        },
+        {
+          preConfirma: true,
+          antes: async (x) => {
+            const catId = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST Oficina ${randomUUID().slice(0, 8)}`])).id;
+            await x.salvaServicos([{ categoria_terceirizado_id: catId, ativo: true, detalhado: true, grade_detalhe: { [randomUUID()]: { "38": { recebida: 10, defeito: 0 } } } }]);
           },
         },
       ),
@@ -268,6 +316,7 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect(await x.motivo()).toHaveLength(1);
         },
         {
+          preConfirma: true, // INTERNO: o servico de hoje nasce antes da Expedicao confirmada; o pos-costura novo segue livre para o PCP
           antes: async (x) => {
             hoje = await x.bloco({ pos: false, ativo: true });
             catPos = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'pos_costura') RETURNING id", [T, `ITEST pos ${randomUUID().slice(0, 8)}`])).id;
@@ -310,6 +359,36 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           await esperaRebaixado(x, antes);
         },
         {
+          // (Deploy F) REVENDA: num interno confirmado o PCP nao troca o servico ate a costura de categoria (ver `caminho_servico_troca_categoria_interno_recusada`)
+          origem: "revenda",
+          antes: async (x) => {
+            pre = await x.bloco({ pos: false, ativo: true });
+            catPos = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'pos_costura') RETURNING id", [T, `ITEST pos ${randomUUID().slice(0, 8)}`])).id;
+          },
+        },
+      );
+    },
+    T_MAX,
+  );
+
+  it(
+    "caminho_servico_troca_categoria_interno_recusada: INTERNO com a Expedicao confirmada, mandar o servico ate a costura para uma categoria pos-costura e RECUSADO e nada muda (CQ do PCP segue confirmado)",
+    () => {
+      let pre: Bloco;
+      let catPos: string;
+      return cena(
+        async (x) => {
+          const antes = (await x.cq())!;
+          expect(await x.liberado()).toBe(true);
+          await falha(x.salvaServicos([{ id: pre.id, categoria_terceirizado_id: catPos, ativo: true }]), /^exp_recebimento_confirmado:/, "P0001");
+          expect(await x.liberado(), "nada mudou").toBe(true);
+          expect((await um<{ c: string }>(x.c, "SELECT categoria_terceirizado_id AS c FROM public.producao_terceirizados WHERE id = $1", [pre.id])).c).toBe(pre.catId);
+          const dep = (await x.cq())!;
+          expect(dep.status).toBe("confirmado");
+          expect(dep.rev).toBe(antes.rev);
+        },
+        {
+          preConfirma: true,
           antes: async (x) => {
             pre = await x.bloco({ pos: false, ativo: true });
             catPos = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'pos_costura') RETURNING id", [T, `ITEST pos ${randomUUID().slice(0, 8)}`])).id;
@@ -361,6 +440,7 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect(await x.motivo()).toHaveLength(1);
         },
         {
+          preConfirma: true, // INTERNO: o servico nasce antes da Expedicao confirmada; a etapa dele vira pos-costura no cadastro (fora da trava)
           antes: async (x) => {
             pre = await x.bloco({ pos: false, ativo: true });
             catPos2 = (await um<{ id: string }>(x.c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'pos_costura') RETURNING id", [T, `ITEST pos2 ${randomUUID().slice(0, 8)}`])).id;
@@ -395,6 +475,8 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect((await x.todas()).length, "0 linha nova de Auditoria").toBe(logAntes);
         },
         {
+          // (Deploy F) REVENDA: num interno confirmado nem servico novo ate a costura entra mais (a trava recusa)
+          origem: "revenda",
           antes: async (x) => {
             pre = await x.bloco({ pos: false, ativo: true });
             await x.bloco({ pos: true, ativo: false });
@@ -420,7 +502,7 @@ describe.skipIf(!RODA)("cq-pcp-rebaixa (I4, opcao A): Expedicao desfeita devolve
           expect(dep.rev).toBe(antes.rev);
           expect(await x.motivo()).toHaveLength(0);
         },
-        { antes: async (x) => void (pre = await x.bloco({ pos: false, ativo: true })) },
+        { preConfirma: true, antes: async (x) => void (pre = await x.bloco({ pos: false, ativo: true })) },
       );
     },
     T_MAX,

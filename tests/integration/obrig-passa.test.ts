@@ -16,6 +16,7 @@ import { GRADE_6 } from "../fixtures/grade-unica-casos";
 import { chama, sucesso, semeiaMural } from "./mural-helpers";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_FILA, T, U_SUPER, criarCadastros, criarCardComprado, criarCard, criarServico, darVerCustos, entraComo, ligaModulosComprados, obrigViva, prepararLoja, produtoDoCard, rpc, tabelaProduto } from "./obrig-helpers";
+import { liberaConfirmarCq } from "./exp-trava-palco";
 
 const RODA = hasDb && ehBancoLocal();
 const MIGS = ["supabase/migrations/20261231995000_obrig_trava_rpcs.sql", "supabase/migrations/20261231995500_obrig_trava_pa_pi.sql", "supabase/migrations/20261231995700_obrig_portas_criacao.sql"];
@@ -323,6 +324,7 @@ describe.skipIf(!RODA)("obrig-passa — funcional (Task 4): CQ, Plan. Tecido, tr
       const blocos = JSON.stringify([{ categoria_terceirizado_id: cat, ativo: true, detalhado: true, grade_detalhe: { [cad.vid]: { [TAM]: { cortada: 12, enviada: 11, recebida: 10, defeito: 0 } } } }]);
       await c.query("SELECT public.salvar_terceirizados($1::uuid, $2::jsonb, NULL)", [cad.cad_id, blocos]);
       expect((await um<{ f: string | null }>(c, "SELECT public._resolver_fonte_confeccao($1::uuid) AS f", [cad.cad_id])).f, "o bloco criado virou bloco-fonte").not.toBeNull();
+      await liberaConfirmarCq(c, cad.cad_id); // Deploy F (999930): a passagem para confirmado exige card enviado, corte enviado e servico ate a costura finalizado
       await pendente(c, cad.modelo_id);
       await controleDireto(c, cad.modelo_id);
       const variantes = JSON.stringify([{ variante_numero: cad.vnum, etapa: "recebimento", grades: { [TAM]: 10 }, grade_total: 10 }]);
