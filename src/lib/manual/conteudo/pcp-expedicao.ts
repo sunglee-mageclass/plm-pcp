@@ -301,7 +301,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Abra PCP › CQ. A lista mostra os produtos recebidos na Expedição, separados em Pendente e Confirmado.",
           "Procure pela lupa (por REF ou nome), escolha em “Agrupar por” como quer ver a lista (Pendente × Confirmado, Por tecido, os dois juntos ou Sem agrupar) e use o botão de filtros (Coleção, Subcoleção, Lançamento, Categoria e Subcategoria).",
-          "Clique na linha do produto. Ele abre num painel lateral chamado “Medidas da Peça”, com o nome, a REF, a referência do molde, a proporção e a Grade Real.",
+          "Clique na linha do produto. Ele abre num painel lateral chamado “Medidas da Peça”, com o nome, a REF, a referência do molde e a Grade Real. A proporção por tamanho é a primeira linha da Grade Real, logo abaixo dos títulos e acima das cores (nos acessórios, que têm um tamanho só, ela não aparece).",
         ] },
       ] },
       { campo: "preencher", rotulo: "Preencher as medidas", ajuda: [

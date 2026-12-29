@@ -321,6 +321,20 @@ export function proporcaoLegivel(proporcoes: unknown, tamanhoTipo: string | null
   return partes.length ? partes.join(" · ") : "—";
 }
 
+/** O peso de cada COLUNA da Grade Real, pela chave cheia ("36|P"), para a linha "Proporção" da tabela: o mesmo peso de `proporcaoLegivel` (`pesoDe`: número > 0, texto numérico vale, 2 casas).
+ *  Coluna sem peso não entra no mapa (a tela mostra "—"); chave da proporção que não é coluna fica de fora; `proporcoes` nulo, array ou que não é objeto = `{}`. Só chave PRÓPRIA do objeto conta. */
+export function proporcaoPorColuna(proporcoes: unknown, colunas: readonly string[]): Record<string, number> {
+  if (!proporcoes || typeof proporcoes !== "object" || Array.isArray(proporcoes)) return {};
+  const mapa = proporcoes as Record<string, unknown>;
+  const pesos: [string, number][] = [];
+  for (const coluna of new Set(colunas)) {
+    if (!Object.prototype.hasOwnProperty.call(mapa, coluna)) continue;
+    const peso = pesoDe(mapa[coluna]);
+    if (peso > 0) pesos.push([coluna, peso]);
+  }
+  return Object.fromEntries(pesos);
+}
+
 /** Há pelo menos uma medida em alguma linha? `cm = 0` conta (igual ao servidor); célula vazia não. */
 export function temAlgumaMedida(linhas: CqPcpLinha[]): boolean {
   return linhas.some((l) => l.medidas.some((m) => temCm(m.cm)));
