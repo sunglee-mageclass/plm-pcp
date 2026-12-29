@@ -229,6 +229,10 @@ export const PAGES_CATALOG: ModuleDef[] = [
       // de obra" é lido como assunto de PCP/Serviços, mesmo a ação acontecendo no Planejamento).
       { key: "producao_servico_aprovacao", label: "Aprovação de mão de obra", soEdicao: true },
       { key: "producao_oficina", label: "Oficina" },
+      // CQ do PCP (Deploy F, dez/2026): as medidas da peça DEPOIS do recebimento na Expedição. Permissão PRÓPRIA (Ver/Editar; quem edita preenche, confirma e reabre) e página que NASCE FECHADA:
+      // nenhum papel padrão a recebe e a migration não dá linha a ninguém (o admin da loja concede, como no Mural). NÃO é o antigo "CQ" que virou "Expedição" (`producao_cq`, `/expedicao/cq`):
+      // chave, rota e rótulo próprios. O servidor confere a MESMA chave (`user_can_view`/Editar) nas RPCs `salvar_cq_pcp` e `reabrir_cq_pcp`. `gate: "producao"` = o portão de módulo das RPCs.
+      { key: "producao_cq_pcp", label: "CQ", description: "Medidas da peça depois do recebimento na Expedição.", gate: "producao" },
       // Etapas PL (Fase 2, Task 1) — quadro de PL dentro do hub PCP; opt-in (gate próprio,
       // igual a produto_acabado dentro de criacao/entrada_saida).
       { key: "producao_etapas", label: "Etapas", gate: "etapas_pl" },

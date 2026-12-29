@@ -4,7 +4,7 @@
 import {
   BarChart3, ClipboardList, Package, Palette, Factory, DollarSign, Target,
   Tags, Users, Building2, Layers, Scissors, Boxes, ShoppingCart, AlertTriangle, Tag, MapPin,
-  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, ScrollText, type LucideIcon,
+  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, ScrollText, Ruler, type LucideIcon,
 } from "lucide-react";
 import type { ModuleDef } from "@/lib/permissions-catalog";
 // PAGE_ICONS de produto_acabado (revenda) usa Package (planejador) e ShoppingCart (OC) —
@@ -59,6 +59,7 @@ export const PAGE_URLS: Record<string, string> = {
   // PAGE_URLS como cards do hub / sub-itens da sidebar, igual às demais páginas de setor.
   // Oficina e CAD são acessados dentro de outras telas — também sem item próprio na navegação.
   producao_terceirizados: "/pcp/servicos",
+  producao_cq_pcp: "/pcp/cq", // CQ do PCP (medidas da peça; chave PRÓPRIA, NÃO é o `producao_cq` abaixo, que é a "Expedição")
   producao_etapas: "/pcp/etapas",
   producao_cq: "/expedicao/cq",
   producao_direcionamento: "/expedicao/direcionamento",
@@ -91,6 +92,7 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
   criacao_desenvolvimento: Hammer,
   criacao_armario: LayoutGrid,
   producao_terceirizados: Factory,
+  producao_cq_pcp: Ruler,
   producao_etapas: ListChecks,
   producao_cq: CheckCircle2,
   producao_direcionamento: Split,
