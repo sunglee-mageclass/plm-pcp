@@ -6,6 +6,7 @@ import { VersaoBadge } from "@/components/shared/VersaoBadge";
 import type { ModeloDoCq } from "@/hooks/useCqPcpLista";
 import type { CqPcpItem } from "@/lib/cq-pcp";
 import type { GradeRealPorCor } from "@/lib/cq-pcp-ficha";
+import { ColunasFicha, LARGURA_COLUNA_TOTAL_REM, larguraDaTabelaRem } from "./ColunasFicha";
 
 const qtd = (n: number): string => n.toLocaleString("pt-BR");
 
@@ -53,35 +54,37 @@ export function Cabecalho({
         {grade.linhas.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sem grade real registrada.</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-sm" aria-label="Grade Real por cor e tamanho">
+          // Alinhamento (pedido do dono na prévia): títulos e números CENTRALIZADOS, "Cor" à esquerda, e as MESMAS larguras de coluna da tabela de Medidas (`ColunasFicha`, layout fixo): o tamanho daqui fica em cima do tamanho de lá.
+          <div className="w-fit max-w-full overflow-x-auto rounded-md border">
+            <table className="table-fixed text-sm" style={{ width: `${larguraDaTabelaRem(colunas.length, LARGURA_COLUNA_TOTAL_REM)}rem` }} aria-label="Grade Real por cor e tamanho">
+              <ColunasFicha tamanhos={colunas.length} finalRem={LARGURA_COLUNA_TOTAL_REM} />
               <thead className="bg-muted/50 text-left">
                 <tr>
-                  <th className="px-3 py-1.5 font-medium">Cor</th>
+                  <th className="px-3 py-1.5 text-left font-medium">Cor</th>
                   {colunas.map((t) => (
-                    <th key={t} className="px-3 py-1.5 text-right font-medium">{rotuloTam(t)}</th>
+                    <th key={t} className="px-2 py-1.5 text-center font-medium">{rotuloTam(t)}</th>
                   ))}
-                  <th className="px-3 py-1.5 text-right font-medium">Total</th>
+                  <th className="px-2 py-1.5 text-center font-medium">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {grade.linhas.map((l) => (
                   <tr key={l.numero} className="border-t">
-                    <td className="px-3 py-1.5">{l.rotulo}</td>
+                    <td className="px-3 py-1.5 text-left">{l.rotulo}</td>
                     {colunas.map((t) => (
-                      <td key={t} className="px-3 py-1.5 text-right tabular-nums">{l.grades[t] ? qtd(l.grades[t]) : "—"}</td>
+                      <td key={t} className="px-2 py-1.5 text-center tabular-nums">{l.grades[t] ? qtd(l.grades[t]) : "—"}</td>
                     ))}
-                    <td className="px-3 py-1.5 text-right font-medium tabular-nums">{qtd(l.total)}</td>
+                    <td className="px-2 py-1.5 text-center font-medium tabular-nums">{qtd(l.total)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t bg-muted/30 font-medium">
-                  <td className="px-3 py-1.5">Total</td>
+                  <td className="px-3 py-1.5 text-left">Total</td>
                   {colunas.map((t) => (
-                    <td key={t} className="px-3 py-1.5 text-right tabular-nums">{grade.porTamanho[t] ? qtd(grade.porTamanho[t]) : "—"}</td>
+                    <td key={t} className="px-2 py-1.5 text-center tabular-nums">{grade.porTamanho[t] ? qtd(grade.porTamanho[t]) : "—"}</td>
                   ))}
-                  <td className="px-3 py-1.5 text-right tabular-nums" data-total-geral="">{qtd(grade.total)}</td>
+                  <td className="px-2 py-1.5 text-center tabular-nums" data-total-geral="">{qtd(grade.total)}</td>
                 </tr>
               </tfoot>
             </table>

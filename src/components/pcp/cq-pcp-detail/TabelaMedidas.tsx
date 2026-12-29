@@ -5,6 +5,8 @@
 //  • cada célula de medida leva `data-colab-path` (`caminhoColabDaCelula`): é por ele que o anel de presença e as setas ao vivo (Tarefa 15) acham a MESMA célula na tela de outra pessoa. Linha padrão = `cq:<chave>:<tamanho>`
 //    (a chave é fixa e pública: `busto`, `cintura`…); linha MANUAL = `cq:m<n>:<tamanho>`, `n` = a posição entre as linhas manuais (1, 2, 3…). O nome que a pessoa digitou NUNCA entra em caminho nenhum. Limite aceito: quem
 //    remove uma linha manual sem salvar desloca as seguintes só na própria tela, e o anel/seta dos outros pode cair na vizinha (só visual).
+//  • alinhamento (pedido do dono na prévia): título do tamanho, célula e número do campo CENTRALIZADOS; "Medida" e o nome da linha à esquerda e fixos. As larguras das colunas são as MESMAS da Grade Real (`ColunasFicha`, layout fixo),
+//    para o "PPP" daqui ficar exatamente embaixo do "PPP" de lá.
 //  • o campo do nome de uma linha manual tem rótulo ESTÁVEL ("Nome da linha manual N", pela posição entre as manuais): o rótulo antigo trazia o nome digitado e mudava a cada tecla.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -13,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { CQ_PCP_LIMITES } from "@/lib/cq-pcp";
 import { chaveDaCelula, type LinhaEdit } from "@/lib/cq-pcp-ficha";
 import { cn } from "@/lib/utils";
+import { ColunasFicha, LARGURA_COLUNA_REMOVER_REM, larguraDaTabelaRem } from "./ColunasFicha";
 
 /** O caminho colaborativo de uma célula (único na tela): linha padrão = a chave fixa dela; linha manual (`posicaoManual` = 1, 2, 3… entre as manuais) = `m<n>`, nunca o nome nem o slug do nome. */
 export const caminhoColabDaCelula = (chave: string, tam: string, posicaoManual: number | null): string =>
@@ -67,13 +70,14 @@ export function TabelaMedidas({
     <section aria-label="Medidas da Peça" className="space-y-2">
       <h3 className="text-sm font-semibold">Medidas da Peça (cm)</h3>
       <fieldset disabled={travado} className="m-0 min-w-0 space-y-2 border-0 p-0">
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
+        <div className="w-fit max-w-full overflow-x-auto rounded-md border">
+          <table className="table-fixed text-sm" style={{ width: `${larguraDaTabelaRem(colunas.length, editaLinhas ? LARGURA_COLUNA_REMOVER_REM : 0)}rem` }}>
+            <ColunasFicha tamanhos={colunas.length} finalRem={editaLinhas ? LARGURA_COLUNA_REMOVER_REM : null} />
             <thead className="bg-muted/50 text-left">
               <tr>
-                <th scope="col" className="sticky left-0 z-10 min-w-[10rem] bg-muted px-3 py-1.5 font-medium">Medida</th>
+                <th scope="col" className="sticky left-0 z-10 bg-muted px-3 py-1.5 text-left font-medium">Medida</th>
                 {colunas.map((t) => (
-                  <th key={t} scope="col" className="px-2 py-1.5 text-right font-medium">{rotuloTam(t)}</th>
+                  <th key={t} scope="col" className="px-2 py-1.5 text-center font-medium">{rotuloTam(t)}</th>
                 ))}
                 {editaLinhas && <th scope="col" className="w-10 px-1 py-1.5"><span className="sr-only">Remover</span></th>}
               </tr>
@@ -109,7 +113,7 @@ export function TabelaMedidas({
                     {colunas.map((t) => {
                       const invalida = invalidas.has(chaveDaCelula(l.chave, t));
                       return (
-                        <td key={t} className="px-1 py-1 text-right">
+                        <td key={t} className="px-1 py-1 text-center">
                           <Input
                             inputMode="decimal"
                             autoComplete="off"
@@ -121,7 +125,7 @@ export function TabelaMedidas({
                             aria-invalid={invalida || undefined}
                             aria-describedby={invalida ? ID_AVISO_CELULA_INVALIDA : undefined}
                             title={invalida ? TEXTO_CELULA_INVALIDA : undefined}
-                            className={cn("h-9 w-20 text-right tabular-nums", invalida && "border-destructive focus-visible:ring-destructive")}
+                            className={cn("mx-auto h-9 w-20 text-center tabular-nums", invalida && "border-destructive focus-visible:ring-destructive")}
                           />
                         </td>
                       );

@@ -294,6 +294,84 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     expect(valorDe("Referência do molde")).toBe("—");
     expect(valorDe("Proporção")).toBe("P:1 · M:2");
   });
+
+  // Ajuste da prévia do dono ("tanto a grade real tanto as medidas estão todas desalinhadas"): títulos, campos e números dos tamanhos CENTRALIZADOS e as duas tabelas com as MESMAS larguras de coluna.
+  // O happy-dom não faz layout: o que se confere são as classes de alinhamento e as larguras declaradas no `<colgroup>` (o que o navegador usa com `table-fixed`).
+  const gradeRealTabela = () => dialogo().querySelector<HTMLTableElement>('table[aria-label="Grade Real por cor e tamanho"]')!;
+  const medidasTabela = () => tabela().querySelector<HTMLTableElement>("table")!;
+  const larguras = (t: HTMLTableElement) => Array.from(t.querySelectorAll<HTMLElement>("colgroup > col")).map((c) => c.style.width);
+  const centraliza = (el: Element) => el.classList.contains("text-center") && !el.classList.contains("text-right") && !el.classList.contains("text-left");
+
+  it("alinhamento (Medidas): título do tamanho, célula e número do campo CENTRALIZADOS; 'Medida' e o nome da linha seguem à esquerda", async () => {
+    await montar();
+    const ths = Array.from(medidasTabela().querySelectorAll("thead th"));
+    const tamanhos = ths.filter((t) => !["Medida", "Remover"].includes(t.textContent!.trim()));
+    expect(tamanhos.map((t) => t.textContent!.trim())).toEqual(["PPP", "PP", "P", "M", "G", "GG"]);
+    for (const th of tamanhos) expect(centraliza(th)).toBe(true);
+    const medida = ths.find((t) => t.textContent!.trim() === "Medida")!;
+    expect(medida.classList.contains("text-center")).toBe(false);
+    expect(medida.classList.contains("text-left")).toBe(true);
+    const campo = celula("BUSTO", "P")!;
+    expect(centraliza(campo.closest("td")!)).toBe(true); // a célula centraliza o campo...
+    expect(campo.classList.contains("mx-auto")).toBe(true); // ...e o campo (flex, w-20) se põe no meio dela
+    expect(campo.classList.contains("text-center")).toBe(true); // ...e o número fica no meio do campo
+    expect(campo.classList.contains("text-right")).toBe(false);
+    const nomeDaLinha = tabela().querySelector<HTMLElement>("tbody tr[data-linha] th")!;
+    expect(nomeDaLinha.classList.contains("text-left")).toBe(true);
+    expect(nomeDaLinha.classList.contains("text-center")).toBe(false);
+  });
+
+  it("alinhamento (Grade Real): títulos dos tamanhos e 'Total', números e totais CENTRALIZADOS; 'Cor' à esquerda", async () => {
+    await montar();
+    const ths = Array.from(gradeRealTabela().querySelectorAll("thead th"));
+    const cor = ths.find((t) => t.textContent!.trim() === "Cor")!;
+    expect(cor.classList.contains("text-center")).toBe(false);
+    expect(cor.classList.contains("text-left")).toBe(true);
+    const demais = ths.filter((t) => t !== cor);
+    expect(demais.length).toBe(7); // 6 tamanhos + Total
+    for (const th of demais) expect(centraliza(th)).toBe(true);
+    const linha = gradeRealTabela().querySelector("tbody tr")!;
+    const [primeira, ...numeros] = Array.from(linha.querySelectorAll("td"));
+    expect(primeira.classList.contains("text-center")).toBe(false);
+    for (const td of numeros) expect(centraliza(td)).toBe(true);
+    const rodape = Array.from(gradeRealTabela().querySelectorAll("tfoot td"));
+    expect(rodape[0].classList.contains("text-center")).toBe(false);
+    for (const td of rodape.slice(1)) expect(centraliza(td)).toBe(true);
+  });
+
+  it("alinhamento: as duas tabelas usam a MESMA largura na 1ª coluna e a mesma, igual entre si, em cada coluna de tamanho (o PPP da Grade Real fica em cima do PPP das Medidas)", async () => {
+    await montar();
+    for (const t of [gradeRealTabela(), medidasTabela()]) expect(t.classList.contains("table-fixed")).toBe(true);
+    const grade = larguras(gradeRealTabela());
+    const medidas = larguras(medidasTabela());
+    expect(grade.length).toBe(1 + 6 + 1); // Cor + 6 tamanhos + Total
+    expect(medidas.length).toBe(1 + 6 + 1); // Medida + 6 tamanhos + remover (quem edita)
+    expect(grade[0]).not.toBe("");
+    expect(medidas[0]).toBe(grade[0]); // 1ª coluna igual nas duas
+    const tamGrade = grade.slice(1, 7);
+    const tamMedidas = medidas.slice(1, 7);
+    expect(new Set([...tamGrade, ...tamMedidas]).size).toBe(1); // as 12 colunas de tamanho têm UMA largura só
+    expect(tamGrade[0]).not.toBe("");
+    // a largura da tabela é a soma das colunas (sem `w-full`, que repartiria a sobra de cada tabela de um jeito)
+    const soma = (ls: string[]) => ls.reduce((s, l) => s + parseFloat(l), 0);
+    expect(parseFloat(gradeRealTabela().style.width)).toBeCloseTo(soma(grade), 5);
+    expect(parseFloat(medidasTabela().style.width)).toBeCloseTo(soma(medidas), 5);
+    expect(gradeRealTabela().classList.contains("w-full")).toBe(false);
+    expect(medidasTabela().classList.contains("w-full")).toBe(false);
+    // no celular a caixa continua rolando na horizontal e a 1ª coluna das Medidas segue fixa
+    expect(medidasTabela().parentElement!.classList.contains("overflow-x-auto")).toBe(true);
+    expect(gradeRealTabela().parentElement!.classList.contains("overflow-x-auto")).toBe(true);
+    expect(tabela().querySelector("tbody tr[data-linha] th")!.classList.contains("sticky")).toBe(true);
+  });
+
+  it("alinhamento (leitor): sem a coluna de remover, as colunas de tamanho das Medidas seguem com a mesma largura e no mesmo ponto da Grade Real", async () => {
+    m.edita = false;
+    await montar();
+    const grade = larguras(gradeRealTabela());
+    const medidas = larguras(medidasTabela());
+    expect(medidas.length).toBe(1 + 6); // sem remover
+    expect(medidas.slice(0, 7)).toEqual(grade.slice(0, 7));
+  });
 });
 
 // ═══════════════════════════ 2. Confirmado, leitor, acessório ═══════════════════════════
