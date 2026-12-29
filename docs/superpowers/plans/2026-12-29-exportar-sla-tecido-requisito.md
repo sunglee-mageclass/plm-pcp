@@ -13,8 +13,9 @@
 ## Global Constraints
 
 - Worktree `/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/pos-f`, branch `pos-f/integra`. Há trabalho de outra tarefa sem commit (`BarraTopoFixa`): commit SEMPRE com `git commit --only -- <arquivos>`; nunca `git stash`, nunca `git add -A`.
-- Banco: só a cópia local `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. Nunca `/tmp/dburl.txt` nem `~/.sistrama/`. Não subir servidor. O executor NÃO aplica migration na cópia: ela é testada dentro da transação do teste (molde: `tests/integration/expobr-helpers.ts` e `tests/README.md`); aplicar na cópia para a prévia é passo do coordenador.
-- Vitest: `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run <caminho literal>`, um arquivo de integração por vez.
+- Banco: só a cópia local `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. Nunca `/tmp/dburl.txt` nem `~/.sistrama/`. Não subir servidor. O executor NÃO aplica migration na cópia; aplicar na cópia para a prévia é passo do coordenador.
+- Migration nova nos testes = padrão `<FRENTE>_TXN=1` de `tests/integration/db.ts` (:255-300): helper `tests/integration/posf-helpers.ts` (molde `expobr-helpers.ts`: caminho dos arquivos, md5 DEPOIS, `posfViva`, `aplicaPosf`, `voltaPosfSePreciso`, zera as travas ao sair) registrado em `db.ts` sob `POSF_TXN=1`, que aplica `999940` e depois `999950` DENTRO da transação (a já viva na cópia é pulada; arquivo ausente = no-op). Todo teste de integração deste plano, e todo anti-drift que compara o TS com a função viva, roda com `POSF_TXN=1`.
+- Vitest: `POSF_TXN=1 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run <caminho literal>`, um arquivo de integração por vez.
 - RPC = wrapper + `_core`; `REVOKE EXECUTE … FROM PUBLIC, anon, authenticated` no `_core` (invariante 9). `RAISE` só ASCII.
 - Migration nova numerada DEPOIS de `20261231999930`: `20261231999940` (kanban) e `20261231999950` (SLA). Confira que os dois números estão livres antes de criar.
 - Função redefinida: guarda por md5 de `pg_get_functiondef` (aceita só ANTES ou DEPOIS), md5 ANTES/DEPOIS no cabeçalho, pós-condição que confere o DEPOIS. Volta em `supabase/rollback/`: `_down` (devolve o texto de antes) e `_down_drop` (apaga gatilho/função nova; opcional, horário calmo).
@@ -46,6 +47,7 @@ Revisão: banco, revisor forte.
 - Modify: `src/lib/corvo/alvos.ts`, `src/lib/corvo/permissao.ts`, `src/components/planejamento/planejamento-detail/ficha/selos-secoes.ts`
 - Modify: `src/components/desenvolvimento/modelo-detail/ModeloAjustesProvaSection.tsx` (invalidação)
 - Modify: `src/lib/manual/conteudo/criacao.ts`, `docs/regras/kanban.md`, `docs/regras/deploys-e-volta.md`
+- Create: `tests/integration/posf-helpers.ts`; Modify: `tests/integration/db.ts` (bloco `POSF_TXN`)
 - Test: `tests/integration/kanban-ajustes-prova.test.ts` (novo); atualizar `tests/integration/requisitos-pa-pi.test.ts` (61 → 62), `tests/unit/corvo-alvos.test.ts`, `tests/unit/corvo-permissao.test.ts`
 
 **Interfaces:**
@@ -53,13 +55,13 @@ Revisão: banco, revisor forte.
 - Molde de migration: `20261231910000_requisitos_kanban_todos_campos_pa_pi.sql` (gatilhos de fila :416-434) e `20261231999600_obrig_campos_integracao.sql` (guarda por md5).
 
 Valores fixos:
-- Catálogo: `{ key: "ajustes_prova_resolvidos", label: "Ajustes resolvidos", modulo: "desenvolvimento", secao: "prova", descricao: "Não há ajuste da prova em aberto. Card sem nenhum comentário também passa.", aviso: "Card com ajuste em aberto fica parado (com o kanban automático, volta) até alguém marcar “Resolver” em Ajustes na Prova." }`. Sem `requer`. NÃO entra em `REVENDA_COND_NA` nem em `_obrig_catalogo`.
+- Catálogo: `{ key: "ajustes_prova_resolvidos", label: "Ajustes resolvidos", modulo: "desenvolvimento", secao: "prova", descricao: "Não há ajuste da prova em aberto. Card sem nenhum comentário também passa.", aviso: "Card com ajuste em aberto fica parado (com o kanban automático, volta) até alguém marcar “Resolver” em Ajustes na Prova. Em card já enviado à Explosão, use “Editar” para liberar a seção." }`. Sem `requer`. NÃO entra em `REVENDA_COND_NA` nem em `_obrig_catalogo`.
 - SQL, no 2º `jsonb_build_object` do core (bloco Desenvolvimento, passa a 27 chaves): `'ajustes_prova_resolvidos', not exists (select 1 from public.modelo_prova_comentarios pc where pc.modelo_id = m.id and pc.parent_id is null and not pc.resolvido)`. É o mesmo predicado de `useProvaAbertosCount`.
 - md5 ANTES: `_avaliar_condicoes_kanban_core(uuid,uuid[])` = `bd6b4dcc35ccde8e0d3981f97f341f93`; `_corvo_mapa_permissao()` = `e898ff8e56a713f43c57f321d782c492`. O DEPOIS é o que o executor medir; vai no cabeçalho e na guarda.
 - `_corvo_mapa_permissao`: + linha `('ajustes_prova_resolvidos', '', 'qualquer', 'criacao_desenvolvimento')` (quem resolve é quem edita o Desenvolvimento: `prova_resolver` exige essa página).
 - Gatilhos novos em `public.modelo_prova_comentarios`: `trg_kanban_fila_ins`, `trg_kanban_fila_upd`, `trg_kanban_fila_del`, por STATEMENT, com tabelas de transição `novas`/`antigas`, chamando `fn_kanban_fila_por_modelo()` (a tabela tem `modelo_id`). Hoje ela só tem `trg_colab_bump`, e o bump de `modelos.rev` não enfileira.
 
-- [ ] **Step 1: Teste de integração que falha** — `tests/integration/kanban-ajustes-prova.test.ts`, transacional, com a migration aplicada na transação. Casos (nomes dos `it`):
+- [ ] **Step 1: Teste de integração que falha** — criar `posf-helpers.ts` + o bloco `POSF_TXN` em `db.ts`; `tests/integration/kanban-ajustes-prova.test.ts`, transacional. Casos (nomes dos `it`):
   - `card sem comentario = true`
   - `fio de topo aberto = false; resolvido = true; reaberto = false`
   - `resposta aberta sob fio resolvido = true` (linha com `parent_id` preenchido e `resolvido = false`)
@@ -69,14 +71,14 @@ Valores fixos:
   - `kanban automatico: coluna B exige a chave; card com fio aberto para em A; resolver leva a B; reabrir devolve a A` (molde: `tests/integration/mod-3-kanban-colecao.test.ts:341`, helpers de `equipe-kanban-helpers.ts`)
   - `mapa devolve 62 chaves e CONDICOES tem as mesmas`
   - `ida 2x; ACL; md5 DEPOIS; _down devolve os 2 md5 ANTES e os gatilhos ficam; _down_drop recusa com a ida viva; _down + _down_drop; re-ida`
-- [ ] **Step 2: Rodar e ver falhar** — `DATABASE_URL=… npx vitest run tests/integration/kanban-ajustes-prova.test.ts`. Esperado: FAIL (arquivo de migration não existe).
+- [ ] **Step 2: Rodar e ver falhar** — `POSF_TXN=1 DATABASE_URL=… npx vitest run tests/integration/kanban-ajustes-prova.test.ts`. Esperado: FAIL (arquivo de migration não existe).
 - [ ] **Step 3: Migration `999940`** — `BEGIN … COMMIT`, `lock_timeout 1500ms`; guarda md5 das 2 funções; `CREATE OR REPLACE` das 2 com o texto de hoje + o mínimo acima; os 3 `CREATE TRIGGER` idempotentes (`DROP TRIGGER IF EXISTS` antes); pós-condição md5. Cabeçalho: o que faz, janela (qualquer hora; `CREATE TRIGGER` pega SHARE ROW EXCLUSIVE breve em `modelo_prova_comentarios`), depende da `999600`, volta, md5.
 - [ ] **Step 4: Rollbacks** — `_down`: guarda (aceita DEPOIS ou ANTES) e devolve as 2 funções ao texto ANTES; não toca gatilho. `_down_drop`: recusa se alguma função de `public` ainda citar `ajustes_prova_resolvidos`; depois `DROP TRIGGER IF EXISTS` dos 3.
 - [ ] **Step 5: Catálogo e espelhos TS** — entrada em `CONDICOES`; `alvos.ts`: `...noSheet("secao", "prova", ["ajustes_prova_resolvidos"])`; `selos-secoes.ts`: `prova: ["ajustes_prova_resolvidos"]` em `CONDICOES_SECAO_SHEET`; `permissao.ts`: a chave entra na lista "só Desenvolvimento" (`qualquer(DEV)`).
-- [ ] **Step 6: Invalidação na tela** — em `ModeloAjustesProvaSection.tsx`, o `onSuccess` de comentar, resolver e excluir invalida também as queries de condições do kanban e do quadro do Desenvolvimento (as mesmas chaves que `aprovarServicoMO.onSuccess` invalida em `ModeloDetailPanel.tsx`, ~:784).
+- [ ] **Step 6: Invalidação na tela** — em `ModeloAjustesProvaSection.tsx`, o `onSuccess` de comentar, resolver e excluir invalida também `["modelo-condicoes-kanban", modeloId]`, `["plan-ficha-condicoes"]`, `["plan-kanban-cond"]`, `["desenv-condicoes"]`, `["modelos-desenvolvimento"]` e `["modelos-planejamento"]` (o card pode andar ou voltar no quadro).
 - [ ] **Step 7: Atualizar os anti-drifts** — `requisitos-pa-pi.test.ts` (62 chaves), tabelas esperadas de `corvo-alvos.test.ts` e `corvo-permissao.test.ts` (+1 linha cada). Acrescentar em `corvo-alvos.test.ts`: `it("Ajustes resolvidos leva à seção prova, sem marca de campo")`.
-- [ ] **Step 8: Rodar** — o teste novo e, um por vez: `tests/integration/kanban-condicoes.test.ts`, `requisitos-pa-pi.test.ts`, `corvo-quem-pode.test.ts`, `mod-3-kanban-colecao.test.ts`, `obrig-campos-integracao.test.ts`; `npx vitest run tests/unit/corvo-alvos.test.ts tests/unit/corvo-permissao.test.ts tests/unit/corvo-alvos-fonte.test.ts`. Esperado: PASS.
-- [ ] **Step 9: Conferir na tela pelo código** — a seção "Ajustes na Prova" continua com UM selo (o `SeloProvaBadge` / contador do Dev), sem selo duplicado vindo de `CONDICOES_SECAO_SHEET.prova`. Se duplicar, o selo de requisito cede ao contador.
+- [ ] **Step 8: Rodar** (integração com `POSF_TXN=1`) — o teste novo e, um por vez: `tests/integration/kanban-condicoes.test.ts`, `requisitos-pa-pi.test.ts`, `corvo-quem-pode.test.ts`, `mod-3-kanban-colecao.test.ts`, `obrig-campos-integracao.test.ts`; `npx vitest run tests/unit/corvo-alvos.test.ts tests/unit/corvo-permissao.test.ts tests/unit/corvo-alvos-fonte.test.ts`. Esperado: PASS.
+- [ ] **Step 9: Conferir na tela pelo código** — a seção "Ajustes na Prova" continua com UM selo (o `SeloProvaBadge` / contador do Dev), sem selo duplicado vindo de `CONDICOES_SECAO_SHEET.prova`. Se duplicar, o selo de requisito cede ao contador. Confirmar também que "Resolver" funciona com a seção liberada por "Editar" num card já enviado à Explosão (a seção fica dentro de `fieldset disabled={devBloqueado}`; a RPC `prova_resolver` não olha o envio). Na cópia: 204 cards têm ajuste aberto, 16 deles já na Explosão.
 - [ ] **Step 10: Manual e regras** — `criacao.ts` (Requisitos): parágrafo "Ajustes resolvidos" com a regra e o aviso de que card com ajuste aberto fica parado. `kanban.md`: bloco novo (62 chaves, predicado, gatilhos, corvo, comprado não é "não se aplica", LIFO com a `999600`). `deploys-e-volta.md`: a linha de ida e volta.
 - [ ] **Step 11: build + tsc + commit** — `git commit --only -m "feat(pos-f): requisito de kanban Ajustes resolvidos" -- <arquivos>`.
 
@@ -127,11 +129,12 @@ Sem migration: `_exportar_tecidos_core` (md5 `88e5c565…`) não muda.
 **Files:**
 - Modify: `src/lib/exportar/tecido-por-mes.ts`, `src/components/exportar/drivers/tecido.tsx` (:172-178 e o cabeçalho)
 - Modify: `src/lib/manual/conteudo/outros.ts`, `docs/regras/exportar.md`
-- Test: `tests/unit/exportar-tecido-por-mes.test.ts` (reescrever os casos de total/estilo)
+- Test: `tests/unit/exportar-tecido-por-mes.test.ts` (reescrever os casos de total/estilo); ajustar o que citar os símbolos removidos em `tests/unit/exportar-tecido-base-plana.test.ts`, `exportar-tecido-colunas.test.ts` e `manual-exportar-lupa-historico.test.ts`
 
 **Interfaces:**
 - Produces: `achatarTecidoPorMes(linhas: readonly Linha[]): Linha[]`; `COLUNAS_SEM_MES_TECIDO: readonly string[]`; `AVISO_MES_COLUNAS_VAZIAS: string`.
-- Remove (ficam sem uso): `comTotaisTecido`, `estilosTecidoPorMes`, `ehLinhaDeTotal`, `rotuloSubtotal`, `ROTULO_TOTAL_GERAL`, `COLUNAS_SOMAVEIS_TECIDO`, `AVISO_MES_SO_EXCEL`, `AVISO_MES_PREVIA_CABECALHO`, `avisoTotaisParciaisPrevia` e o `destaqueLinha` do driver. Confira com grep que ninguém mais importa.
+- Remove (ficam sem uso): `comTotaisTecido`, `estilosTecidoPorMes`, `ehLinhaDeTotal`, `rotuloSubtotal`, `ROTULO_TOTAL_GERAL`, `COLUNAS_SOMAVEIS_TECIDO`, `AVISO_MES_SO_EXCEL`, `AVISO_MES_PREVIA_CABECALHO`, `avisoTotaisParciaisPrevia` e o `destaqueLinha` do driver do tecido (a porta `destaqueLinha` do contrato e da `PreviaTabela` fica). Confira com grep que ninguém mais importa; `COR_LINHA_TOTAL`/`COR_VARIANTE_COM_MESES` de `export-estilo.ts` saem se ficarem sem uso.
+- `AVISO_MES_SEM_MOVIMENTO = "Nenhuma variante destes tecidos tem Recebido ou A receber por mês."` — medido na cópia: a maior loja (372 tecidos) não tem nenhuma linha de mês, então a aba sairia vazia sob "Mostrando 20 tecidos de N".
 
 Regras do formato (gatilho igual: `modoPorMes`, só a aba do nível "2"):
 - Cada linha `_linha === "mes"` vira uma linha completa: copia TODAS as chaves da última linha `_linha === "variante"` vista e sobrescreve `mes`, `ano`, `oc_recebido_m` e `oc_a_receber_m` (as que existirem na linha de mês) com os valores do mês.
@@ -156,9 +159,10 @@ Regras do formato (gatilho igual: `modoPorMes`, só a aba do nível "2"):
   expect(linhasDaPreviaTecido({ nivel: "3", linhas, colunas, niveis: ["3"] })).toEqual(linhas);
   expect(avisoPreviaTecido(["nome", "mes", "ano", "oc_recebido_m", "est_fisico_m"], ["2"])).toContain(AVISO_MES_COLUNAS_VAZIAS);
   expect(avisoPreviaTecido(["nome", "mes", "ano", "oc_recebido_m"], ["2"])).toBeNull();
+  expect(achatarTecidoPorMes(soArtigoEVarianteSemMes)).toEqual([]);
   ```
 - [ ] **Step 2: Rodar e ver falhar** — `npx vitest run tests/unit/exportar-tecido-por-mes.test.ts`.
-- [ ] **Step 3: Implementar** — `achatarTecidoPorMes`; `linhasDaPreviaTecido` = achatar quando `nivel === "2"` e `modoPorMes`, senão as linhas; `avisoPreviaTecido`: no modo por mês só `AVISO_MES_COLUNAS_VAZIAS` (quando há coluna de `COLUNAS_SEM_MES_TECIDO` marcada), texto exato: `No formato por mês, Estoque, CQ, Compras e Nº do pedido saem em branco: esses números não existem por mês. Por pedido, use o nível “3. Base plana (por pedido)”.`; os avisos do Nº do pedido e da Entrada fora do modo por mês continuam.
+- [ ] **Step 3: Implementar** — `achatarTecidoPorMes`; `linhasDaPreviaTecido` = achatar quando `nivel === "2"` e `modoPorMes`, senão as linhas; `avisoPreviaTecido`: no modo por mês só `AVISO_MES_COLUNAS_VAZIAS` (quando há coluna de `COLUNAS_SEM_MES_TECIDO` marcada), texto exato: `No formato por mês, Estoque, CQ, Compras e Nº do pedido saem em branco: esses números não existem por mês. Por pedido, use o nível “3. Base plana (por pedido)”.`; os avisos do Nº do pedido e da Entrada fora do modo por mês continuam. Tabela da aba vazia no modo por mês (0 linhas depois de achatar): a tela mostra `AVISO_MES_SEM_MOVIMENTO` no lugar da tabela (porta nova opcional do recorte `textoPreviaVazia?: (ctx: ContextoPrevia) => string | null`, usada por `ExportarDados.tsx` quando `linhasPrevia.length === 0`), com teste de tela.
 - [ ] **Step 4: Driver** — `prepararArquivo`: no modo por mês devolve `{ dados: { ...dados, niveis: { ...dados.niveis, "2": achatarTecidoPorMes(dados.niveis["2"] ?? []) } } }`, sem `estilos` e sem `forcarXlsx`; tira `destaqueLinha`; `ajuda` do nível 2 passa a citar "com Mês, Ano e Recebido/A receber: 1 linha por variante e mês".
 - [ ] **Step 5: Rodar** — o arquivo + `tests/unit/exportar-tecido-base-plana.test.ts`, `exportar-tecido-colunas.test.ts`, `exportar-drivers-tipos.test.ts`; integração, um por vez, sem mexer neles: `export-tecido-por-mes.test.ts`, `export-tecido-mes-ajustes.test.ts`. PASS (o servidor não mudou).
 - [ ] **Step 6: Manual e regras** — `outros.ts` (Exportar › Tecido) e `exportar.md`: formato novo, o que sai vazio, "Sem data" e "Ajuste de rolo", sem totais nem cor.
@@ -170,7 +174,7 @@ Revisão: banco, revisor forte.
 
 **Files:**
 - Create: `supabase/migrations/20261231999950_exportar_sla_etapas.sql`, `supabase/rollback/20261231999950_exportar_sla_etapas_down.sql`
-- Modify: `docs/regras/seguranca.md` (1 linha), `docs/regras/deploys-e-volta.md`
+- Modify: `tests/integration/posf-helpers.ts` (a `999950` entra na ida e na volta do helper, depois da `999940`), `docs/regras/seguranca.md` (1 linha), `docs/regras/deploys-e-volta.md`
 - Test: `tests/integration/exportar-sla-etapas.test.ts`
 
 **Interfaces:**
@@ -201,18 +205,19 @@ Revisão: banco, revisor forte.
 - Test: `tests/unit/exportar-sla-etapas.test.ts`
 
 **Interfaces:**
+- O que o Dashboard faz hoje (`dashboard.tsx:1588-1601` e `:1777-1783`/`:1844-1850`; `LeadtimeSlaTabela.tsx:50-55`), e que a montagem repete: `etapas = dashboard_leadtime().etapas`; `kanbanOrder = dashboard_leadtime().kanbanOrder`; `slaServico = dashboard_leadtime_itens().slaServico`; `itens` = os de `dashboard_leadtime_itens().itens` com `(i.origem ?? "interno") === origem` (uma sub-aba por origem); `colunas = resolverColunasEtapasSla(etapas, itens, { slaServico, kanbanOrder, origem })`; `linhas = calcularLinhasSla(itens, colunas)`.
 - Consumes (sem editar): `resolverColunasEtapasSla`, `calcularLinhasSla`, `montarAbasLeadtimeSla`, tipos `EtapaSlaConfig`, `ItemLeadtimeRaw`, `EtapaSlaColuna` de `@/lib/leadtime-sla`; `CampoExport` de `@/lib/integracao/campos-export`.
 - Produces:
   - `NIVEL_SLA = "5"`.
   - `CAMPOS_SLA_ETAPA: readonly CampoExport[]` — 6 campos, `grupo: "SLA por etapa"`, `niveis: ["5"]`, `soVariante: false`, nesta ordem: `sla_etapa_dias` "Dias em cada etapa", `sla_etapa_ideal` "SLA ideal de cada etapa", `sla_etapa_desvio` "Desvio de cada etapa", `sla_total_dias` "Total (dias) — todas as etapas", `sla_total_ideal` "SLA total (dias)", `sla_total_desvio` "Desvio total (dias)". Os 3 primeiros são mestres: não viram coluna, expandem por etapa.
-  - `chaveSlaDinamica(etapa: string, parte: "dias" | "ideal" | "desvio"): string` → `` `sla__${etapa}__${parte}` ``.
+  - `chaveSlaDinamica(etapa: string, parte: "dias" | "ideal" | "desvio"): string` → `` `sla__${etapa}__${parte}` `` (a etapa tem `:`, ex. `kanban:prova`; a pref de largura da prévia separa pelo ÚLTIMO `:`, `PreviaTabela.tsx:58`, então não quebra).
   - `ehColunaSlaDinamica(k: string): boolean` (`sla__…`); `ehChaveSla(k: string): boolean` (as 6 do catálogo ou dinâmica).
   - `type DadosSlaEtapas = { etapas: EtapaSlaConfig[]; kanbanOrder: unknown; itens: ItemLeadtimeRaw[]; slaServico: string | null }`; `lerDadosSlaEtapas(data: unknown): DadosSlaEtapas | null` (sem lista de `itens` ou de `etapas` = `null`).
   - `montarNivelSla(linhasNivel1: readonly Linha[], campos: readonly string[], dados: DadosSlaEtapas): { linhas: Linha[]; colunasDinamicas: string[]; rotulos: Record<string, string> }`.
 
 Algoritmo de `montarNivelSla` (a conta é toda de `leadtime-sla.ts`; aqui só se junta):
 1. Produtos = `linhasNivel1` com `_modelo_id`, sem repetir (a 1ª de cada produto; coluna de serviço repete a linha do produto). Linha sem `_modelo_id` é ignorada.
-2. `itens` = os de `dados.itens` cujo `modelo_id` está nesses produtos. Para cada origem (`interno`, `revenda`, `importado`): `colunas = resolverColunasEtapasSla(dados.etapas, itensDaOrigem, { slaServico, kanbanOrder, origem })` e `linhas = calcularLinhasSla(itensDaOrigem, colunas)`. É o que cada sub-aba do Dashboard faz.
+2. `itens` = os de `dados.itens` cujo `modelo_id` está nesses produtos. Para cada origem (`interno`, `revenda`, `importado`; `itensDaOrigem` = `(i.origem ?? "interno") === origem`): `colunas = resolverColunasEtapasSla(dados.etapas, itensDaOrigem, { slaServico, kanbanOrder, origem })` e `linhas = calcularLinhasSla(itensDaOrigem, colunas)`. É o que cada sub-aba do Dashboard faz.
 3. Colunas da aba = as do interno; `compra` entra antes da 1ª coluna que não é `planejamento` nem kanban; depois as do comprado que faltarem, na ordem em que vieram.
 4. Colunas dinâmicas, por etapa e lado a lado: `dias`, `ideal`, `desvio`, só das partes cujo mestre está em `campos`. Rótulos: `<label> — dias`, `<label> — SLA ideal`, `<label> — desvio`.
 5. Linha de saída = as chaves da linha do nível 1 + células da linha de SLA do produto (`etapas[etapa].dias/sla/desvio`; etapa fora das colunas da origem dele = `null`) + `sla_total_dias/ideal/desvio` = `totalDias/totalSla/totalDesvio` quando marcados. Produto sem item de SLA: todas as células de SLA `null`. A ordem das linhas é a do nível 1.
@@ -288,8 +293,11 @@ Algoritmo de `montarNivelSla` (a conta é toda de `leadtime-sla.ts`; aqui só se
 2. A RPC nova exige só a permissão do Exportar (sem módulo Dashboard, sem `dashboard_leadtime`).
 3. O recorte do nível SLA é o do Exportar: junta por `_modelo_id` nas linhas do nível 1 (mesmo filtro, paginação e total); produto sem medição aparece com as células vazias.
 4. Conta por origem como nas sub-abas do Dashboard; colunas da aba = só etapas com medição nos produtos exportados (na prévia, os da página); ordem Planejamento → kanban → Compra → Produção.
-5. 6 colunas no grupo "SLA por etapa" (3 mestres por etapa + 3 totais), em catálogo separado de `CAMPOS_EXPORT`.
+5. 6 colunas no grupo "SLA por etapa" (3 mestres por etapa + 3 totais), em catálogo separado de `CAMPOS_EXPORT`. O nível sai SEM o rodapé de médias e SEM a aba "Resumo por etapa" do Excel do Dashboard: é 1 linha por produto, pronta para Tabela Dinâmica (o resumo continua no Dashboard).
 6. Tecido por mês: só front, zero migration. "Sem data" e "Ajuste de rolo" continuam como linhas (senão a soma não fecha); linhas de pedido saem; Estoque, CQ, Compras, Nº do pedido e Entrada saem em branco; variante sem movimento não gera linha; os totais e a cor do arquivo deixam de existir também na aba Cabeçalho; o modo por pedido sem Mês/Ano não muda.
 7. Requisito: chave `ajustes_prova_resolvidos`, módulo Desenvolvimento; conta só fio de topo aberto; comprado NÃO é "não se aplica" (sem comentário já passa); permissão do corvo = editar o Desenvolvimento; não entra nos campos obrigatórios. Na cópia, 300 de 308 fios de topo estão abertos: quem ligar o requisito com o kanban automático verá muitos cards recuarem (a prévia do recálculo mostra antes).
-8. Prévia: abas só no modo Exportar com 2+ níveis; marcar o nível marca as colunas próprias dele no clique; para quem já tem o nível marcado sem colunas, aviso + botão na aba (não há correção automática da preferência).
-9. Duas migrations (`999940` kanban, `999950` SLA); a `999950` não tem `_down_drop` (o `_down` já é o DROP).
+8. Tecido por mês sem nenhum movimento nos tecidos da página: texto "Nenhuma variante destes tecidos tem Recebido ou A receber por mês." no lugar da tabela vazia.
+9. Card já enviado à Explosão com ajuste aberto: não mexi na trava; resolve-se pelo "Editar" que já existe (vai no aviso do requisito e no Manual).
+10. Migrations novas entram nos testes pelo padrão `POSF_TXN=1` (helper + bloco em `db.ts`), sem aplicar na cópia.
+11. Prévia: abas só no modo Exportar com 2+ níveis; marcar o nível marca as colunas próprias dele no clique; para quem já tem o nível marcado sem colunas, aviso + botão na aba (não há correção automática da preferência).
+12. Duas migrations (`999940` kanban, `999950` SLA); a `999950` não tem `_down_drop` (o `_down` já é o DROP).
