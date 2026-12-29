@@ -24,6 +24,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CHAVE_LISTA_CQ_PCP } from "@/hooks/useCqPcpLista";
 import { TEXTOS_CQ_PCP } from "@/lib/erro-mensagem";
+import { canalDoRegistro, MAX_CHAVE, PREFIXO_CAMPO } from "@/lib/colab/ancora-dom";
+import { CQ_PCP_LIMITES, novaLinhaManual } from "@/lib/cq-pcp";
+import { lerAncora } from "@/lib/mural/cursor";
+import { resolverTopico } from "@/lib/realtime/topico";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,7 +110,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 const { CqPcpDetail } = await import("@/components/pcp/CqPcpDetail");
 const { TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_CORRIJA_MEDIDAS } = await import("@/components/pcp/cq-pcp-detail/Rodape");
-const { TEXTO_LIMITE_DE_LINHAS, TEXTO_CELULA_INVALIDA } = await import("@/components/pcp/cq-pcp-detail/TabelaMedidas");
+const { TEXTO_LIMITE_DE_LINHAS, TEXTO_CELULA_INVALIDA, caminhoColabDaCelula: caminhoColab } = await import("@/components/pcp/cq-pcp-detail/TabelaMedidas");
 
 // ───────────────────────── fixtures ─────────────────────────
 const PADRAO = ["OMBRO A OMBRO", "BUSTO", "CINTURA", "QUADRIL", "COMPRIMENTO TOTAL"];
@@ -1147,6 +1151,21 @@ describe("CQ do PCP › Sheet Medidas da Peça: presença e setas ao vivo", () =
     expect(celula("BUSTO", "P")!.value).toBe("38,5");
     expect(gravacoes()).toHaveLength(0);
     expect(m.leituras.length).toBe(leiturasAntes);
+  });
+
+  it("colab_valida_na_rede: os nomes desta tela passam pelos validadores REAIS (não simulados): tópico do canal, canal das setas e âncora `c:cq:<chave>:<tamanho>` até no pior caso (chave longa + tamanho de 40)", () => {
+    const uuid = "0b7c3a52-1d2e-4f6a-9c10-5a1d2e3f4a5b";
+    expect(resolverTopico({ canal: `colab:cq-pcp:${uuid}`, tenantId: "loja-1" })).toBe(`t:loja-1:colab:cq-pcp:${uuid}`);
+    expect(resolverTopico({ canal: `dados:colab:cq-pcp:${uuid}`, tenantId: "loja-1" })).toBe(`t:loja-1:dados:colab:cq-pcp:${uuid}`);
+    expect(canalDoRegistro("cq-pcp", uuid)).toBe(`colab-cursor:cq-pcp:${uuid}`);
+    const pior = novaLinhaManual("a".repeat(100), []).chave; // o slug é cortado (`m-` + 70); o teto da chave no servidor é 80
+    expect(pior.length).toBeGreaterThan(60);
+    expect(pior.length).toBeLessThanOrEqual(80);
+    for (const [chave, tam] of [["busto", "38|P"], ["ombro_a_ombro", "UN"], [pior, "x".repeat(CQ_PCP_LIMITES.tam)]] as const) {
+      const ancora = { chave: `${PREFIXO_CAMPO}${caminhoColab(chave, tam)}`, dx: 0.5, dy: 0.5 };
+      expect(ancora.chave.length).toBeLessThanOrEqual(MAX_CHAVE);
+      expect(lerAncora(ancora), ancora.chave).toEqual(ancora);
+    }
   });
 
   it("colab_1o_gravar: sem registro salvo (null), a outra pessoa gravar a 1ª vez (a lista traz `rev` 1) é 'alguém salvou' também", async () => {
