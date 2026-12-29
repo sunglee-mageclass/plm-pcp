@@ -18,8 +18,9 @@
 --   4) 3 gatilhos BEFORE (nome com zz: rodam depois dos BEFORE que mudam NEW): trg_zz_exp_trava_servico (INSERT/UPDATE/DELETE em producao_terceirizados), trg_zz_exp_trava_origem (UPDATE OF origem em modelos),
 --      trg_zz_exp_trava_devolucao (UPDATE OF enviado_cad em modelos). Idempotente: gatilho que ja existe nao e recriado.
 --   5) pos-condicoes: md5 das 14, ACL das 6 igual a de antes, as 8 novas sem EXECUTE para anon/authenticated/PUBLIC, os 3 gatilhos de pe.
--- Chaves (ordem unica corte_tenant -> card -> CAD -> linha do CQ -> linha do card -> blocos): salvar_cq pega a do CAD (a mesma de salvar_terceirizados), depois a LINHA do CQ (FOR UPDATE) e a LINHA do card (FOR SHARE, ate o fim
---   da transacao): e o que enfileira o 1o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento (os 2 gatilhos leem o CQ e a origem sem chave propria; a linha do card e travada pelo proprio UPDATE).
+-- Chaves (ordem unica corte_tenant -> card -> CAD -> linha do CQ -> blocos -> linha do card, a da invariante 8): salvar_cq pega a do CAD (a mesma de salvar_terceirizados), depois a LINHA do CQ (FOR UPDATE), o _core grava os blocos
+--   e SO ENTAO a LINHA do card (FOR SHARE, ate o fim da transacao, antes de ler origem e enviado_cad): e o que enfileira o 1o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento (os 2 gatilhos leem o CQ
+--   e a origem sem chave propria; a linha do card e travada pelo proprio UPDATE). A linha do card depois dos blocos evita o impasse com excluir M.O. e receber_oc_* de revenda (blocos antes de modelos).
 --   salvar_cad_completo e salvar_modelo_bom pegam as 2 do Salvar do card (cad:modelo_id, depois a de cada CAD).
 -- A recusa desfaz a chamada inteira (nada grava): o retrato e a conferencia vem DEPOIS do que a funcao ja fez.
 --
@@ -39,7 +40,7 @@
 --       DEPOIS e9b3a66b51f9577375ae8ea3bfb61e1b
 --   public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)
 --       ANTES  a8a4e3897521959ed703a3ed3334d2a1
---       DEPOIS c44a00372b2b120a14660ff98d40fd4e
+--       DEPOIS 39f735a448ccb699eb45eaa91e7dbeff
 --   public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)
 --       ANTES  16e639b95b1c66c3d6120a4b951c0256
 --       DEPOIS d16a2ec820a573aef6733206c234a98f
@@ -106,7 +107,7 @@ BEGIN
   FOR g IN SELECT * FROM (VALUES
       ('public._explosao_check_rev(uuid,integer)', '8ebef8fdeafdc55fcb6d8616cd9b58c7', '1bd0939e819ce56b20e0293c0c0fff41'),
       ('public.reverter_corte_tecido(uuid)', '4d396d24df2de754981e39eac12a64ac', 'e9b3a66b51f9577375ae8ea3bfb61e1b'),
-      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', 'c44a00372b2b120a14660ff98d40fd4e'),
+      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', '39f735a448ccb699eb45eaa91e7dbeff'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256', 'd16a2ec820a573aef6733206c234a98f'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50', '88d3b04bbe4202faa879cbf067e0f06e'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541', '938a4ee6b9bf021f3452247481858931')
@@ -438,12 +439,11 @@ BEGIN
   IF NOT public.tenant_module_enabled('producao') THEN RAISE EXCEPTION 'Módulo producao não habilitado para esta loja' USING ERRCODE='42501'; END IF;
   -- [seg s3b] permissao de PAGINA no servidor (Reforco de seguranca S3b, P-231 = D2 A): exige EDITAR producao_cq.
   PERFORM public._seg_exige_pagina('producao_cq');
-  -- [exp trava] 1) as travas so de quem e da loja do CAD, na ordem unica CAD -> linha do CQ -> linha do card (a mesma dos servicos): a chave do CAD enfileira o Confirmar e o Salvar dos servicos;
-  -- a linha do CQ (o _core a pega de novo) e a do card (FOR SHARE, ate o fim da transacao) enfileiram o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento, que antes nao se viam
+  -- [exp trava] 1) as travas so de quem e da loja do CAD, na ordem unica CAD -> linha do CQ -> blocos (o _core) -> linha do card (a ordem dos servicos): a chave do CAD enfileira o Confirmar e o Salvar dos servicos;
+  -- a linha do CQ (o _core a pega de novo) enfileira o Confirmar com um Desmarcar que corre junto
   IF EXISTS (SELECT 1 FROM public.cad c WHERE c.id = _cad_id AND (c.tenant_id = public.get_user_tenant_id() OR public.is_super_admin())) THEN
     PERFORM pg_advisory_xact_lock(hashtext(_cad_id::text));
     PERFORM 1 FROM public.controle_qualidade q WHERE q.cad_id = _cad_id FOR UPDATE;
-    PERFORM 1 FROM public.modelos m JOIN public.cad c ON c.modelo_id = m.id WHERE c.id = _cad_id FOR SHARE OF m;
     -- 2) ja estava confirmado? (lido DEPOIS das travas: um Desmarcar que corre junto ja terminou)
     v_era_confirmado := EXISTS (SELECT 1 FROM public.controle_qualidade q WHERE q.cad_id = _cad_id AND q.status = 'confirmado');
   END IF;
@@ -452,6 +452,9 @@ BEGIN
   PERFORM set_config('app.exp_trava_expedicao', '1', true);
   v_ret := public._salvar_cq_core(_cad_id, _cq, _variantes, _reais, _confirmar, _rev_base);
   PERFORM set_config('app.exp_trava_expedicao', coalesce(v_marca, ''), true);
+  -- a linha do card, DEPOIS dos blocos (a ordem dos servicos) e antes de ler origem e enviado_cad: FOR SHARE vale ate o fim da transacao e enfileira o Confirmar com a troca de origem e com o Devolver ao Desenvolvimento
+  -- (os 2 gatilhos leem o CQ sem chave propria; o UPDATE do card ja trava a linha dele): quem chega depois reavalia com o estado ja gravado pelo outro
+  PERFORM 1 FROM public.modelos m JOIN public.cad c ON c.modelo_id = m.id WHERE c.id = _cad_id AND (c.tenant_id = public.get_user_tenant_id() OR public.is_super_admin()) FOR SHARE OF m;
   -- 4) so a PASSAGEM para confirmado exige o card enviado ao corte, o corte enviado e os servicos ate a costura finalizados (depois do _core: ele grava recebida e defeito neste mesmo Salvar).
   -- A origem e o enviado_cad sao lidos aqui, com a linha do card travada acima. Nada grava: a transacao volta.
   IF _confirmar AND NOT v_era_confirmado AND public._exp_recebimento_confirmado(_cad_id) THEN
@@ -836,7 +839,7 @@ BEGIN
   FOR g IN SELECT * FROM (VALUES
       ('public._explosao_check_rev(uuid,integer)', '1bd0939e819ce56b20e0293c0c0fff41'),
       ('public.reverter_corte_tecido(uuid)', 'e9b3a66b51f9577375ae8ea3bfb61e1b'),
-      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'c44a00372b2b120a14660ff98d40fd4e'),
+      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', '39f735a448ccb699eb45eaa91e7dbeff'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'd16a2ec820a573aef6733206c234a98f'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '88d3b04bbe4202faa879cbf067e0f06e'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '938a4ee6b9bf021f3452247481858931'),

@@ -21,7 +21,7 @@ BEGIN
   FOR g IN SELECT * FROM (VALUES
       ('public._explosao_check_rev(uuid,integer)', '8ebef8fdeafdc55fcb6d8616cd9b58c7', '1bd0939e819ce56b20e0293c0c0fff41'),
       ('public.reverter_corte_tecido(uuid)', '4d396d24df2de754981e39eac12a64ac', 'e9b3a66b51f9577375ae8ea3bfb61e1b'),
-      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', 'c44a00372b2b120a14660ff98d40fd4e'),
+      ('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)', 'a8a4e3897521959ed703a3ed3334d2a1', '39f735a448ccb699eb45eaa91e7dbeff'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256', 'd16a2ec820a573aef6733206c234a98f'),
       ('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'eba98c3bed577eedfdb5aad91a8a9b50', '88d3b04bbe4202faa879cbf067e0f06e'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541', '938a4ee6b9bf021f3452247481858931')
@@ -59,7 +59,7 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
-  -- a ACL das 5, para conferir no fim
+  -- a ACL das 6, para conferir no fim
   PERFORM set_config('app.exp_trava_acl_antes', (SELECT coalesce(jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')), '{}'::jsonb)::text FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public._explosao_check_rev(uuid,integer)'), to_regprocedure('public.reverter_corte_tecido(uuid)'), to_regprocedure('public.salvar_cq(uuid,jsonb,jsonb,jsonb,boolean,jsonb)'), to_regprocedure('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'), to_regprocedure('public.salvar_cad_completo(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'), to_regprocedure('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)')])), true);
 END
 $guarda$;

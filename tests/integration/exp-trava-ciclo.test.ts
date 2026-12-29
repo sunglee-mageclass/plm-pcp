@@ -426,7 +426,7 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
     T_MAX,
   );
   it(
-    "travas_do_confirmar: o salvar_cq pega, antes do _core, a chave do CAD, a linha do CQ (FOR UPDATE) e a linha do card (FOR SHARE) - visto por uma 2a conexao sobre linhas REAIS da copia, sem gravar nada",
+    "travas_do_confirmar: o salvar_cq pega a chave do CAD e a linha do CQ (FOR UPDATE) antes do _core e a linha do card (FOR SHARE) logo depois dele - visto por uma 2a conexao sobre linhas REAIS da copia, sem gravar nada",
     async () => {
       // Este caso usa 2 conexoes reais FORA da transacao do teste (a 2a sessao nao enxerga txn aberta): a 999930 de hoje tem de estar VIVA no banco local. Nada e semeado: a conexao A
       // chama o salvar_cq num CAD que ja existe e fica SEM commit (ROLLBACK no fim); a B so tenta travar as mesmas linhas com NOWAIT (lock + rollback, nunca grava).
@@ -461,7 +461,8 @@ describe.skipIf(!RODA)("exp-trava-ciclo: registro de md5, ida 2x, _down (FREIO),
           }
         };
         const QCQ = "SELECT 1 FROM public.controle_qualidade WHERE cad_id = $1 FOR UPDATE NOWAIT";
-        const QCARD = "SELECT 1 FROM public.modelos WHERE id = $1 FOR UPDATE NOWAIT";
+        // FOR NO KEY UPDATE: o mesmo nivel que o UPDATE de origem/enviado_cad (colunas fora de chave) toma no card; o FOR SHARE do salvar_cq conflita com ele
+        const QCARD = "SELECT 1 FROM public.modelos WHERE id = $1 FOR NO KEY UPDATE NOWAIT";
         const QKEY = "SELECT pg_try_advisory_xact_lock(hashtext($1::text)) AS ok";
         const livre = async () => [await tenta(QKEY, [alvo.cad]), await tenta(QCQ, [alvo.cad]), await tenta(QCARD, [alvo.modelo])];
         expect(await livre(), "antes: ninguem segura nada (chave do CAD, linha do CQ, linha do card)").toEqual(["livre", "livre", "livre"]);
