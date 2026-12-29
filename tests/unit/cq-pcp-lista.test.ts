@@ -809,6 +809,38 @@ describe("PCP › CQ (a tela): abrir a ficha pela URL", () => {
     await t.desmontar();
   });
 
+  it("ficha aberta + busca ou filtro que esconde o item da lista visível → saiuDaLista continua false (o sinal usa a lista completa)", async () => {
+    // m2 está aberto; m1 é de outra coleção. Busca e filtro só mudam o que a tabela MOSTRA (`visiveis`): o produto continua na lista relida (`itens`), então nada saiu dela.
+    poeItens([item(), item({ modeloId: "m2", ref: "R-002", nome: "Calça Pantalona", colecao: "Inverno 27" })]);
+    tela.search = { modelo: "m2" };
+    const t = await montarTela();
+    const busca = () => t.container.querySelector("input[aria-label=Buscar]") as HTMLInputElement;
+    expect(linhasDaTela(t.container)).toHaveLength(2);
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    // 1) a BUSCA esconde o m2 da tabela
+    await digitar(busca(), "r-001");
+    expect(linhasDaTela(t.container).map((l) => l.textContent)).toEqual([expect.stringContaining("R-001")]);
+    expect(linhasDaTela(t.container).some((l) => (l.textContent ?? "").includes("R-002"))).toBe(false);
+    expect(fichaDaTela(t.container)!.getAttribute("data-ficha")).toBe("m2");
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    // 2) o FILTRO (Coleção "Verão 27") esconde o m2 da tabela, sem busca
+    await digitar(busca(), "");
+    expect(linhasDaTela(t.container)).toHaveLength(2);
+    await act(async () => { filtrosDaTela[0].onChange(["Verão 27"]); });
+    expect(linhasDaTela(t.container).map((l) => l.textContent)).toEqual([expect.stringContaining("R-001")]);
+    expect(linhasDaTela(t.container).some((l) => (l.textContent ?? "").includes("R-002"))).toBe(false);
+    expect(fichaDaTela(t.container)!.getAttribute("data-ficha")).toBe("m2");
+    expect(ficha.ultimo.saiuDaLista).toBe(false);
+    expect(ficha.ultimo.item.ref).toBe("R-002"); // a ficha segue com o item real da lista, não com o "último visto"
+    expect(ficha.montagens).toBe(1); // a MESMA ficha: não foi remontada
+    expect(ficha.desmontagens).toBe(0);
+    // contraste: sair DE VERDADE da lista (relida sem o m2) continua acendendo o sinal, mesmo com o filtro ligado
+    poeItens([item()]);
+    await t.renderizar();
+    expect(ficha.ultimo.saiuDaLista).toBe(true);
+    await t.desmontar();
+  });
+
   it("saiu_da_lista: produto que NUNCA esteve na lista (`?modelo=` de id errado) continua indo para 'indisponível', não para a ficha com aviso", async () => {
     poeItens([item()]);
     tela.search = { modelo: "nunca-esteve" };

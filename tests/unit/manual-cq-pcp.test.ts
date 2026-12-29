@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { CONTEUDO_TELAS, conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import { TEXTO_CONFIRMAR_SEM_MEDIDA, TEXTO_SAIU_DA_LISTA } from "@/components/pcp/cq-pcp-detail/Rodape";
 import { TEXTO_CELULA_INVALIDA, TEXTO_LIMITE_DE_LINHAS } from "@/components/pcp/cq-pcp-detail/TabelaMedidas";
-import { CQ_PCP_LIMITES, novaLinhaManual } from "@/lib/cq-pcp";
+import { CQ_PCP_LIMITES, chavesComRotuloRepetido, novaLinhaManual, type CqPcpLinha } from "@/lib/cq-pcp";
 import { TEXTOS_CQ_PCP } from "@/lib/erro-mensagem";
 
 const CQ_PCP = "producao_cq_pcp";
@@ -125,6 +125,33 @@ describe("Manual: PCP › CQ (producao_cq_pcp)", () => {
     expect(confirmar).toContain(TEXTO_CELULA_INVALIDA);
     // quem salva antes de você: o aviso de conflito (a 1ª frase do texto da tela) está na seção de quem pode editar
     expect(textoSecao("quem-pode")).toContain(TEXTOS_CQ_PCP.conflito.split(".")[0]);
+  });
+
+  it("manual_revisao_final: 'Ela vem' (a Expedição), quem fica marcado ao renomear linha (igual a `chavesComRotuloRepetido`) e o botão que sai da ficha (Cancelar × Voltar, como no Rodape)", () => {
+    // a Expedição é feminina: "A Expedição ... Ela vem logo depois dos Serviços"
+    const expedicao = JSON.stringify(conteudoDaTela("producao_cq").find((x) => x.id === "para-que-serve"));
+    expect(expedicao).toContain("A Expedição (antes chamada de Controle de Qualidade) é onde");
+    expect(expedicao).toContain("Ela vem logo depois dos Serviços");
+    expect(expedicao).not.toContain("Ele vem logo depois dos Serviços");
+    // renomear para um nome já usado: o Manual diz o que o código faz (chavesComRotuloRepetido)
+    const L = (chave: string, rotulo: string, manual: boolean): CqPcpLinha => ({ chave, rotulo, manual, medidas: [] });
+    const padrao = [L("busto", "BUSTO", false), L("cintura", "CINTURA", false)];
+    // (a) manual renomeada para o nome de uma das fixas: só ela fica marcada (a fixa não)
+    expect([...chavesComRotuloRepetido([...padrao, L("m1", "Busto", true)], false)]).toEqual(["m1"]);
+    // (b) duas manuais com o mesmo nome: as duas ficam marcadas
+    expect([...chavesComRotuloRepetido([...padrao, L("m1", "Cós", true), L("m2", "cós", true)], false)].sort()).toEqual(["m1", "m2"]);
+    const renomear = passosDe("preencher").find((i) => i.includes("Ao renomear uma linha"));
+    expect(renomear, "passo de renomear").toBeTruthy();
+    expect(renomear).toContain("a linha renomeada fica marcada (e a outra de mesmo nome também, se for uma linha que você adicionou)");
+    expect(renomear).not.toContain("as duas ficam marcadas");
+    expect(renomear).toContain(TEXTOS_CQ_PCP.rotulo_repetido);
+    // sair da ficha: o botão é "Cancelar" enquanto há o que cancelar e "Voltar" com o CQ confirmado (ou só leitura), como no Rodape
+    const rodape = fs.readFileSync(path.join(process.cwd(), "src/components/pcp/cq-pcp-detail/Rodape.tsx"), "utf8");
+    expect(rodape).toContain('const cancelar = !confirmado && podeEditar;');
+    expect(rodape).toContain('{cancelar ? "Cancelar" : "Voltar"}');
+    const saida = textoSecao("volta-a-pendente");
+    expect(saida).toContain("Para sair, use “Cancelar” (ou “Voltar”, quando o CQ já está confirmado)");
+    expect(saida).not.toContain("Para sair, use “Cancelar” (se houver");
   });
 
   it("manual_excecao_etapa: cita a exceção da troca de etapa do serviço no cadastro (até costura → pós costura): o CQ já confirmado NÃO volta sozinho; quem trocou reabre à mão", () => {
