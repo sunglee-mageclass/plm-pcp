@@ -138,6 +138,32 @@ describe("Expedição (CQ Pré) › botão Oficina só com serviço de Oficina",
   });
 });
 
+describe("Expedição (CQ Pré) › refetch depois de uma falha", () => {
+  it("refetch após erro mantém o botão: a nova leitura (sem dado) volta o status para 'pending' e zera o erro, mas o botão Oficina NÃO some enquanto ela corre", async () => {
+    const falha = { data: null, error: { message: "Failed to fetch" } };
+    oficina.fn.mockResolvedValueOnce(falha).mockResolvedValueOnce(falha); // o hook tem `retry: 1`: a 1ª leitura + 1 nova tentativa falham
+    let soltar!: (v: unknown) => void;
+    oficina.fn.mockImplementation(() => new Promise((r) => { soltar = r; })); // a 3ª leitura (o refetch) fica pendente
+    const qc = await abrirPagina();
+    await aguardar(() => botaoOficina() !== null, "botão Oficina com a leitura falha", 6000);
+    const antes = qc.getQueryState(["cq-oficina-servico", "c1"])!;
+    expect(antes.status).toBe("error");
+    expect(antes.errorUpdatedAt).toBeGreaterThan(0);
+
+    void qc.refetchQueries({ queryKey: ["cq-oficina-servico", "c1"] }); // o "Tentar de novo" do diálogo faz isto
+    await aguardar(() => oficina.chamadas.length >= 3, "a leitura do refetch começou");
+    await esperar(80);
+    const durante = qc.getQueryState(["cq-oficina-servico", "c1"])!;
+    expect(durante.status).toBe("pending"); // o react-query zerou o erro...
+    expect(durante.error).toBeNull();
+    expect(durante.errorUpdatedAt).toBeGreaterThan(0); // ...mas manteve o carimbo do erro
+    expect(botaoOficina()).not.toBeNull(); // o botão fica (antes do ajuste sumia e voltava)
+
+    soltar({ data: null, error: null }); // a leitura do refetch volta OK e SEM serviço de Oficina: agora sim o botão sai
+    await aguardar(() => botaoOficina() === null, "botão some depois da leitura OK sem serviço", 6000);
+  });
+});
+
 describe("botaoOficinaVisivel (a regra pura)", () => {
   it("objeto → sim; null → não; carregando (sem dado e sem erro) → não; erro sem dado → sim; erro de refetch com o último dado → vale o último dado", () => {
     expect(botaoOficinaVisivel({ data: SERV, isError: false })).toBe(true);
@@ -146,5 +172,14 @@ describe("botaoOficinaVisivel (a regra pura)", () => {
     expect(botaoOficinaVisivel({ data: undefined, isError: true })).toBe(true);
     expect(botaoOficinaVisivel({ data: SERV, isError: true })).toBe(true);
     expect(botaoOficinaVisivel({ data: null, isError: true })).toBe(false);
+  });
+
+  it("refetch após erro, sem dado: `isError` já voltou a false mas `errorUpdatedAt > 0` → continua erro → botão visível; sem erro nenhum (errorUpdatedAt 0 ou ausente) e sem dado → não", () => {
+    expect(botaoOficinaVisivel({ data: undefined, isError: false, errorUpdatedAt: 1735000000000 })).toBe(true);
+    expect(botaoOficinaVisivel({ data: undefined, isError: false, errorUpdatedAt: 0 })).toBe(false);
+    expect(botaoOficinaVisivel({ data: undefined, isError: false })).toBe(false);
+    // com dado, o carimbo do erro antigo não manda: vale o dado
+    expect(botaoOficinaVisivel({ data: null, isError: false, errorUpdatedAt: 1735000000000 })).toBe(false);
+    expect(botaoOficinaVisivel({ data: SERV, isError: false, errorUpdatedAt: 1735000000000 })).toBe(true);
   });
 });

@@ -21,8 +21,10 @@ export function useCqOficinaServico(cadId: string | undefined, ativo: boolean) {
   });
 }
 
-/** Quando o botão "Oficina" aparece: há serviço (objeto) → sim; leitura OK sem serviço (`null`) → não; carregando → não; a leitura falhou e não há dado → sim (para abrir e ver o erro). Refetch com erro depois de um dado mantém o último dado. */
-export function botaoOficinaVisivel(q: { data: unknown; isError: boolean }): boolean {
+/** Quando o botão "Oficina" aparece: há serviço (objeto) → sim; leitura OK sem serviço (`null`) → não; carregando pela 1ª vez → não; a leitura falhou e não há dado → sim (para abrir e ver o erro). Refetch com erro depois de um dado mantém o último dado.
+ *  Num refetch SEM dado (ex.: o "Tentar de novo" depois de uma falha) o react-query volta o status para `pending` e zera `error` (`isError` vira false), mas MANTÉM `errorUpdatedAt`: sem dado e com `errorUpdatedAt > 0`
+ *  ainda é erro (não houve leitura OK desde a falha), então o botão não some e volta (não pisca) enquanto a nova leitura corre. */
+export function botaoOficinaVisivel(q: { data: unknown; isError: boolean; errorUpdatedAt?: number }): boolean {
   if (q.data !== undefined) return q.data !== null;
-  return q.isError;
+  return q.isError || (q.errorUpdatedAt ?? 0) > 0;
 }
