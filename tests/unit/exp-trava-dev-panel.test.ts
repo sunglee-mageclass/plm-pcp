@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Deploy F / 71º — Tarefa 3, rodada 1, I-1: o Salvar do painel do Desenvolvimento FECHA NA DÚVIDA.
-// A escrita direta em `modelo_etiquetas` o banco NÃO recusa (a tabela não tem o gatilho `exp_trava`), então a decisão "pular o material"
-// não pode vir da leitura da tela (carregando, em erro ou velha). `persistModelo` relê a trava no servidor ANTES de gravar qualquer coisa:
+// O banco TAMBÉM recusa a escrita direta de `authenticated` em `modelo_etiquetas` (gatilho `trg_zz_exp_trava_modelo_etiquetas`, 999930), mas o Salvar do painel grava em
+// chamadas SEPARADAS (cabeçalho, BOM, etiquetas, CAD): a decisão "pular o material" não pode vir da leitura da tela (carregando, em erro ou velha), senão o Salvar sai
+// pela metade com a recusa crua do banco. `persistModelo` relê a trava no servidor ANTES de gravar qualquer coisa:
 //   • trava ligada          → o cabeçalho segue, mas NADA de salvar_modelo_bom / modelo_etiquetas / salvar_cad_completo;
 //   • leitura com ERRO      → o Salvar INTEIRO é abortado (nem o cabeçalho), com o aviso em português;
 //   • trava desligada       → grava tudo como sempre (controle: prova que o teste enxerga as escritas);
@@ -119,7 +120,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await desmontar?.(); desmontar = null; qcAtual = null; document.body.innerHTML = ""; });
 
-describe("I-1 — Salvar do painel do Dev fecha na dúvida (a escrita direta em modelo_etiquetas o banco não recusa)", () => {
+describe("I-1 — Salvar do painel do Dev fecha na dúvida (o banco também recusa modelo_etiquetas, mas o Salvar grava em chamadas separadas: não pode sair pela metade)", () => {
   it("CONTROLE — sem recebimento confirmado (CQ pendente) o Salvar grava o material: BOM, etiquetas e CAD", async () => {
     seed({ cq: "pendente" });
     await abrir();
