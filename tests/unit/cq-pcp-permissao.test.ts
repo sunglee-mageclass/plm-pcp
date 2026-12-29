@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Ruler } from "lucide-react";
-import { ALL_PAGE_KEYS, PAGES_CATALOG } from "@/lib/permissions-catalog";
+import { ALL_PAGE_KEYS, PAGES_CATALOG, modulosExigidosDaPagina } from "@/lib/permissions-catalog";
 import { PAGE_URLS, PAGE_ICONS } from "@/lib/nav";
 import { rotuloPaginaPermissao, textoSemPermissaoPagina } from "@/lib/erro-mensagem";
 
@@ -57,6 +57,14 @@ describe("CQ do PCP — URL e ícone", () => {
     expect(pagina!.description).toBeTruthy();
   });
 
+  it("o módulo exigido é 'producao' UMA vez só (gate da página = gate do módulo PCP; sem repetir no aviso 'Esta área precisa de…')", () => {
+    expect(modulosExigidosDaPagina("producao_cq_pcp")).toEqual(["producao"]);
+    // as vizinhas não mudam: Etapas soma o módulo próprio; Serviços/Oficina só o do PCP; a Explosão segue com os 2 de sempre
+    expect(modulosExigidosDaPagina("producao_etapas")).toEqual(["etapas_pl", "producao"]);
+    expect(modulosExigidosDaPagina("producao_oficina")).toEqual(["producao"]);
+    expect(modulosExigidosDaPagina("producao_explosao")).toEqual(["criacao", "entrada_saida"]);
+  });
+
   it("a URL cai sob o basePath do módulo pcp", () => {
     expect(PAGE_URLS.producao_cq_pcp.startsWith(pcp.basePath + "/")).toBe(true);
   });
@@ -84,24 +92,22 @@ describe("CQ do PCP — nasce fechada", () => {
     }
   });
 
-  it("nasce_fechada: o código do site não concede a chave a ninguém (só catálogo, nav, rota e a regra pura aparecem)", () => {
-    const arqs: string[] = [];
-    const varre = (d: string) => {
-      for (const e of readdirSync(resolve(RAIZ, d), { withFileTypes: true })) {
-        const rel = `${d}/${e.name}`;
-        if (e.isDirectory()) varre(rel);
-        else if (/\.(ts|tsx)$/.test(e.name) && !rel.endsWith("integrations/supabase/types.ts")) arqs.push(rel);
-      }
-    };
-    varre("src");
-    const usam = arqs.filter((a) => ler(a).includes("producao_cq_pcp"));
-    for (const a of usam) {
-      // nenhuma lista de "permissão padrão" / papel pré-pronto / valor inicial de permissão
-      expect(ler(a), a).not.toMatch(/(DEFAULT_PERM|permissoes_padrao|PAPEIS_PADRAO|papeisPadrao|permissaoPadrao)/i);
+  it("nasce_fechada: não existe lista de permissão padrão no código — o editor de permissões parte de TUDO desligado para toda chave do catálogo", () => {
+    const modal = ler("src/components/admin/PermissoesModal.tsx");
+    // o estado inicial (usuário e papel) é `{ ...emptyPerm }` para cada chave do catálogo, e `emptyPerm` é tudo falso
+    expect(modal).toMatch(/const emptyPerm = \{ pode_ver: false, pode_editar: false \};/);
+    expect(modal).toMatch(/for \(const key of ALL_PAGE_KEYS_SEM_SO_SUPER\) base\[key\] = \{ \.\.\.emptyPerm \};/);
+    // papéis são presets criados POR LOJA no banco: o código dos papéis nem lê o catálogo, então não há papel "de fábrica" com a chave
+    for (const a of ["src/lib/papeis.functions.ts", "src/components/admin/GerenciarPapeisDialog.tsx"]) {
+      expect(ler(a), a).not.toMatch(/ALL_PAGE_KEYS|PAGES_CATALOG|permissions-catalog/);
     }
-    expect(usam).toContain("src/lib/permissions-catalog.ts");
-    expect(usam).toContain("src/lib/nav.ts");
-    expect(usam).toContain("src/routes/_authenticated/pcp.cq.tsx");
+  });
+
+  it("nasce_fechada: quem grava permissão de usuário só repassa o que o editor mandou, e nenhum desses arquivos cita a chave", () => {
+    for (const a of [
+      "src/lib/admin.functions.ts", "src/lib/tenant-admin.functions.ts", "src/lib/papeis.functions.ts",
+      "src/components/admin/PermissoesModal.tsx", "src/components/admin/GerenciarPapeisDialog.tsx", "src/lib/permissoes-estado.ts", "src/hooks/useAuth.tsx",
+    ]) expect(ler(a), a).not.toContain("producao_cq_pcp");
   });
 });
 

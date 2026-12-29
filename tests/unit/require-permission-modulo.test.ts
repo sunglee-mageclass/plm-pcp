@@ -102,6 +102,18 @@ describe("RequirePermission — módulo e perfil", () => {
     expect(await html("producao_explosao")).toContain("CONTEUDO");
   });
 
+  it("CQ do PCP (gate 'producao', o MESMO do módulo PCP) sem Produção → aviso diz 'módulo Produção' UMA vez (sem 'Produção e Produção'); com Produção → conteúdo", async () => {
+    h.mods.modules = { ...COMPLETO, producao: false };
+    const off = await html("producao_cq_pcp");
+    expect(off).toContain("Módulo desligado nesta loja");
+    expect(off).toContain("Esta área precisa do módulo Produção, que não está ligado");
+    expect(off).not.toContain("Produção e Produção");
+    expect(off).not.toContain("CONTEUDO");
+    expect(off).not.toContain("data-redirect");
+    h.mods.modules = { ...COMPLETO };
+    expect(await html("producao_cq_pcp")).toContain("CONTEUDO");
+  });
+
   it("super admin vê o atalho para Gerenciar Lojas; os demais não", async () => {
     h.mods.modules = { ...COMPLETO, otb: false };
     expect(await html("criacao_plan_tecido")).not.toContain("/admin/lojas");

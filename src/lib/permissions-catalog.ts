@@ -396,7 +396,8 @@ const PAGINAS_SEMPRE_EDITAVEIS: ReadonlySet<string> = new Set(["producao_servico
 const MODULOS_DA_PAGINA: ReadonlyMap<string, string[]> = new Map(
   PAGES_CATALOG.flatMap((m) =>
     m.pages.flatMap((p) => {
-      const chaves = [m.gate ?? m.module, ...(p.gate ? [p.gate] : [])];
+      // Sem repetir: página cujo `gate` é o MESMO do módulo (CQ do PCP: `producao`, como o PCP) exige 1 módulo, não 2 ("dos módulos Produção e Produção").
+      const chaves = [...new Set([m.gate ?? m.module, ...(p.gate ? [p.gate] : [])])];
       return [[p.key, chaves] as const, ...(p.sections ?? []).map((s) => [s.key, chaves] as const)];
     }),
   ),
