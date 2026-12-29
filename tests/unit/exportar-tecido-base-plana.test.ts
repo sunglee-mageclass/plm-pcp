@@ -5,8 +5,8 @@
 //    variante (cor_base, cor_apelido, tonalidade, codigo_variante) visível nos níveis "2" e "3";
 //  - `argsRpcTecido`: `_entrada` só vai quando "3" está nos níveis e há texto; fora de "3" nunca envia `_entrada`;
 //  - `extrairOpcoesEntrada`: deduplicação sem acento/caixa e ordenação natural;
-//  - `tecido-por-mes`: `comTotaisTecido`, `linhasDaPreviaTecido`, `estilosTecidoPorMes` e `avisoPreviaTecido` nunca adicionam subtotais/estilos/avisos falsos na Base plana;
-//  - tela (`ExportarDados`): filtro Entrada aparece SÓ quando nível "3" está marcado, oculta grupo Estoque quando SÓ "3" está marcado, envia `_entrada` à RPC e baixa CSV/Excel limpo (sem Estoque e sem subtotais na aba "Base plana").
+//  - `tecido-por-mes`: `linhasDaPreviaTecido` e `avisoPreviaTecido` nunca achatam nem avisam de falso na Base plana (a aba "3" sai como o servidor manda);
+//  - tela (`ExportarDados`): filtro Entrada aparece SÓ quando nível "3" está marcado, oculta grupo Estoque quando SÓ "3" está marcado, envia `_entrada` à RPC e baixa CSV/Excel limpo (sem Estoque e sem achatamento na aba "Base plana").
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,7 +45,7 @@ import { ExportarDados } from "@/components/exportar/ExportarDados";
 import { argsRpcTecido, extrairOpcoesEntrada, NIVEIS_TECIDO, NOME_ABA_TECIDO } from "@/components/exportar/drivers/tecido";
 import { CAMPOS_TECIDO, keysValidasDoTipo, rotulosDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { camposVisiveis, colunasDoNivel, dicaOutroNivel } from "@/lib/exportar/visibilidade";
-import { avisoPreviaTecido, comTotaisTecido, estilosTecidoPorMes, linhasDaPreviaTecido } from "@/lib/exportar/tecido-por-mes";
+import { achatarTecidoPorMes, avisoPreviaTecido, linhasDaPreviaTecido } from "@/lib/exportar/tecido-por-mes";
 import { baixarExport } from "@/lib/integracao/export";
 
 beforeAll(async () => { await import("xlsx-js-style"); }, 30_000);
@@ -156,18 +156,19 @@ describe("funções puras — Base plana (nível 3) e filtro por Entrada", () =>
     ])).toEqual(["2026", "2027", "R2", "R10", "Resort 27", "Resort 27 R2", "Verão"]);
   });
 
-  it("tecido-por-mes: nível '3' nunca ganha subtotal/total, estilos ou avisos falsos de Nº do pedido/Entrada", () => {
+  it("tecido-por-mes: nível '3' nunca é achatado nem ganha avisos falsos de Nº do pedido/Entrada (a Base plana sai como o servidor manda, mesmo com o modo por mês marcado)", () => {
     const linhas = [
       { nome: "Viscose", cor_base: "Azul", oc_numero_pedido: "OC-1", oc_recebido_m: 100, _linha: "variante", _tipo: "Tecido" },
       { nome: "Forro X", cor_base: "Preto", oc_numero_pedido: "OC-2", oc_recebido_m: 40, _linha: "variante", _tipo: "Forro" },
     ];
-    expect(comTotaisTecido(linhas, ["nome", "oc_recebido_m"], "3")).toEqual(linhas);
+    // a prévia da aba "3" mostra as linhas como vieram (o achatamento é só da aba do nível 2) — com o nível 3 sozinho ou junto do 2
     expect(linhasDaPreviaTecido({ nivel: "3", linhas, colunas: ["nome", "mes", "ano", "oc_recebido_m"], niveis: ["2", "3"] })).toEqual(linhas);
-    const est = estilosTecidoPorMes(["nome", "oc_recebido_m"]);
-    expect(est.linhasDaAba!("3", linhas)).toEqual(linhas);
-    expect(est.estilos!("3", linhas, ["nome", "oc_recebido_m"])).toEqual([]);
+    expect(linhasDaPreviaTecido({ nivel: "3", linhas, colunas: ["nome", "mes", "ano", "oc_recebido_m"], niveis: ["3"] })).toEqual(linhas);
     expect(avisoPreviaTecido(["nome", "oc_numero_pedido", "oc_entrada"], ["3"])).toBeNull();
     expect(avisoPreviaTecido(["nome", "mes", "ano", "oc_recebido_m", "oc_numero_pedido", "oc_entrada"], ["3"])).toBeNull();
+    // sem nenhuma linha de mês no servidor, o achatamento do nível 2 não toca em linhas sem a meta `_linha` (a Base plana não tem `_linha`)
+    const planas = [{ nome: "Viscose", oc_numero_pedido: "OC-10", oc_recebido_m: 100 }];
+    expect(achatarTecidoPorMes(planas)).toEqual(planas);
   });
 });
 
@@ -240,7 +241,7 @@ describe("tela Configurar e Baixar — Base plana + filtro por Entrada", () => {
     expect(lerPref("tecido", "entrada")).toEqual(["Verão 27"]);
   });
 
-  it("baixarExport com níveis 2 + 3 no modo por mês: aba 'Até variante' leva totais/Estoque; aba 'Base plana' sai 100% plana (sem Estoque e sem subtotais)", async () => {
+  it("baixarExport com níveis 2 + 3 no modo por mês: aba 'Até variante' sai achatada (1 linha por variante × mês, com Estoque e sem total); aba 'Base plana' sai 100% plana (sem Estoque e sem achatar)", async () => {
     let escrito: { wb: XLSX.WorkBook; nome: string } | null = null;
     writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string) => { escrito = { wb, nome }; });
     const cols = ["nome", "mes", "ano", "est_fisico_m", "oc_recebido_m", "oc_numero_pedido"];
@@ -257,20 +258,23 @@ describe("tela Configurar e Baixar — Base plana + filtro por Entrada", () => {
         ],
       },
     };
-    await baixarExport(dados, ["2", "3"], "tecidos-20261221-1000", {
+    // o que o `prepararArquivo` do driver faz no modo por mês: acha a aba "2" (e só ela) antes do `baixarExport`
+    const preparados = { ...dados, niveis: { ...dados.niveis, "2": achatarTecidoPorMes(dados.niveis["2"]) } };
+    await baixarExport(preparados, ["2", "3"], "tecidos-20261221-1000", {
       rotulos: rotulosDoTipo("tecido"),
       nomeAba: NOME_ABA_TECIDO,
       keysValidas: keysValidasDoTipo("tecido"),
       catalogo: CAMPOS_TECIDO,
-      estilos: estilosTecidoPorMes(cols),
     });
     expect(escrito!.nome).toBe("tecidos-20261221-1000.xlsx");
     expect(escrito!.wb.SheetNames).toEqual(["Até variante", "Base plana"]);
     const aba2 = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
     const aba3 = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["Base plana"], { header: 1, raw: true }) as unknown[][];
-    // Aba 2 tem Estoque físico + Total geral
+    // Aba 2 tem Estoque físico, 1 linha (a variante × Janeiro, com o nome e o estoque dela) e NENHUM total
     expect(aba2[0]).toContain("Estoque físico (m)");
-    expect(aba2[aba2.length - 1][0]).toBe("Total geral");
+    expect(aba2).toHaveLength(2);
+    expect(aba2[1]).toEqual(["Viscose", "Janeiro", "2026", 80, 100, ""]);
+    expect(aba2.some((r) => String(r[0] ?? "").startsWith("Total"))).toBe(false);
     // Aba 3 NÃO tem Estoque físico nem Total geral (1 cabeçalho + 1 linha plana)
     expect(aba3[0]).not.toContain("Estoque físico (m)");
     expect(aba3).toHaveLength(2);

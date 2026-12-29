@@ -4,7 +4,7 @@ import { montarMatriz, baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo, catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { estilosVermelho } from "@/lib/exportar/obrigatorios";
 import {
-  aplicarEstilos, COR_FALTA_OBRIGATORIO, COR_VARIANTE_COM_MESES, type EstiloAplicado, type EstilosExport,
+  aplicarEstilos, COR_FALTA_OBRIGATORIO, type EstiloAplicado, type EstilosExport,
 } from "@/lib/integracao/export-estilo";
 
 // `XLSX.writeFile` dispararia o download no navegador: captura (workbook, nome) e deixa o resto do xlsx real (o arquivo é lido de volta no teste).
@@ -431,13 +431,13 @@ describe("baixarExport — ponto de extensão de estilo: estilos + forcarXlsx", 
     const estilos: EstilosExport = {
       estilos: () => [
         { linha: 0, coluna: "preco_venda", estilo: { bold: true } },
-        { linha: 1, coluna: "nome", estilo: { fill: COR_VARIANTE_COM_MESES, bold: true } },
+        { linha: 1, coluna: "nome", estilo: { fill: COR_FALTA_OBRIGATORIO, bold: true } },
       ],
     };
     await baixarExport(d, ["1"], "exp", { ...OPTS, estilos, forcarXlsx: true });
     expect(estiloDa("SKU", "B2")).toEqual({ font: { bold: true } }); // só negrito: sem preenchimento
     expect(escrito!.wb.Sheets["SKU"]["B2"]).toMatchObject({ t: "n", v: 10 }); // continua célula numérica
-    expect(estiloDa("SKU", "A3")).toEqual({ fill: { patternType: "solid", fgColor: { rgb: COR_VARIANTE_COM_MESES } }, font: { bold: true } });
+    expect(estiloDa("SKU", "A3")).toEqual({ fill: { patternType: "solid", fgColor: { rgb: COR_FALTA_OBRIGATORIO } }, font: { bold: true } });
     expect(escrito!.wb.Sheets["SKU"]["A3"]).toMatchObject({ t: "s", v: "B" });
   });
 });
@@ -530,10 +530,10 @@ describe("aplicarEstilos (puro, sobre a planilha já criada)", () => {
   it("dois estilos na mesma célula se combinam (preenchimento + negrito), sem perder um ao aplicar o outro", () => {
     const ws = ws0();
     aplicarEstilos(ws, [
-      { linha: 1, coluna: "nome", estilo: { fill: COR_VARIANTE_COM_MESES } },
+      { linha: 1, coluna: "nome", estilo: { fill: COR_FALTA_OBRIGATORIO } },
       { linha: 1, coluna: "nome", estilo: { bold: true } },
     ], COLS, XLSX.utils);
-    expect(cel(ws, "A3")?.s).toEqual({ fill: { patternType: "solid", fgColor: { rgb: COR_VARIANTE_COM_MESES } }, font: { bold: true } });
+    expect(cel(ws, "A3")?.s).toEqual({ fill: { patternType: "solid", fgColor: { rgb: COR_FALTA_OBRIGATORIO } }, font: { bold: true } });
   });
 
   it("lista vazia não mexe em nada", () => {
@@ -543,8 +543,7 @@ describe("aplicarEstilos (puro, sobre a planilha já criada)", () => {
     expect(JSON.stringify(ws)).toBe(antes);
   });
 
-  it("as 2 cores do Excel são RGB de 6 dígitos sem '#'", () => {
+  it("a cor do Excel é RGB de 6 dígitos sem '#'", () => {
     expect(COR_FALTA_OBRIGATORIO).toMatch(/^[0-9A-F]{6}$/);
-    expect(COR_VARIANTE_COM_MESES).toBe("DDEBF7");
   });
 });

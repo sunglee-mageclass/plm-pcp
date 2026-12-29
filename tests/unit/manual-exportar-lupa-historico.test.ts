@@ -1,6 +1,6 @@
 // Manual × lote "Exportar + lupa + copiar + histórico" (dez/2026, Task 13 do 61º deploy). O texto do Manual descreve o que as telas e o servidor FAZEM de verdade:
 //  - Exportar › Produto: "Destacar em vermelho" (obrigatórios da Integração, .xlsx, nada baixado se a lista falhar);
-//  - Exportar › Tecido: Tipo, tecido por mês (Recebido/A receber por mês, Sem data, Ajuste de rolo), Nº do pedido, totais, "Pedido" que saiu da lista;
+//  - Exportar › Tecido: Tipo, tecido por mês (1 linha por cor e mês: Recebido/A receber, Sem data, Ajuste de rolo, Sem movimento; sem totais nem cor — pos-f, Task 3), Nº do pedido, "Pedido" que saiu da lista;
 //  - Plan. Tecido / Produto Acabado / Produto Importado: lupa de produto (localiza, NÃO filtra) e copiar nome/REF (alça de arraste só no Plan. Tecido: os cards
 //    de PA/PI não têm dnd, então a alça NÃO é afirmada para eles);
 //  - Planejamento › menu ⋯ › Histórico: quem moveu, "Automático — disparado por", filtros e o interruptor "Ocultar recálculos automáticos".
@@ -59,7 +59,7 @@ describe("Manual — Exportar › Produto: destacar em vermelho o que falta pree
   });
 });
 
-describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais e a coluna 'Pedido' que saiu", () => {
+describe("Manual — Exportar › Tecido: Tipo, por mês (1 linha por cor e mês), Nº do pedido e a coluna 'Pedido' que saiu", () => {
   const t = () => ajuda("exportar_dados", "colunas", "colunas_tecido");
 
   it("a coluna Tipo: Tecido/Forro/Entretela = o papel mais usado nas fichas; sem uso = 'Sem uso nas fichas'", () => {
@@ -69,7 +69,7 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/mais aparece|mais usado/);
   });
 
-  it("tecido por mês: uma linha por mês sob a cor, Recebido e A receber, 'Sem data' (inclusive data fora de 1900–2100) e 'Ajuste de rolo'", () => {
+  it("tecido por mês: uma linha por cor e mês, todas as colunas preenchidas, Recebido e A receber, 'Sem data' (inclusive data fora de 1900–2100), 'Ajuste de rolo' e 'Sem movimento'", () => {
     expect(t()).toMatch(/mês/);
     expect(t()).toMatch(/Recebido/);
     expect(t()).toMatch(/A receber/);
@@ -77,10 +77,15 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/1900/);
     expect(t()).toMatch(/2100/);
     expect(t()).toMatch(/Ajuste de rolo/);
-    expect(t()).toMatch(/uma linha por mês/);
+    expect(t()).toMatch(/uma linha por cor e mês, com todas as colunas preenchidas em todas as linhas/);
+    expect(t()).toMatch(/sem a linha do tecido, sem a linha da cor e sem linhas de total/);
+    expect(t()).toMatch(/Sem movimento/);
+    expect(t()).toMatch(/Cor sem nenhum movimento não some do arquivo/);
+    // o texto antigo (linha de mês SOB a linha da cor) não existe mais
+    expect(t()).not.toMatch(/logo abaixo da linha de cada cor, uma linha por mês/);
   });
 
-  it("(R21) por mês: só os meses com valor nas colunas MARCADAS (nunca 0 · 0, 'Sem data' só com valor); a linha da cor/artigo fica sem Mês/Ano e o mês fica nas linhas de baixo; fora do modo por mês o Mês/Ano do cadastro continua", () => {
+  it("(R21) por mês: só os meses com valor nas colunas MARCADAS (nunca 0 · 0, 'Sem data' só com valor); Mês/Ano são os de cada linha (em branco só na aba Cabeçalho); fora do modo por mês o Mês/Ano do cadastro continua", () => {
     expect(t()).toMatch(/Aparecem só os meses com valor nas colunas marcadas/);
     expect(t()).toMatch(/se você marcou só “Recebido”, um mês em que só houve pedido também não aparece/);
     expect(t()).toMatch(/com as duas marcadas, só some o mês em que as duas dão 0/);
@@ -93,45 +98,58 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).not.toMatch(/Os meses vêm em sequência/);
     expect(t()).not.toMatch(/com 0 nos meses sem nada/);
     expect(t()).not.toMatch(/primeiro ao último mês/);
-    // Mês/Ano em branco na linha da cor (e do artigo) no modo por mês; o do cadastro só fora dele
-    expect(t()).toMatch(/as colunas Mês e Ano ficam em branco na linha de cada cor e na do tecido \(nos dois níveis\)/);
-    expect(t()).toMatch(/o mês fica nas linhas de baixo/);
+    // Mês/Ano de cada linha no modo por mês (em branco só na aba Cabeçalho); o do cadastro só fora dele
+    expect(t()).toMatch(/as colunas Mês e Ano trazem o mês de cada linha da aba “Até variante”; na aba “Cabeçalho” \(1 linha por tecido\) elas ficam em branco/);
+    expect(t()).not.toMatch(/ficam em branco na linha de cada cor e na do tecido/);
+    expect(t()).not.toMatch(/o mês fica nas linhas de baixo/);
     expect(t()).toMatch(/Mês e o Ano do cadastro do tecido/);
     expect(t()).toMatch(/Fora do modo por mês/);
-    // a mesma regra nas linhas de Nº do pedido: dentro do mês E, sem Mês/Ano, sob a cor
-    expect(t()).toMatch(/sem linha de pedido com todas as colunas marcadas em 0/);
+    // a mesma regra nos pedidos: no mês só entram os que se moveram nele (sem 0 em tudo) e, sem Mês/Ano, nas linhas de pedido sob a cor
+    expect(t()).toMatch(/sem contar pedido com todas as colunas marcadas em 0/);
     expect(t()).toMatch(/Também aqui não aparece linha de pedido com todas as colunas marcadas em 0/);
   });
 
-  it("(decisão A do dono) no mês, A receber = o que AINDA FALTA CHEGAR dos pedidos feitos naquele mês e Recebido = o que CHEGOU: a linha da cor é a soma exata dos meses, nos dois", () => {
+  it("(decisão A do dono) no mês, A receber = o que AINDA FALTA CHEGAR dos pedidos feitos naquele mês e Recebido = o que CHEGOU: a soma das linhas de mês da cor fecha com a cor, nos dois", () => {
     expect(t()).toMatch(/“A receber” é o que ainda falta chegar dos pedidos feitos naquele mês/);
     expect(t()).toMatch(/“Recebido” é o que chegou naquele mês/);
     expect(t()).toMatch(/um pedido que já chegou deixa de aparecer como “a receber” no mês dele/);
-    expect(t()).toMatch(/a linha da cor é a soma exata dos meses, no “Recebido” \(contando a linha “Ajuste de rolo”, quando existir\) e no “A receber”/);
+    expect(t()).toMatch(/a soma das linhas de mês de uma cor fecha com o “Recebido” da cor \(contando a linha “Ajuste de rolo”, quando existir\) e com o “A receber” da cor/);
+    expect(t()).not.toMatch(/a linha da cor é a soma exata dos meses/);
     // o texto antigo (A receber = o pedido do mês; a soma dos meses "não precisa bater") não existe mais
     expect(t()).not.toMatch(/não precisa bater/);
     expect(t()).not.toMatch(/“A receber” é o que foi pedido naquele mês/);
     expect(t()).not.toMatch(/seja qual for a situação dela hoje/);
-    // nas linhas de Nº do pedido o A receber de cada pedido é o que falta chegar DAQUELE pedido
-    expect(t()).toMatch(/o A receber \(o que ainda falta chegar\) daquele pedido/);
+    // nas linhas de Nº do pedido (modo por pedido, sem Mês/Ano) o A receber de cada pedido é o que falta chegar DAQUELE pedido
+    expect(t()).toMatch(/o que falta chegar \(A receber\) daquele pedido/);
   });
 
-  it("totais na PRÉVIA e no arquivo: 'Total geral', 'Total <Tipo>' só com 2 ou mais Tipos, somam só as linhas de cor (nunca Sem data / Ajuste de rolo / pai)", () => {
-    expect(t()).toMatch(/Total geral/);
-    expect(t()).toMatch(/Total <Tipo>|Total Forro/);
-    expect(t()).toMatch(/2 ou mais Tipos/);
-    expect(t()).toMatch(/linhas de cada cor|linhas das cores/);
-    expect(t()).toMatch(/na prévia e no arquivo/);
-    expect(t()).toMatch(/cinza claro/);
-    // o texto antigo (totais SÓ no arquivo, "a prévia é paginada") não vale mais
+  it("sem totais e sem cor: nenhuma linha de subtotal/total e nenhuma célula pintada; Recebido e A receber somam, Estoque/CQ/Compras se repetem em cada linha da cor (não somar: use Máximo ou Média)", () => {
+    expect(t()).toMatch(/Sem totais e sem cor: o arquivo do tecido por mês não tem linhas de subtotal nem de total geral e nenhuma célula pintada ou em negrito/);
+    expect(t()).toMatch(/Tabela Dinâmica/);
+    expect(t()).toMatch(/Recebido e A receber são os do mês: podem ser somados/);
+    expect(t()).toMatch(/Estoque \(físico, previsto e reservado\), CQ \(OK, pendente e alerta\) e Compras \(Nº de OCs, Cancelado e Última entrega\) repetem em cada linha da cor o valor da cor inteira/);
+    expect(t()).toMatch(/NÃO some essas colunas na Tabela Dinâmica/);
+    expect(t()).toMatch(/Máximo ou Média/);
+    // a coluna “Pedido” saiu da lista: o texto não a cita entre as que se repetem
+    expect(t()).not.toMatch(/Compras \(Pedido,/);
+    // os textos antigos (totais na prévia e no arquivo, cinza claro, azul) não valem mais
+    expect(t()).not.toMatch(/Totais por mês — na prévia e no arquivo/);
+    expect(t()).not.toMatch(/2 ou mais Tipos/);
+    expect(t()).not.toMatch(/Total <Tipo>/);
+    expect(t()).not.toMatch(/cinza claro/);
+    expect(t()).not.toMatch(/azul/);
     expect(t()).not.toMatch(/só no arquivo baixado/);
     expect(t()).not.toMatch(/um total parcial enganaria/);
   });
 
-  it("a prévia mostra os primeiros tecidos: o total dela soma só esses (e avisa quando a prévia é cortada), os subtotais por Tipo podem não aparecer; o arquivo traz o total de todos", () => {
-    expect(t()).toMatch(/soma só esses/);
-    expect(t()).toMatch(/o arquivo traz o total de todos/);
-    expect(t()).toMatch(/com a prévia cortada, os subtotais por Tipo podem não aparecer/);
+  it("a prévia tem uma aba por nível: “Até variante” mostra as mesmas linhas do arquivo (1 por cor e mês) e “Cabeçalho”, 1 por tecido; a contagem “Mostrando N” conta tecidos; e o texto da “prévia mostra o Cabeçalho (o menor nível)” saiu", () => {
+    expect(t()).toMatch(/A prévia tem uma aba por nível marcado \(quando são 2 ou mais\): a aba “Até variante” mostra as mesmas linhas do arquivo, uma por cor e mês, e a aba “Cabeçalho”, 1 linha por tecido/);
+    expect(t()).toMatch(/a contagem “Mostrando N de M”/);
+    expect(t()).toMatch(/A contagem “Mostrando N” conta tecidos: as linhas por mês não entram/);
+    expect(t()).not.toMatch(/a prévia mostra o nível “Cabeçalho” \(o menor nível marcado\)/);
+    expect(t()).not.toMatch(/Com os dois níveis marcados, a prévia mostra o nível “Cabeçalho”/);
+    expect(t()).not.toMatch(/soma só esses/);
+    expect(t()).not.toMatch(/o arquivo traz o total de todos/);
   });
 
   it("o rolo derivado fica fora das linhas de mês e de pedido SÓ no Recebido (chegada física); o A receber segue a regra da cor, que não o tira", () => {
@@ -140,29 +158,33 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).not.toMatch(/e também das linhas de mês e de pedido descritas abaixo/);
   });
 
-  it("cor e negrito do arquivo só no Excel (.xlsx): azul nas cores com meses, cinza claro nos totais; com 1 nível o tecido sai CSV com as mesmas linhas, sem cor", () => {
-    expect(t()).toMatch(/azul/);
-    expect(t()).toMatch(/cinza claro e negrito/);
-    expect(t()).toMatch(/negrito/);
-    expect(t()).toMatch(/\.xlsx/);
-    expect(t()).toMatch(/sem cor/);
+  it("1 nível = CSV com as mesmas linhas; 2 ou mais níveis = Excel (.xlsx), uma aba por nível, a aba Cabeçalho sem totais", () => {
+    expect(t()).toMatch(/Com um nível só o arquivo sai em CSV, com as mesmas linhas; com 2 ou mais níveis, em Excel \(\.xlsx\), cada nível numa aba/);
+    expect(t()).toMatch(/A aba “Cabeçalho” \(1 linha por tecido\) sai como sempre, sem totais/);
   });
 
-  it("Nº do pedido: uma linha por pedido dentro de cada mês; sem Mês/Ano, uma linha por pedido sob a cor; '(sem nº)'; só no nível Até variante e com Recebido/A receber; ±0,01", () => {
+  it("Nº do pedido: no formato por mês, os pedidos do mês juntos por vírgula na linha de cor e mês; sem Mês/Ano, uma linha por pedido sob a cor; '(sem nº)'; só no nível Até variante e com Recebido/A receber; ±0,01", () => {
     expect(t()).toMatch(/Nº do pedido/);
     expect(t()).toMatch(/\(sem nº\)/);
-    expect(t()).toMatch(/uma linha por pedido/);
+    expect(t()).toMatch(/formato por mês\): não há linha de pedido; cada linha de cor e mês traz o Nº dos pedidos que se moveram naquele mês/);
+    expect(t()).toMatch(/separados por vírgula — por exemplo “P-10, P-11”/);
+    expect(t()).toMatch(/Na linha “Ajuste de rolo” o Nº do pedido é “Ajuste de rolo”/);
+    expect(t()).not.toMatch(/dentro de cada mês, uma linha por pedido/);
+    expect(t()).toMatch(/uma linha por pedido/); // sem Mês/Ano (modo por pedido)
     expect(t()).toMatch(/Até variante/);
     expect(t()).toMatch(/Recebido e\/ou A receber/);
     expect(t()).toMatch(/0,01/);
     expect(t()).toMatch(/a prévia avisa/);
   });
 
-  it("a prévia avisa (revisão final): cor/negrito só no Excel (1 nível = CSV sem cor); com os 2 níveis ela mostra o Cabeçalho; Nº do pedido vazio também com o Cabeçalho marcado", () => {
-    expect(t()).toMatch(/a prévia avisa disso/);
-    expect(t()).toMatch(/Com os dois níveis marcados, a prévia mostra o nível “Cabeçalho”/);
-    expect(t()).toMatch(/elas estão no nível “Até variante” do arquivo/);
-    expect(t()).toMatch(/quando o nível Cabeçalho está marcado junto/);
+  it("a prévia avisa: Estoque/CQ/Compras repetem em cada linha; Nº do pedido vazio fora do formato por mês (modo por pedido com o Cabeçalho marcado junto, sem Recebido/A receber); a Entrada sem o Nº do pedido; e o aviso antigo de cor/CSV/Cabeçalho saiu", () => {
+    expect(t()).toMatch(/A prévia avisa disso quando alguma delas está marcada/);
+    expect(t()).toMatch(/a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos/);
+    expect(t()).toMatch(/no modo por pedido \(sem Mês e Ano\), também quando o nível Cabeçalho está marcado junto, porque na aba “Cabeçalho” a coluna é sempre vazia/);
+    expect(t()).toMatch(/A prévia avisa quando uma coluna de Entrada está marcada sem isso/);
+    expect(t()).not.toMatch(/elas estão no nível “Até variante” do arquivo/);
+    expect(t()).not.toMatch(/porque então a prévia mostra esse nível/);
+    expect(t()).not.toMatch(/a prévia avisa disso\)/);
   });
 
   it("a coluna “Pedido” saiu da lista (era o mesmo que A receber) e o texto antigo que a listava no grupo OC não existe mais", () => {

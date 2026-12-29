@@ -1,4 +1,4 @@
-// Ponto de extensão de ESTILO do arquivo do Exportar dados (compartilhado pelo vermelho dos obrigatórios e pelo tecido por mês).
+// Ponto de extensão de ESTILO do arquivo do Exportar dados (hoje só o vermelho dos obrigatórios do Produto o usa; o tecido por mês saiu em pos-f: sem cor, sem linha de total).
 //
 // - Este módulo reúne as CONSTANTES de cor do Excel (RGB de 6 dígitos HEXADECIMAIS, SEM `#` — são strings do arquivo, não cor de interface) e os
 //   TIPOS da porta que o `baixarExport` oferece (`EstilosExport`), mais `aplicarEstilos`, que grava na planilha o que cada recurso decidiu.
@@ -10,10 +10,6 @@
 
 /** Vermelho (preenchimento) da célula obrigatória que ficou vazia — "falta preencher". RGB sem `#`. */
 export const COR_FALTA_OBRIGATORIO = "FFC7CE";
-/** Azul claro (preenchimento) da linha de variante (cor) que tem linhas de mês logo abaixo (tecido por mês). RGB sem `#`. */
-export const COR_VARIANTE_COM_MESES = "DDEBF7";
-/** Cinza claro (preenchimento) das linhas de TOTAL do tecido por mês — "Total <Tipo>" e "Total geral" (o cinza padrão "Mais escuro 15%" do Excel: distinto do azul acima). RGB sem `#`. */
-export const COR_LINHA_TOTAL = "D9D9D9";
 
 /** Estilo de uma célula: preenchimento sólido (RGB sem `#`) e/ou negrito. Campo ausente = não mexe naquele aspecto. */
 export type EstiloCelula = { fill?: string; bold?: boolean };
@@ -24,7 +20,7 @@ export type EstiloAplicado = { linha: number; coluna: string; estilo: EstiloCelu
 
 /**
  * As duas portas que um recurso pluga no `baixarExport` (ambas por aba/nível; nenhuma é obrigatória):
- * - `linhasDaAba`: devolve as linhas que vão para a aba (ex.: o tecido por mês ACRESCENTA linhas de total). Roda ANTES de montar a matriz.
+ * - `linhasDaAba`: devolve as linhas que vão para a aba (ponto de extensão genérico: hoje nenhum recurso o usa; o tecido por mês deixou de acrescentar linhas de total). Roda ANTES de montar a matriz.
  * - `estilos`: devolve as células a estilizar, sobre as linhas FINAIS da aba (as de `linhasDaAba`) e as colunas dela.
  */
 export type EstilosExport = {

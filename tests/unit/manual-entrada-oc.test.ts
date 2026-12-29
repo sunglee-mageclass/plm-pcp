@@ -137,18 +137,20 @@ describe("Manual — Exportar › Tecido: as 5 colunas da Entrada", () => {
     expect(t()).not.toMatch(/há 12 colunas/);
   });
 
-  it("só têm valor nas LINHAS DE PEDIDO (a Entrada daquela OC; '(sem nº)' também); artigo, cor, mês e 'Ajuste de rolo' ficam em branco", () => {
+  it("só têm valor com o Nº do pedido (no formato por mês, as Entradas dos pedidos do mês; no modo por pedido, a Entrada daquela OC; '(sem nº)' também); artigo, cor, 'Sem movimento' e 'Ajuste de rolo' ficam em branco", () => {
     expect(t()).toMatch(/linhas de pedido/);
     expect(t()).toMatch(/Entrada daquela OC/);
     expect(t()).toMatch(/\(sem nº\)/);
-    expect(t()).toMatch(/linha do artigo, a de cada cor, as de mês, “Sem data” e “Ajuste de rolo”[^.]*em branco/);
+    expect(t()).toMatch(/no formato por mês, na linha do mês, com a Entrada dos pedidos daquele mês \(várias, sem repetir, separadas por vírgula\)/);
+    expect(t()).toMatch(/linha do artigo e a de cada cor ficam em branco nessas colunas[^.]*no formato por mês também ficam em branco as linhas “Sem movimento” e “Ajuste de rolo”/);
+    expect(t()).not.toMatch(/as de mês, “Sem data” e “Ajuste de rolo”[^.]*em branco/);
   });
 
   it("para ver os valores: nível 'Até variante' + Nº do pedido + Recebido e/ou A receber; a prévia avisa quando faltar", () => {
     expect(t()).toMatch(/Nº do pedido/);
     expect(t()).toMatch(/Até variante/);
     expect(t()).toMatch(/A prévia avisa/);
-    expect(t()).toMatch(/só têm valor nas linhas de pedido/);
+    expect(t()).toMatch(/só têm valor com o Nº do pedido marcado/);
   });
 
   it("a coleção sai pelo NOME do OTB (renomear acompanha; coleção apagada = o texto) e o mês pelo NOME QUE A LOJA dá ao mês", () => {
@@ -158,8 +160,8 @@ describe("Manual — Exportar › Tecido: as 5 colunas da Entrada", () => {
     expect(t()).toMatch(/nome que a loja dá ao mês/);
   });
 
-  it("são texto, não entram nos totais, e sem nenhuma delas marcada o arquivo sai igual ao de antes", () => {
-    expect(t()).toMatch(/colunas de Entrada[^.]*não entram nos totais/);
+  it("são texto (não somam), e sem nenhuma delas marcada o arquivo sai igual ao de antes", () => {
+    expect(t()).toMatch(/colunas de Entrada são texto: não somam e não mudam nenhuma conta das outras colunas/);
     expect(t()).toMatch(/Sem nenhuma delas marcada, o arquivo sai igual ao de antes/);
   });
 

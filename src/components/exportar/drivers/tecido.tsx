@@ -2,8 +2,9 @@
 // 3 níveis: "1" Cabeçalho (1 linha por tecido), "2" Até variante (cabeçalho + 1 linha por variante), "3" Base plana (por pedido: 1 linha por variante × OC, sem pai/mês/subtotal, sem Estoque).
 // Prefs por tipo: `useUserPref("export","tecido", categoria|entrada|colunas|niveis)`.
 // O filtro de categoria é o ID da categoria (a RPC valida: não-uuid ou de outra loja = `exportar_filtro_invalido`); sentinela/vazio = null (todas).
-// MODO POR MÊS (nível 2 + Mês + Ano + Recebido/A receber; `@/lib/exportar/tecido-por-mes`): o servidor devolve as linhas de mês (e de pedido); o `prepararArquivo` plugado
-// aqui põe, no arquivo, os subtotais por Tipo + Total geral (cinza claro + negrito) e pinta de azul a variante que tem meses — nunca na aba "3" Base plana.
+// MODO POR MÊS (nível 2 + Mês + Ano + Recebido/A receber; `@/lib/exportar/tecido-por-mes`): o servidor devolve as linhas de artigo, variante, mês (e pedido); o `prepararArquivo`
+// plugado aqui ACHATA a aba "Até variante" do arquivo em 1 linha por variante × mês (todas as colunas preenchidas, sem total, sem cor) e a `linhasDaPrevia` faz o mesmo na aba do
+// nível 2 da prévia — a MESMA `achatarTecidoPorMes`. Cabeçalho (nível 1) e Base plana ("3") ficam como o servidor manda.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -15,21 +16,19 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { normNomeImport } from "@/lib/import/nome-norm";
-import { avisoPreviaTecido, ehLinhaDeTotal, estilosTecidoPorMes, linhasDaPreviaTecido, modoPorMes } from "@/lib/exportar/tecido-por-mes";
+import { achatarTecidoPorMes, avisoPreviaTecido, linhasDaPreviaTecido, modoPorMes } from "@/lib/exportar/tecido-por-mes";
 import { chamarRpcExport, FiltroSelect, useOpcoesLoja } from "./compartilhado";
 import { idParaRpc, nomeBaseArquivo, valorFiltroValido, type DriverRecorte, type NivelExport, type RecorteAtivo } from "./tipos";
 
 export const NIVEIS_TECIDO: NivelExport[] = [
   { valor: "1", rotulo: "1. Cabeçalho", ajuda: "1 linha por tecido" },
-  { valor: "2", rotulo: "2. Até variante", ajuda: "o cabeçalho e 1 linha por variante (cor + apelido)" },
+  { valor: "2", rotulo: "2. Até variante", ajuda: "o cabeçalho e 1 linha por variante (cor + apelido); com Mês, Ano e Recebido/A receber: 1 linha por variante e mês, todas as colunas preenchidas" },
   { valor: "3", rotulo: "3. Base plana (por pedido)", ajuda: "1 linha por pedido (OC) de cada variante — pronta para Tabela Dinâmica, sem pai nem subtotal" },
 ];
 export const NOME_ABA_TECIDO: Record<string, string> = { "1": "Cabeçalho", "2": "Até variante", "3": "Base plana" };
 
 // Os avisos da prévia (puros) moram em `@/lib/exportar/tecido-por-mes`; reexportados daqui para quem importa do driver.
-export {
-  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2, avisoPreviaTecido, avisoTotaisParciaisPrevia,
-} from "@/lib/exportar/tecido-por-mes";
+export { AVISO_MES_VALORES_REPETIDOS, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2, avisoPreviaTecido } from "@/lib/exportar/tecido-por-mes";
 
 const ORDEM_ENTRADA = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 
@@ -170,12 +169,12 @@ function useRecorteTecido(niveisSel: string[] = []): RecorteAtivo {
       chamarRpcExport("exportar_tecidos", argsRpcTecido({ categoria, entrada: entradaTexto }, campos, niveis, limite)),
     nomeBaseArquivo: (tz) => nomeBaseArquivo("tecido", { categoria }, undefined, tz),
     avisoPrevia: avisoPreviaTecido,
-    // Prévia no modo por mês: as linhas do servidor + os totais (mesma conta do arquivo), com as linhas de total destacadas (fundo neutro do tema + negrito). Nunca na Base plana ("3").
+    // Prévia: a aba do nível 2 no modo por mês mostra as linhas achatadas (mesma conta do arquivo); as outras abas, as do servidor. Sem destaque de linha: não há mais total.
     linhasDaPrevia: linhasDaPreviaTecido,
-    destaqueLinha: ehLinhaDeTotal,
-    // Modo por mês (nível 2 + Mês + Ano + Recebido/A receber): o arquivo ganha subtotais por Tipo, Total geral (cinza claro + negrito) e a variante pintada de azul. A aba "3" (Base plana) nunca recebe totais nem estilos.
+    // Modo por mês (nível 2 + Mês + Ano + Recebido/A receber): a aba "Até variante" sai em 1 linha por variante × mês (todas as colunas preenchidas, sem total, sem cor, sem forçar
+    // Excel: 1 aba continua CSV). A aba "1" (Cabeçalho) e a "3" (Base plana) saem como o servidor manda.
     prepararArquivo: async ({ dados, niveisSel: ns, colunas }) =>
-      modoPorMes(colunas, ns) ? { dados, estilos: estilosTecidoPorMes(colunas), forcarXlsx: false } : { dados },
+      modoPorMes(colunas, ns) ? { dados: { ...dados, niveis: { ...dados.niveis, "2": achatarTecidoPorMes(dados.niveis["2"] ?? []) } } } : { dados },
   };
 }
 
