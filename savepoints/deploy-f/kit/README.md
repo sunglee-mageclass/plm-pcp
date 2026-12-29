@@ -26,7 +26,8 @@ mesmos pins, backup, portão do site e ensaio. Este kit só vale para o banco qu
 5. **O que o kit mostra para você decidir:** a contagem informativa da trava (`exp_trava_passo0`: quantos modelos já estão com recebimento
    confirmado e vão ficar com as etapas anteriores travadas). **Ela nunca para o kit**; é só para você saber quem vai notar.
 6. **Conferências no site novo — em PRODUÇÃO são SÓ VISUAIS.** Abrir `/pcp/cq` e ver a tela carregar (sem "relationship not found"); abrir um produto com
-   recebimento **confirmado** e ver a tela **travada** (Serviços e Explosão) com o aviso; abrir a Auditoria e ver que as medidas do CQ do PCP aparecem.
+   recebimento **confirmado** e ver a tela **travada** (Serviços e Explosão) com o aviso; se alguém **já** salvou um CQ do PCP no ar, abrir a Auditoria e ver que as medidas dele aparecem (a tabela `producao_cq_pcp` nasce
+   VAZIA na 999900: **sem CQ salvo por um usuário não há o que ver, e isso é normal; nunca crie um só para testar**).
    **⚠️ NUNCA, em produção, desconfirmar um produto, nem salvar ou reabrir o CQ do PCP em produto real.** Motivo: **desconfirmar sobrescreve a grade real,
    tira o "Lançado" e mexe na Integração** (é uma ação de verdade, não um teste); salvar/reabrir CQ do PCP também grava dado real da loja. Esses fluxos
    (desconfirmar destrava as etapas; salvar e reabrir) **já foram provados na prévia e pelo Debugger**; no ar a conferência é só olhar.
@@ -111,7 +112,7 @@ O `passo0.sh` decide o portão lendo as linhas `RESULTADO`/`DIFERENCA`/`DIFERENC
 (nome da loja, REF, nome do grupo na lista `LISTA` do "Acessório", `SQLERRM`): um nome com quebra de linha + `RESULTADO situacao POS-IDA` forjaria uma linha de controle.
 Três camadas: (1) `passo0-modelo.sql` passa todo texto livre por `regexp_replace(…, '[[:cntrl:]]', ' ', 'g')` (e os campos de catálogo viram `_`); (2) o `passo0.sh` **recusa (PARE)**
 qualquer chave `RESULTADO` repetida, qualquer `situacao`/`posicao`/`direcao`/`m<chave>` vinda do SQL (só o shell as escreve) e exige **exatamente 24** linhas `chamada_`;
-(3) a contagem informativa da trava (`exp_trava_passo0.sql`, que também traz nome de loja/modelo) é mostrada **depois** de todas as linhas `RESULTADO` reais e os leitores (`resultado()`/`resto()`, awk) usam a **1ª** ocorrência, então um texto dela não ganha; a indentação de 4 espaços é só para quem lê a tela (o awk ignora espaços à esquerda, então a ordem é que protege). Todas as chaves que `ida.sh`, `portao-site.sh`, `volta.sh` e `backup.sh` leem saem antes desse bloco. Ensaio: seção 1c.
+(3) os leitores (`resultado()` em `lib-kit.sh` e `resto()` em `passo0.sh`, ambos por `awk`) só aceitam `RESULTADO ` **na coluna 0** (`index($0,"RESULTADO ")==1`): uma linha recuada ou com texto antes é ignorada; a contagem informativa da trava (`exp_trava_passo0.sql`, que também traz nome de loja/modelo) sai recuada em 4 espaços e **depois** de todas as linhas `RESULTADO` reais, e os leitores usam a **1ª** ocorrência, então a **ordem** é a 2ª camada (o recuo sozinho NÃO protegeria; só ajuda quem lê a tela). Todas as chaves que `ida.sh`, `portao-site.sh`, `volta.sh` e `backup.sh` leem saem antes desse bloco. Ensaio: seção 1c (prova as 7 linhas forjadas, uma a uma, e o próprio `resultado()` só na coluna 0).
 
 ### Portão do site (`./portao-site.sh`, 8 passos) e `--no-ar`
 1. Passo 0 inteiro em POS-IDA (inclui a segurança pós-ida) · 2. `.env` do projeto principal (só confere URL de produção) · 3. **PROVA DO EMBED**
