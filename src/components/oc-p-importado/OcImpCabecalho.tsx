@@ -252,7 +252,7 @@ export function OcImpTotais({
               <DateField className="w-36 max-md:w-full" disabled={disabled} data-colab-path={`etapa-venc:${e.ordem}`} value={e.data_vencimento ?? ""} onChange={(ev) => setEtapa(e.ordem, { data_vencimento: ev.target.value || null })} />
               <div className="flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">cotação</span>
-                <NumberInput blankZero placeholder="ex. 0,00" disabled={disabled} className={`h-8 w-20 text-center ${etapaSemCotacao(e, valorCompra) ? "border-destructive" : ""}`} data-colab-path={`etapa-cot:${e.ordem}`} value={e.cotacao} onChange={(ev) => setEtapa(e.ordem, { cotacao: Number(ev.target.value) || 0 })} />
+                <NumberInput blankZero placeholder="ex. 0,00" disabled={disabled} className={`h-8 w-20 max-md:w-24 text-center ${etapaSemCotacao(e, valorCompra) ? "border-destructive" : ""}`} data-colab-path={`etapa-cot:${e.ordem}`} value={e.cotacao} onChange={(ev) => setEtapa(e.ordem, { cotacao: Number(ev.target.value) || 0 })} />
               </div>
               {!disabled && (
                 <Button type="button" size="iconSm" variant="ghost" aria-label="Remover etapa" className="ml-auto text-muted-foreground hover:text-destructive max-md:ml-0" onClick={() => removeEtapa(e.ordem)}>
