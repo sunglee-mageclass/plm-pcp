@@ -6,6 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { semAcento } from "@/lib/busca";
+import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import type { Opt } from "./types";
 
 export function Field({ label, children, full }: { label: string; children: ReactNode; full?: boolean }) {
@@ -61,7 +63,7 @@ export function FieldComboboxOpt({ label, value, onChange, options, placeholder 
             aria-expanded={open}
             className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-left text-sm shadow-sm ring-offset-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11"
           >
-            <span className={`line-clamp-1 ${sel ? "" : "text-muted-foreground"}`}>{sel ? sel.nome : "Selecione…"}</span>
+            <span className={cn("line-clamp-1", !sel && CLASSE_PLACEHOLDER)}>{sel ? sel.nome : "Selecione…"}</span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </button>
         </PopoverTrigger>
