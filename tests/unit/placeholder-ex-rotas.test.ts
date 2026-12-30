@@ -3,10 +3,10 @@
 // a forma antiga ("Ex:", "Ex.:", "ex.:") e o exemplo cru ("0,00", "0", "00.000.000/0000-00") viram achado. Cada EXCECAO tem motivo e é CHAVEADA por
 // arquivo + texto + trecho da linha + quantidade: nunca libera "todos os 0 do arquivo".
 //
-// Família de exceção desta tarefa: "aguarda D1" = célula de grade por TAMANHO, estreita (30–48 px). "ex. 0" em itálico pode cortar; até o dono responder
-// o D1 (A = "ex. 0" em todas; B = só "0" na cor clara e em itálico) ela fica como está. Quando o D1 vier, a entrada é resolvida e apagada na MESMA tarefa.
+// Família de exceção desta tarefa: "D1=A (dono)" = célula de grade por TAMANHO, estreita (30–48 px), fica "0": o dono respondeu o D1 com A (30/dez),
+// que mantém o "0" só com a cor clara e o itálico novos. Decisão PERMANENTE (a entrada só sai se a célula ganhar "ex. 0").
 //
-// Os exemplos que NÃO são número (o scanner não os pega) entram numa lista fechada abaixo: a fonte tem de conter o texto com "ex. ".
+// Os textos livres (o scanner só lê número e a forma antiga) entram numa lista fechada abaixo: o exemplo de verdade tem "ex. " e o ESTADO não tem.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ import { CADASTRO_CONTEUDO } from "@/lib/manual/conteudo/cadastro";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 
-const AGUARDA_D1 = "aguarda D1: célula de grade por tamanho, estreita; 'ex. 0' em itálico pode cortar (A = 'ex. 0' em todas; B = só '0' na cor clara)";
+const D1_A = 'D1=A (dono): célula estreita fica "0" (só a cor nova)';
 
 export const EXCECOES: Excecao[] = [
   {
@@ -24,7 +24,7 @@ export const EXCECOES: Excecao[] = [
     texto: "0",
     contexto: 'placeholder: pendente ? "–" : "0"',
     quantidade: 1,
-    motivo: `${AGUARDA_D1} — estadoCel (R22) alimenta a célula cor × loja × tamanho da tabela (~linha 1128, input h-8 flex-1 dentro de um <td> por tamanho, ao lado do selo "planejado") e a do celular (~linha 1185)`,
+    motivo: `${D1_A} — estadoCel (R22) alimenta a célula cor × loja × tamanho da tabela (~linha 1128, input h-8 flex-1 dentro de um <td> por tamanho, ao lado do selo "planejado") e a do celular (~linha 1185)`,
   },
 ];
 
@@ -54,7 +54,7 @@ describe("placeholder-ex-rotas (src/routes, src/hooks, src/lib)", () => {
     }
   });
 
-  it("toda exceção libera exatamente o que declara (nenhuma sobrando: texto trocado ou D1 resolvido apaga a entrada)", () => {
+  it("toda exceção libera exatamente o que declara (nenhuma sobrando: se o texto ou a célula mudar, a entrada sai)", () => {
     const todos = varrer(PASTAS, []).length;
     for (const e of EXCECOES) {
       const liberados = todos - varrer(PASTAS, [e]).length;
@@ -62,11 +62,15 @@ describe("placeholder-ex-rotas (src/routes, src/hooks, src/lib)", () => {
     }
   });
 
-  // O scanner só lê número e a forma antiga: estes 3 exemplos são texto livre e não têm outra proteção.
-  it("exemplos de texto (que o scanner não pega): 'ex. WISH360', 'ex. Moda & Confecção' e 'ex. empresa@dominio.com'", () => {
+  // O scanner só lê número e a forma antiga: estes textos livres não têm outra proteção. Exemplo = "ex. "; ESTADO (o valor que o sistema USA com o
+  // campo vazio, R3b) = sem "ex.": `identidade.tsx` grava `nome.trim() || "WISH360"` e `useSystemIdentity` cai em "Moda & Confecção".
+  it("textos livres: o e-mail de exemplo tem 'ex. '; 'WISH360' e 'Moda & Confecção' (estado, R3b) NÃO têm", () => {
     const identidade = fonte("src/routes/_authenticated/admin/identidade.tsx");
-    expect(identidade).toContain('placeholder="ex. WISH360"');
-    expect(identidade).toContain('placeholder="ex. Moda & Confecção"');
+    expect(identidade).toContain('placeholder="WISH360"');
+    expect(identidade).toContain('placeholder="Moda & Confecção"');
+    expect(identidade).not.toMatch(/placeholder="ex\. (WISH360|Moda)/);
+    expect(identidade).toContain('nome.trim() || "WISH360"');
+    expect(fonte("src/hooks/useSystemIdentity.ts")).toContain("subtitulo || DEFAULTS.subtitulo");
     expect(fonte("src/routes/_authenticated/cadastro.servico.tsx")).toContain('placeholder="ex. empresa@dominio.com"');
   });
 
@@ -89,5 +93,10 @@ describe("placeholder-ex-rotas (src/routes, src/hooks, src/lib)", () => {
     expect(texto).toMatch(/itálico/);
     expect(texto).toMatch(/ex\./);
     expect(texto).toContain("—");
+    // T4: diz exatamente o que a tarefa entrega (opção A do D2): "—" só no que nunca foi preenchido; zero gravado e campo "zero = vazio" seguem "R$ 0,00"
+    expect(texto).toContain("pílula do card de Produto Acabado");
+    expect(texto).toContain("R$ 0,00");
+    expect(texto).toMatch(/mão de obra/);
+    expect(texto).toMatch(/sem permissão|não tem permissão/);
   });
 });
