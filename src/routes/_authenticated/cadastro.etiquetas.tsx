@@ -594,7 +594,7 @@ function EtiquetasPage() {
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label>Nome</Label>
-                <Input autoFocus value={fNome} onChange={(e) => setFNome(e.target.value)} placeholder="Ex: Etiqueta de composição" disabled={readOnly} />
+                <Input autoFocus value={fNome} onChange={(e) => setFNome(e.target.value)} placeholder="ex. Etiqueta de composição" disabled={readOnly} />
               </div>
               <div className="space-y-1.5">
                 <Label>Tipo de produto</Label>
@@ -679,7 +679,7 @@ function EtiquetasPage() {
               <div className="space-y-1.5">
                 <Label>Preço base (R$)</Label>
                 <div className="flex items-center gap-2">
-                  <NumberInput type="number" step="0.01" placeholder="0,00" value={fPreco ?? ""} onChange={(e) => setFPreco(e.target.value === "" ? null : Number(e.target.value))} disabled={readOnly} />
+                  <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={fPreco ?? ""} onChange={(e) => setFPreco(e.target.value === "" ? null : Number(e.target.value))} disabled={readOnly} />
                   {fBlocks.length > 0 && !readOnly && (
                     <Button type="button" variant="link" className="px-0 h-auto shrink-0" onClick={aplicarPrecoTodas}>Aplicar a todas</Button>
                   )}
@@ -714,7 +714,7 @@ function EtiquetasPage() {
                               {cores.map((c) => <SelectItem key={c.id} value={c.id} disabled={used.has(c.id)}>{c.nome}</SelectItem>)}
                             </SelectContent>
                           </Select>
-                          <NumberInput type="number" step="0.01" placeholder="0,00" className="w-24" value={b.preco ?? ""}
+                          <NumberInput type="number" step="0.01" placeholder="ex. 0,00" className="w-24" value={b.preco ?? ""}
                             onChange={(e) => updBlock(i, { preco: e.target.value === "" ? null : Number(e.target.value) })} disabled={readOnly} />
                           {!readOnly && <Button type="button" size="icon" variant="ghost" onClick={() => rmBlock(i)} aria-label="Remover cor"><X className="h-4 w-4" /></Button>}
                         </div>
@@ -819,7 +819,7 @@ function EtiquetasPage() {
                 value={tipoNovoNome}
                 onChange={(e) => setTipoNovoNome(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") criarTipoMut.mutate(); }}
-                placeholder="Ex: Cartão"
+                placeholder="ex. Cartão"
               />
             </div>
             <div className="flex items-center gap-2 pt-1">
