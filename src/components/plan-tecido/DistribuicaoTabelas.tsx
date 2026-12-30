@@ -167,7 +167,7 @@ export function DistribuicaoTabelas(p: {
     bloqueado ? (
       <span className={`block text-center ${extra}`} aria-label={aria} data-colab-path={path}>{valor || 0}</span>
     ) : (
-      <NumberInput integer blankZero placeholder="0" value={valor} aria-label={aria} data-colab-path={path}
+      <NumberInput integer blankZero placeholder="ex. 0" value={valor} aria-label={aria} data-colab-path={path}
         className={`mx-auto h-8 w-14 border-0 bg-transparent px-1 text-center shadow-none max-md:h-10 ${extra}`}
         {...(pos ? nav.propsDaCelula(pos.linha, pos.coluna) : {})}
         onChange={(e) => onChange(Number(e.target.value) || 0)} />
