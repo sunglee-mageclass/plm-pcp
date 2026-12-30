@@ -100,7 +100,7 @@ test("FLUXO — criar e excluir um tecido (create → detalhe → excluir)", asy
   await page.getByRole("button", { name: "Novo", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Novo Tecido")).toBeVisible();
-  await dialog.getByPlaceholder("Ex: Linho 100% premium").fill(nome);
+  await dialog.getByPlaceholder("ex. Linho 100% premium").fill(nome);
   await dialog.getByRole("button", { name: /Criar e abrir/ }).click();
 
   // "Criar e abrir" navega (full reload, só no onSuccess) p/ o detalhe — a própria URL
