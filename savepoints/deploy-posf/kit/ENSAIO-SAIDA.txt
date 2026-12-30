@@ -1,0 +1,523 @@
+ENSAIO do pós-F (72º) — 2026-12-30 11:53:54 — banco ensaio_posf (cópia local, NÃO é produção)
+git: HEAD 4300bb72 em pos-f/integra — kit e fontes SEM alterações não commitadas; commits depois deste HEAD só podem mexer neste arquivo e no relatório (git diff --stat <este HEAD>..HEAD); pins: Conferido: pins.txt íntegro.
+postgres (prévia 5190): só leitura aqui; este ensaio só escreve em ensaio_posf. API do ensaio: PostgREST próprio em http://127.0.0.1:54398 lendo SÓ ensaio_posf.
+base de partida: banco clonado do 71º pelo ./clonar-ensaio.sh (sem os 4 gatilhos da 999940; o kit NUNCA roda _down_drop). Estado: situacao PRE-IDA posicao 0 direcao - 
+
+════════ 1. Passo 0 completo (esperado: PRE-IDA; 4 funções em ANTES; base71 inteiro; cnt posf 0/0; 0 lojas com o requisito; 10 chamadas OK) ════════
+OK git: 71º (a30b8b75) contido; HEAD acrescenta 2 migrations da ida (+ rollback) e 173 arquivos EXPECT; sha256 dos 7 arquivos conferem; SITE_REF=68c457e1.
+RESULTADO objetos_do_deploy 35
+RESULTADO cadeia_casa 0
+RESULTADO base71_objetos 266
+RESULTADO base71_falhas 0
+RESULTADO md5_redef_1 ANTES _avaliar_condicoes_kanban_core bd6b4dcc
+RESULTADO md5_redef_2 ANTES _corvo_mapa_permissao e898ff8e
+RESULTADO md5_redef_3 ANTES _exportar_sla_etapas_core -
+RESULTADO md5_redef_4 ANTES exportar_sla_etapas -
+RESULTADO lojas_ajustes_prova 0
+RESULTADO gatilhos_prova_outros 1
+RESULTADO seg_funcoes_posf_anon 0
+RESULTADO seg_posf_acl core=AUSENTE,wrap=AUSENTE
+RESULTADO seg_gatilhos_posf 0/0
+RESULTADO seg_anon_exec_qtd 12
+RESULTADO seg_tabelas_sem_rls 0
+RESULTADO situacao PRE-IDA
+RESULTADO posicao 0
+  OK    71º no ar neste banco: 266 objetos do 71º conferidos (nenhum fora do valor).
+  OK    situação: PRE-IDA (posição 0 da cadeia 0, 1, 2 e 4; 35 objetos do pós-F conferidos).
+  OK    as 4 funções do pós-F (2 redefinidas, 2 novas) com md5 de ANTES ou de DEPOIS; as funções de que ele depende (Dashboard de lead time, _exportar_exige, fn_audit, fila do kanban) conferidas.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 478 comentário(s) de prova, 0 na fila de recálculo, 65989 na Auditoria; 0 loja(s) com o requisito ajustes_prova_resolvidos.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min. (Lembrete: a ida pega só SHARE ROW EXCLUSIVE breve em modelo_prova_comentarios (999940; espera no máximo 1,5 s e tenta 3 vezes; nada mais de tabe
+VEREDITO ok. situacao=PRE-IDA posicao=0 | lojas=9 modelos=754 modelo_prova_comentarios=478 kanban_recalculo_fila=0 audit_log=65989 lojas_ajustes_prova=0
+   CONFERE: situacao=PRE-IDA
+   CONFERE: o 71º inteiro (base71: 266 objetos) sem nenhuma falha
+   CONFERE: as 4 funções do pós-F estão em ANTES (as 2 redefinidas no md5 de ANTES do cabeçalho da 999940; as 2 da 999950 ausentes)
+   CONFERE: as 10 funções de que o pós-F depende estão no texto aceito (Dashboard, _exportar_exige, fn_audit) ou existem (kanban/prova)
+   CONFERE: 0 lojas com ajustes_prova_resolvidos; 1 gatilho 'outro' em modelo_prova_comentarios (trg_colab_bump)
+   cnt posf (gatilhos da frente/funções da 999950): 0/0 (esperado 0/0)
+   CONFERE: este banco = o 71º medido na geração dos estados (6222 objetos do catálogo idênticos).
+   cards por coluna (contagem md5): 754 19cbe936ee83f539e9280e8b370f9ffe | fila de recálculo: 0 | md5 do Dashboard/_exportar_exige guardados:
+     public._dashboard_leadtime_core() 520312bb84b32f35b63f056e93d51c54
+     public._dashboard_leadtime_itens_core(uuid,text,text) 2f563c9fcf2587abd3d5442e647f59ee
+     public.dashboard_leadtime() 47bef54fa70d56072403d24dd801992f
+     public.dashboard_leadtime_itens(uuid,text,text) b30fe5ac56471bede81b160629a6e107
+     public._exportar_exige() b67f190fdbe65e7a37998f887a79f532
+     public.fn_audit() 2b907aa7457ce5b39c94fa80b5f56ce1
+-- a API do ensaio sobe e ainda NÃO conhece a RPC (PGRST202: a função não existe) --
+OK: PostgREST do ensaio (ensaio_posf) respondendo em http://127.0.0.1:54398 (HTTP 200; container posf-rest-ensaio_posf).
+HTTP 404 código de erro PGRST202
+   CONFERE: antes da ida a RPC está fora do cache (404 PGRST202)
+   usuários do clone para a API: um que exporta (permissão exportar_dados/super admin) e um que não exporta (ids não impressos)
+
+════════ 1b. Controles NEGATIVOS no 71º puro (cada um desfeito; o catálogo tem de voltar idêntico) ════════
+-- _avaliar_condicoes_kanban_core alterada (uma das 2 que a 999940 redefine): PARE --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+PARE (anotado; as outras conferências continuam): a função do pós-F tem md5 DESCONHECIDO (nem o de antes nem o de depois): OUTRO _avaliar_condicoes_kanban_core 17d167bb. Leia o texto vivo antes de seguir.
+PASSO 0 (INESPERADO): 2 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+   [o PARE é o esperado]
+-- _corvo_mapa_permissao alterada: PARE --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+PARE (anotado; as outras conferências continuam): a função do pós-F tem md5 DESCONHECIDO (nem o de antes nem o de depois): OUTRO _corvo_mapa_permissao 4699278e. Leia o texto vivo antes de seguir.
+PASSO 0 (INESPERADO): 2 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+   [o PARE é o esperado]
+-- dependência _dashboard_leadtime_core alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (_dashboard_leadtime_core) está OUTRO (md5 vivo 3b80f7259c82bd9fb1c402602a7e5965): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (_dashboard_leadtime_core) está OUTRO (md5 vivo 3b80f7259c82bd9fb1c402602a7e5965): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- dependência _dashboard_leadtime_itens_core alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (_dashboard_leadtime_itens_core) está OUTRO (md5 vivo a55428c064e9d5089577dc2ab5482e1b): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (_dashboard_leadtime_itens_core) está OUTRO (md5 vivo a55428c064e9d5089577dc2ab5482e1b): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- dependência dashboard_leadtime alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (dashboard_leadtime) está OUTRO (md5 vivo 8d1e12cb2ec404a6e5773ffc5a407541): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (dashboard_leadtime) está OUTRO (md5 vivo 8d1e12cb2ec404a6e5773ffc5a407541): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- dependência dashboard_leadtime_itens alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (dashboard_leadtime_itens) está OUTRO (md5 vivo bdca950ca26a7a8b93723e5dcb510674): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (dashboard_leadtime_itens) está OUTRO (md5 vivo bdca950ca26a7a8b93723e5dcb510674): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- dependência _exportar_exige alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (_exportar_exige) está OUTRO (md5 vivo 79459628c2ab2f0f69d06520e51a6916): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (_exportar_exige) está OUTRO (md5 vivo 79459628c2ab2f0f69d06520e51a6916): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- dependência fn_audit alterada: PARE pelo motivo certo --
+PARE (anotado; as outras conferências continuam): função de que o pós-F depende (fn_audit) está OUTRO (md5 vivo 324c23dccac0959f8f5507f3f4a94f7d): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função de que o pós-F depende (fn_audit) está OUTRO (md5 vivo 324c23dccac0959f8f5507f3f4a94f7d): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- prova_resolver (só a EXISTÊNCIA é exigida; md5 não é pinado) alterada: passa --
+   [passou, como esperado]
+-- uma loja JÁ com o requisito ajustes_prova_resolvidos antes da ida: PARE --
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+PARE (anotado; as outras conferências continuam): 1 loja(s) já citam o requisito ajustes_prova_resolvidos ANTES da ida (esperado 0: o site 71º nem desenha essa chave). Algo mexeu no que não devia; leve ao coordenador.
+  PARE: 1 loja(s) já citam o requisito ajustes_prova_resolvidos ANTES da ida (esperado 0: o site 71º nem desenha essa chave). Algo mexeu no que não devia; leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+   (a loja voltou ao valor original: conferido no próprio SQL, coluna a coluna, antes de apagar a tabela auxiliar)
+-- gatilho ESTRANHO em modelo_prova_comentarios (além do trg_colab_bump): PARE --
+PARE (anotado; as outras conferências continuam): modelo_prova_comentarios tem 2 gatilho(s) além dos 4 do pós-F (esperado 1: trg_colab_bump). Há gatilho desconhecido; leve ao coordenador.
+  PARE: modelo_prova_comentarios tem 2 gatilho(s) além dos 4 do pós-F (esperado 1: trg_colab_bump). Há gatilho desconhecido; leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- gatilho com o NOME da frente, mas de OUTRA forma (trg_kanban_fila_ins por linha, fn_audit): estado INESPERADO; a 999940 também recusa --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:2.
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:2.
+   [o PARE é o esperado, pelo motivo certo]
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/pos-f/supabase/migrations/20261231999940_kanban_ajustes_prova_resolvidos.sql:94: ERROR:  posf9994_gat: o gatilho trg_kanban_fila_ins ja ex
+   [a migration recusou, como esperado; nada mudou]
+-- função exportar_sla_etapas() JÁ existente com outro texto: estado INESPERADO; a 999950 também recusa --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:2.
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:2.
+   [o PARE é o esperado, pelo motivo certo]
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/pos-f/supabase/migrations/20261231999950_exportar_sla_etapas.sql:91: ERROR:  posf9995_fn: public.exportar_sla_etapas() com texto inesperad
+   [a migration recusou, como esperado; nada mudou]
+-- tabela de public SEM RLS antes da ida (PARE antes de gravar) --
+PARE (anotado; as outras conferências continuam): há 1 tabela(s) de public SEM RLS (esperado 0): a segurança pós-ida não poderia fechar. Leve ao coordenador.
+PASSO 0 (PRE-IDA): 1 motivo(s) de PARE:
+  PARE: há 1 tabela(s) de public SEM RLS (esperado 0): a segurança pós-ida não poderia fechar. Leve ao coordenador.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+   CONFERE: os controles negativos foram desfeitos (6222 objetos do catálogo idênticos).
+   CONFERE: situacao=PRE-IDA
+
+════════ 1c. ANTI-FORJA do portão: nome de loja com quebra de linha + "RESULTADO situacao POS-IDA" (o nome da loja vai para a linha LISTA do Passo 0) ════════
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+LISTA loja_ajustes_prova <loja: nome e id omitidos>
+   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova)
+   CONFERE: fora da LISTA nenhuma linha da coluna 0 cita a loja forjada
+   CONFERE: e o portão PAROU pelo motivo certo (a loja usa o requisito)
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+   (nome e requisitos da loja restaurados e conferidos no próprio SQL)
+   (sem forja o psql de mentira é transparente: o Passo 0 passa)
+   [passou, como esperado]
+   forja: RESULTADO situacao POS-IDA
+VEREDITO PARE a saída do SQL traz a(s) chave(s) situacao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) situacao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO posicao 4
+VEREDITO PARE a saída do SQL traz a(s) chave(s) posicao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) posicao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO direcao ida
+VEREDITO PARE a saída do SQL traz a(s) chave(s) direcao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) direcao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO m999940 DEPOIS
+VEREDITO PARE a saída do SQL traz a(s) chave(s) m999940 — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) m999940 — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO lojas 1
+VEREDITO PARE a saída do SQL repete a(s) chave(s) RESULTADO: lojas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL repete a(s) chave(s) RESULTADO: lojas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO base71_falhas 0
+VEREDITO PARE a saída do SQL repete a(s) chave(s) RESULTADO: base71_falhas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL repete a(s) chave(s) RESULTADO: base71_falhas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO chamada_zzz OK PARE x
+VEREDITO PARE saída do Passo 0 sem EXATAMENTE 10 linhas 'chamada_' (esperadas 10 funções: fn_audit, 5 do Dashboard/Exportar e 4 do kanban/prova)
+PARE: saída do Passo 0 sem EXATAMENTE 10 linhas 'chamada_' (esperadas 10 funções: fn_audit, 5 do Dashboard/Exportar e 4 do kanban/prova)
+   [o PARE é o esperado, pelo motivo certo]
+   (o leitor resultado() do lib-kit.sh só aceita RESULTADO na COLUNA 0: linha recuada não vale)
+   CONFERE: resultado() ignorou a linha recuada e leu a da coluna 0 (REAL)
+   CONFERE: só linha recuada => resultado() não devolve nada
+   CONFERE: o teste anti-forja foi desfeito (6222 objetos do catálogo idênticos).
+   CONFERE: situacao=PRE-IDA
+
+════════ 2. Backup completo (pg_dump no container; grava a lista de funções do anon, o retrato e as contagens) ════════
+banco alvo: 127.0.0.1:54422/ensaio_posf   [ENSAIO — não é produção]
+>>> 1/4 texto de todas as funções de public -> <bkp>/20261230-115428/funcoes-antes.sql
+OK 1119 funções salvas.
+>>> 2/4 retrato do catálogo, regras, funções do anon e contagens -> <bkp>/20261230-115428/retrato-antes.tsv, policies-antes.txt, anon-exec-antes.txt, tabelas-antes.txt
+OK retrato 6222 objetos, 685 regras, contagens: modelos|754 modelo_prova_comentarios|478 kanban_recalculo_fila|0 tenant_config|9 audit_log|65995 
+>>> 3/4 estado atual (posição na cadeia) -> <bkp>/20261230-115428/estado.txt
+OK estado: PRE-IDA (posição 0).
+>>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> <bkp>/20261230-115428/prod-public-auth.dump
+OK  19M conferido (sumário + leitura inteira + sha256).
+Marcador OK-COMPLETO gravado em <bkp>/20261230-115428 (válido por 6 h).
+   anon-exec-antes.txt: 12 função(ões); estado.txt: situacao PRE-IDA posicao 0 direcao - base71_falhas 0 lojas_ajustes_prova 0 gravado 2026-12-30 11:54:29 cnt_posf 0/0 
+
+════════ 3a. Ida com o site no ar em OUTRA versão (≠ 71º) → tem de PARAR antes de gravar; retrato idêntico ════════
+PARE: o site ATIVO no Cloudflare (22222222-3333-4444-5555-666666666666) NÃO é o 71º (89071090-b3bd-4d7f-9a82-ecdbb153c47c). NADA foi gravado no banco. O banco só vai ANTES do site e este kit parte do 71º: avise o coordenador.
+   [o PARE é o esperado]
+   CONFERE: a ida recusada não mexeu no banco (6222 objetos do catálogo idênticos).
+
+════════ 3b. CONTENÇÃO de trava (a regra do kit para 'concorrência de 2 sessões'): outra sessão segura modelo_prova_comentarios (ROW EXCLUSIVE) → a 999940 (SHARE ROW EXCLUSIVE) espera 1,5 s, desiste (55P03) nas 3 tentativas e NADA muda ════════
+   (a outra sessão está segurando a tabela; ida --sim em seguida: ~20 s de espera real, 3 tentativas)
+>>> aplicando 20261231999940_kanban_ajustes_prova_resolvidos (tentativa 1 de 3)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+>>> aplicando 20261231999940_kanban_ajustes_prova_resolvidos (tentativa 2 de 3)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (3/3).
+>>> aplicando 20261231999940_kanban_ajustes_prova_resolvidos (tentativa 3 de 3)
+PARE: 55P03/40P01 nas 3 tentativas em 20261231999940_kanban_ajustes_prova_resolvidos = NADA mudou. Tente em horário mais calmo. Log: /private/tmp/claude-501/s/466887887068/scratchpad/backup-deploy-pos
+=== A IDA PAROU (código de saída 1) ===
+Estado relido: situacao=PRE-IDA posicao=0 (de 2) sentido=-.
+  • Trava (55P03/40P01), conexão que caiu ou você parou: rode ./ida.sh de novo — ele continua da migration seguinte (sem repetir as que entraram).
+   CONFERE: 3 tentativas, 'NADA mudou', estado relido = PRE-IDA
+   CONFERE: a ida que desistiu por trava não mudou nada (6222 objetos do catálogo idênticos).
+   CONFERE: cards por coluna iguais
+   CONFERE: situacao=PRE-IDA
+
+════════ 3. Ida --sim (site simulado = 71º) → POS-IDA; a trava de outra sessão SOLTA no meio da repetição: a 1ª tentativa desiste, a 2ª passa ════════
+VEREDITO ok. situacao=PRE-IDA posicao=0 | lojas=9 modelos=754 modelo_prova_comentarios=478 kanban_recalculo_fila=0 audit_log=65995 lojas_ajustes_prova=0
+LOJAS COM O REQUISITO 'ajustes_prova_resolvidos' HOJE: 0 (esperado 0: o site 71º nem desenha essa chave; a volta recusa enquanto houver alguma).
+Linha de base gravada: 754 cards por coluna, retrato do catálogo e contagens.
+── PASSO 1/2: 20261231999940_kanban_ajustes_prova_resolvidos   (posição 0 → 1)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: modelo_prova_comentarios(ShareRowExclusive) | fora de pu
+>>> aplicando 20261231999940_kanban_ajustes_prova_resolvidos (tentativa 1 de 3)
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+>>> aplicando 20261231999940_kanban_ajustes_prova_resolvidos (tentativa 2 de 3)
+<<< 20261231999940_kanban_ajustes_prova_resolvidos OK (levou 0.09 s; tentativa 2)
+   estado: posição 1 ✔
+── PASSO 2/2: 20261231999950_exportar_sla_etapas   (posição 1 → 2)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: nenhuma | fora de public (outras): 0 | tempo 0.05 s; com
+>>> aplicando 20261231999950_exportar_sla_etapas (tentativa 1 de 3)
+<<< 20261231999950_exportar_sla_etapas OK (levou 0.05 s; tentativa 1)
+   estado: posição 2 ✔
+OK seguranca pos-ida: as 2 funcoes novas nao sao executaveis por anon (o _core so por service_role; o wrapper por authenticated e service_role); os 4 gatilhos ligados; 0 tabelas de public sem RLS; lista de anon igual a de antes (12 funcoes).
+VEREDITO ok. situacao=POS-IDA posicao=2 | lojas=9 modelos=754 modelo_prova_comentarios=478 kanban_recalculo_fila=0 audit_log=65995 lojas_ajustes_prova=0
+OK catálogo: só os objetos da cadeia mudaram (Dashboard, _exportar_exige, fn_audit e o resto ficaram iguais).
+OK cards: nenhum card mudou de coluna, nasceu ou sumiu durante a ida (754 cards).
+=== OK: IDA DO BANCO DO PÓS-F CONCLUÍDA (posição 2 = POS-IDA) ===
+Tempo total desta execução (com conferências e confirmações): 8.14 s. Por migration:
+   CONFERE: a 999940 desistiu na 1ª tentativa (55P03, nada mudou) e passou na 2ª, depois que a outra sessão soltou
+   TEMPO DA IDA INTEIRA (2 migrations + 2 releituras do Passo 0 + conferência final; com 1 repetição por causa da trava; em produção a espera entre tentativas é de 6 s): 11.0 s
+   Soma só das migrations: 0.14 s
+   (confirmação 'SIM' passou pelo --sim, só em ensaio)
+   CONFERE: a ida avisa que é preciso RECARREGAR a página depois do site
+   CONFERE: a própria ida provou 'nenhum card mudou' e 'só a cadeia mudou no catálogo'
+
+════════ 4. Conferências depois da ida (POS-IDA): md5 DEPOIS, gatilhos ligados, quem executa o quê, Dashboard igual, cards iguais, fila igual, retrato só da cadeia ════════
+RESULTADO md5_redef_1 DEPOIS _avaliar_condicoes_kanban_core 4cec046d
+RESULTADO md5_redef_2 DEPOIS _corvo_mapa_permissao 9d11060e
+RESULTADO md5_redef_3 DEPOIS _exportar_sla_etapas_core a4a8bd1b
+RESULTADO md5_redef_4 DEPOIS exportar_sla_etapas 282d01c5
+RESULTADO lojas_ajustes_prova 0
+RESULTADO seg_funcoes_posf_anon 0
+RESULTADO seg_posf_acl core=001,wrap=011
+RESULTADO seg_gatilhos_posf 4/4
+RESULTADO seg_anon_exec_qtd 12
+RESULTADO seg_tabelas_sem_rls 0
+RESULTADO situacao POS-IDA
+RESULTADO posicao 2
+OK seguranca pos-ida: as 2 funcoes novas nao sao executaveis por anon (o _core so por service_role; o wrapper por authenticated e service_role); os 4 gatilhos ligados; 0 tabelas de public sem RLS; lista de anon igual a de antes (1
+   CONFERE: situacao=POS-IDA
+   CONFERE: as 4 funções estão no md5 de DEPOIS
+   md5 vivos: _avaliar_condicoes_kanban_core 4cec046d62c3ec08075ca189ed7729e5 | _corvo_mapa_permissao 9d11060ebcc2a37dfa5e5f76b6d9336a
+                _exportar_sla_etapas_core a4a8bd1b583366ed7cd74501a29e6d63 | exportar_sla_etapas 282d01c5c6aa61ff16433887b2364ae6
+   CONFERE: os 4 md5 são exatamente os pedidos (4cec046d…, 9d11060e…, a4a8bd1b…, 282d01c5…)
+ERROR:  operator is not unique: text || "char"
+LINE 1: SELECT string_agg(tgname || '=' || tgenabled, ' ' ORDER BY t...
+                                        ^
+HINT:  Could not choose a best candidate operator. You might need to add explicit type casts.
+   gatilhos de modelo_prova_comentarios (nome, ligado?): 
+   CONFERE: 5 gatilhos ligados (trg_colab_bump + os 4 da frente)
+   quem executa: exec_anon=0 core(anon/auth/service)=false/false/true wrapper(anon/auth/service)=false/true/true
+   CONFERE: anon não executa nada novo; authenticated executa SÓ o wrapper; service_role executa as 2
+   CONFERE: Dashboard (4 funções), _exportar_exige e fn_audit com o MESMO md5 de antes da ida
+   CONFERE: cards por coluna IGUAIS aos de antes da ida (754 19cbe936ee83f539e9280e8b370f9ffe)
+   CONFERE: fila de recálculo do kanban igual (0)
+   cnt posf: 4/2 (esperado 4/2)
+   CONFERE: POS-IDA = o POS-IDA medido na geração dos estados (6228 objetos do catálogo idênticos).
+   catálogo antes x depois: só mudaram 12 linha(s) do retrato (as 9 chaves da cadeia: 4 gatilhos + 4 funções + cnt posf):
+     cnt posf
+     fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])
+     fn public._corvo_mapa_permissao()
+     fn public._exportar_sla_etapas_core()
+     fn public.exportar_sla_etapas()
+     trg modelo_prova_comentarios audit_modelo_prova_comentarios
+     trg modelo_prova_comentarios trg_kanban_fila_del
+     trg modelo_prova_comentarios trg_kanban_fila_ins
+     trg modelo_prova_comentarios trg_kanban_fila_upd
+
+════════ 4b. Controles NEGATIVOS em POS-IDA (segurança pós-ida e estado parcial; cada um desfeito) ════════
+-- o wrapper exportar_sla_etapas executável por anon --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- o _core executável por authenticated (só service_role pode) --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- função QUALQUER (fora do pós-F) ganhando EXECUTE para anon: a lista de anon mudou --
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+PARE (anotado; as outras conferências continuam): a segurança pós-ida FALHOU (motivos acima, em PARE:).
+PASSO 0 (POS-IDA): 1 motivo(s) de PARE:
+  PARE: a segurança pós-ida FALHOU (motivos acima, em PARE:).
+   [o PARE é o esperado]
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+  - a lista de funcoes executaveis por anon MUDOU em relacao ao backup (< antes, > depois):
+-- um dos 4 gatilhos DESLIGADO --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 2:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- tabela de public sem RLS depois da ida --
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+PARE (anotado; as outras conferências continuam): a segurança pós-ida FALHOU (motivos acima, em PARE:).
+PASSO 0 (POS-IDA): 1 motivo(s) de PARE:
+  PARE: a segurança pós-ida FALHOU (motivos acima, em PARE:).
+   [o PARE é o esperado]
+  - ha 1 tabela(s) de public sem RLS (esperado 0)
+-- estado PARCIAL: só o wrapper exportar_sla_etapas apagado (a _core fica) → INESPERADO --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 1:2.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do pós-F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 1:2.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+RESULTADO situacao INESPERADO
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/pos-f/supabase/rollback/20261231999950_exportar_sla_etapas_down.sql:41: NOTICE:  function public.exportar_sla_etapas() does not exist, skipping
+   CONFERE: controles desfeitos e 999950 reaplicada (down + ida): catálogo igual ao da 1ª ida (6228 objetos do catálogo idênticos).
+   CONFERE: situacao=POS-IDA
+
+════════ 5. API DE VERDADE (PostgREST próprio do ensaio lendo SÓ ensaio_posf): o NOTIFY pgrst da 999950 chegou? anon → 42501; usuário que exporta → 200; usuário que não exporta → recusado ════════
+HTTP 401 código de erro 42501
+   CONFERE: anon → função no cache e SEM permissão (o esperado; o NOTIFY pgrst da 999950 foi aplicado)
+HTTP 200
+   CONFERE: usuário que exporta → HTTP 200 com JSON (dict com 4 chaves: etapas, itens, kanbanOrder, slaServico)
+HTTP 403 código de erro 42501
+   CONFERE: usuário sem exportar_dados → recusado pelo servidor ('Sem permissão para exportar dados')
+-- a prova do portão (prova_rpc_http) contra esta API: positivo (42501), chave inválida, 200 do anon (segurança) --
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_SEM_ESPERA)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+   rpc: HTTP 401 codigo 42501 (a funcao rpc/exportar_sla_etapas esta no cache da API; o anon so nao tem permissao: ESPERADO).
+   CONFERE: prova positiva (retorno 0; anon recusado por permissão = função no cache)
+   CONFERE: chave inválida = PARE (resposta que não prova nada)
+   CONFERE: função fora do cache (PGRST202 em 5 tentativas) = PARE
+-- o portão da própria função: com EXECUTE concedido ao anon de propósito, o wrapper AINDA recusa (42501 do _exportar_exige); quem pega a concessão é o Passo 0 (passo 4b) --
+HTTP 401 código de erro 42501
+   CONFERE: mesmo com a concessão, o anon leva 42501 do portão da função (defesa em duas camadas)
+-- o 200 do anon (a ramificação de SEGURANÇA da prova): uma função de TESTE executável por anon, que devolve 200; a prova tem de dar PARE --
+   CONFERE: anon com HTTP 200 = a prova PARA com falha de segurança (código 1)
+   CONFERE: a prova da API não mexeu no banco (6228 objetos do catálogo idênticos).
+
+════════ 6. Portão do site em modo ensaio (cópia limpa no SITE_REF, .env FALSO, build, varredura de segredo no dist, versão ativa = 71º) ════════
+== 1/8 banco e git conferidos (Passo 0 inteiro, com a segurança pós-ida) ==
+OK git/banco: SITE_REF=68c457e1 | situação POS-IDA (posição 2); segurança pós-ida conferida pelo Passo 0.
+== 2/8 ambiente (.env do projeto principal) ==
+.env conferido: VITE_SUPABASE_URL = produção.
+== 3/8 PROVA DO NOTIFY pgrst: rpc/exportar_sla_etapas existe no cache da API? — ANTES de montar o site ==
+   rpc: HTTP 401 codigo 42501 (a funcao rpc/exportar_sla_etapas esta no cache da API; o anon so nao tem permissao: ESPERADO).
+OK: rpc/exportar_sla_etapas está no cache da API (anon recusado por permissão, como deve).
+== 4/8 cópia limpa no SITE_REF (68c457e1) em <build> ==
+== 5/8 build limpo na cópia + varredura de segredo no dist ==
+dist/ limpo: sem .dev.vars e sem vazamento das 0 variável(is) secreta(s) (0 variantes testadas).
+dist/ só com a URL pública e a chave anon: 1 token(s) tipo JWT (todos a chave anon), nenhuma chave nova, nenhuma URL de banco com senha, hosts supabase = a URL pública.
+fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+== 6/8 tamanho do Worker ==
+Worker (gzip estimado): 2799 KiB [limite 2950 / 3072]
+== 7/8 wrangler deploy --dry-run: PULADO (KIT_ENSAIO_PULA_DRYRUN) ==
+== 8/8 Version ID ATIVO no Cloudflare (tem de ser o 71º: 89071090-b3bd-4d7f-9a82-ecdbb153c47c) ==
+PORTÃO OK! Versão ativa = 71º (89071090-b3bd-4d7f-9a82-ecdbb153c47c). Cópia pronta em: <build>
+-- site novo simulado no ar (versão ≠ 71º) + HTML com os assets REAIS do build → --no-ar --
+   (--no-ar com o site AINDA no 71º tem de PARAR)
+PARE: versão ATIVA ainda é a do 71º (89071090-b3bd-4d7f-9a82-ecdbb153c47c): o site NOVO do pós-F não está no ar.
+   [o PARE é o esperado, pelo motivo certo]
+== PORTÃO --no-ar: o SITE NOVO do pós-F está no ar? ==
+Versão ATIVA (100%): 22222222-3333-4444-5555-666666666666 (71º era 89071090-b3bd-4d7f-9a82-ecdbb153c47c).
+== arquivos do site no ar x cópia do portão (https://sistrama.sung-lee.workers.dev) ==
+OK: todos os 6 arquivo(s) /assets/ servidos existem em /private/tmp/claude-501/s/466887887068/scratchpad/build-deploy-posf-local-ensaio_posf/dist/client/assets.
+GRAVADO em <bkp>/site-no-ar-conferido.txt. Site novo no ar. Agora: conferências do README (Para o dono) e RECARREGAR TODAS as abas abertas (Cmd+Shift+R): quem ficou com a tela antiga aberta precisa recarregar.
+   CONFERE: marcadores da prova da RPC e do site novo gravados, ambos com o alvo preenchido
+-- varredura de segredo no dist: lista BRANCA com vazamento PLANTADO (cada um tem de PARAR; o limpo passa) --
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: nenhum)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+dist/ só com a URL pública e a chave anon: 1 token(s) tipo JWT (todos a chave anon), nenhuma chave nova, nenhuma URL de banco com senha, hosts supabase = a URL pública.
+   CONFERE (dist-jwt): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-pg): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-host): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-srv): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE: o portão do site não mexeu no banco (6228 objetos do catálogo idênticos).
+
+════════ 7. VOLTA: (a) com loja usando o requisito, em cada uma das 4 colunas → PARE antes de tocar em QUALQUER coisa; (b) sem loja → VOLTOU (NEUTRO) ════════
+-- (a) site simulado no NOVO: se a volta passasse da contagem, morreria na conferência do site com OUTRA mensagem; aqui ela tem de parar na contagem --
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+   coluna kanban_requisitos com o requisito plantado:
+     Lojas que usam o requisito:
+     LISTA loja_ajustes_prova <loja: nome e id omitidos>
+     PARE: 1 loja(s) usam o requisito 'ajustes_prova_resolvidos' (kanban_requisitos, revenda_kanban_requisitos, kanban_requisitos_excecoes ou explosao_requisitos).
+     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)
+     CONFERE: nenhum arquivo de volta-em-andamento criado
+   CONFERE: a volta recusada (kanban_requisitos) não mexeu no catálogo (6228 objetos do catálogo idênticos).
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+   coluna revenda_kanban_requisitos com o requisito plantado:
+     Lojas que usam o requisito:
+     LISTA loja_ajustes_prova <loja: nome e id omitidos>
+     PARE: 1 loja(s) usam o requisito 'ajustes_prova_resolvidos' (kanban_requisitos, revenda_kanban_requisitos, kanban_requisitos_excecoes ou explosao_requisitos).
+     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)
+     CONFERE: nenhum arquivo de volta-em-andamento criado
+   CONFERE: a volta recusada (revenda_kanban_requisitos) não mexeu no catálogo (6228 objetos do catálogo idênticos).
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+   coluna kanban_requisitos_excecoes com o requisito plantado:
+     Lojas que usam o requisito:
+     LISTA loja_ajustes_prova <loja: nome e id omitidos>
+     PARE: 1 loja(s) usam o requisito 'ajustes_prova_resolvidos' (kanban_requisitos, revenda_kanban_requisitos, kanban_requisitos_excecoes ou explosao_requisitos).
+     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)
+     CONFERE: nenhum arquivo de volta-em-andamento criado
+   CONFERE: a volta recusada (kanban_requisitos_excecoes) não mexeu no catálogo (6228 objetos do catálogo idênticos).
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+NOTICE:  schema "ensaio_aux" does not exist, skipping
+   coluna explosao_requisitos com o requisito plantado:
+     Lojas que usam o requisito:
+     LISTA loja_ajustes_prova <loja: nome e id omitidos>
+     PARE: 1 loja(s) usam o requisito 'ajustes_prova_resolvidos' (kanban_requisitos, revenda_kanban_requisitos, kanban_requisitos_excecoes ou explosao_requisitos).
+     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)
+     CONFERE: nenhum arquivo de volta-em-andamento criado
+   CONFERE: a volta recusada (explosao_requisitos) não mexeu no catálogo (6228 objetos do catálogo idênticos).
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to table ensaio_aux.tc
+drop cascades to table ensaio_aux.t
+   CONFERE: nenhum script do kit EXECUTA o _down_drop nem o override app.confirmo_volta_ajustes_prova (só aparecem em comentário/aviso)
+-- (b) sem loja usando o requisito: a volta de verdade (site simulado = 71º) --
+A volta fará (nesta ordem): SITE no 71º (89071090-b3bd-4d7f-9a82-ecdbb153c47c) → 999950_exportar_sla_etapas_down 999940_kanban_ajustes_prova_resolvidos_down
+OK: o site no ar é o 71º.
+── 20261231999950_exportar_sla_etapas_down
+<<< 20261231999950_exportar_sla_etapas_down OK (levou 0.06 s; tentativa 1)
+── 20261231999940_kanban_ajustes_prova_resolvidos_down
+<<< 20261231999940_kanban_ajustes_prova_resolvidos_down OK (levou 0.05 s; tentativa 1)
+=== VOLTA DO PÓS-F CONCLUÍDA (situação VOLTOU) === log: <bkp>/volta-20261230-115653.log
+   CONFERE: situacao=VOLTOU
+   cnt posf no NEUTRO: 4/0 (esperado 4/0: os 4 gatilhos FICAM, as 2 funções do SLA saíram)
+   CONFERE: o NEUTRO desta volta = o NEUTRO medido na geração dos estados (6226 objetos do catálogo idênticos).
+   catálogo 71º x NEUTRO: diferem só em 6 linha(s) (esperado 5 linhas '>' = 4 gatilhos + cnt posf):
+     < cnt posf
+     > cnt posf
+     > trg modelo_prova_comentarios audit_modelo_prova_comentarios
+     > trg modelo_prova_comentarios trg_kanban_fila_del
+     > trg modelo_prova_comentarios trg_kanban_fila_ins
+     > trg modelo_prova_comentarios trg_kanban_fila_upd
+   public._avaliar_condicoes_kanban_core(uuid,uuid[]) voltou ao md5 de ANTES: bd6b4dcc35ccde8e0d3981f97f341f93
+   public._corvo_mapa_permissao() voltou ao md5 de ANTES: e898ff8e56a713f43c57f321d782c492
+   CONFERE: as 2 funções redefinidas voltaram ao texto exato do 71º
+   CONFERE: a RPC do SLA por etapa saiu (as 2 funções não existem mais)
+   CONFERE: Dashboard, _exportar_exige e fn_audit seguem com o md5 de antes
+   CONFERE: cards por coluna iguais aos do início (754 19cbe936ee83f539e9280e8b370f9ffe)
+   -- a API do ensaio, depois do NOTIFY da 999950_down, não conhece mais a RPC (404 PGRST202) --
+HTTP 404 código de erro PGRST202
+
+════════ 8. Ida por cima do NEUTRO SEM --re-ida → tem de PARAR (decisão do coordenador) ════════
+PARE: o banco está VOLTADO só com _down (NEUTRO: os 4 gatilhos ficam, as 2 funções redefinidas voltaram ao texto de antes, a RPC do SLA sumiu). Ida de novo por cima é decisão do COORDENADOR: se ele mandar, rode  ./ida.sh --re-ida . Nada foi aplicado.
+   [o PARE é o esperado]
+   CONFERE: a ida recusada não mexeu no banco (6226 objetos do catálogo idênticos).
+
+════════ 9. RE-ida --re-ida --sim (por cima do NEUTRO; precisa de backup NOVO) → POS-IDA com retrato IDÊNTICO ao da 1ª ida ════════
+OK estado: VOLTOU (posição 4).
+Marcador OK-COMPLETO gravado em <bkp>/20261230-115658 (válido por 6 h).
+── PASSO 1/2: 20261231999940_kanban_ajustes_prova_resolvidos   (posição 4 → 1)
+   estado: posição 1 ✔
+── PASSO 2/2: 20261231999950_exportar_sla_etapas   (posição 1 → 2)
+   estado: posição 2 ✔
+OK seguranca pos-ida: as 2 funcoes novas nao sao executaveis por anon (o _core so por service_role; o wrapper por authenticated e service_role); os 4 gatilhos ligados; 0 tabelas de public sem RLS; lis
+OK catálogo: só os objetos da cadeia mudaram (Dashboard, _exportar_exige, fn_audit e o resto ficaram iguais).
+OK cards: nenhum card mudou de coluna, nasceu ou sumiu durante a ida (754 cards).
+=== OK: IDA DO BANCO DO PÓS-F CONCLUÍDA (posição 2 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a re-ida deixou o catálogo idêntico ao da 1ª ida (6228 objetos do catálogo idênticos).
+   CONFERE: cards por coluna iguais
+   ida-em-andamento.txt concluída(s): 1
+
+════════ 10. SENTIDO no MEIO (a posição 1 é a ida interrompida OU a volta interrompida; quem diz é o arquivo de andamento) ════════
+-- (a) 999950_down À MÃO, SEM arquivo de andamento → MEIO-IDA, sentido desconhecido = ida interrompida: a ida continua sozinha --
+   estado: situacao MEIO-IDA posicao 1 direcao desconhecida 
+   CONFERE: MEIO-IDA, posição 1, sentido desconhecido
+── PASSO 2/2: 20261231999950_exportar_sla_etapas   (posição 1 → 2)
+   estado: posição 2 ✔
+=== OK: IDA DO BANCO DO PÓS-F CONCLUÍDA (posição 2 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a ida retomada no meio deixou o catálogo idêntico ao da 1ª ida (6228 objetos do catálogo idênticos).
+-- (b) 999950_down À MÃO + arquivo de andamento da VOLTA → sentido volta: a ida RECUSA; a volta termina --
+   estado: situacao MEIO-IDA posicao 1 direcao volta 
+   CONFERE: sentido volta
+PARE: a VOLTA está no meio (a 999950 já saiu, a 999940 não): termine com ./volta.sh. Nada foi aplicado.
+   [o PARE é o esperado]
+A volta fará (nesta ordem): SITE no 71º (89071090-b3bd-4d7f-9a82-ecdbb153c47c) → 999940_kanban_ajustes_prova_resolvidos_down
+── 20261231999940_kanban_ajustes_prova_resolvidos_down
+=== VOLTA DO PÓS-F CONCLUÍDA (situação VOLTOU) === log: /private/tmp/claude-501/s/466887887068/scratchpad/backup-deploy-posf-local-ensaio_posf/volta-20261230-115715.log
+   CONFERE: situacao=VOLTOU
+   CONFERE: a volta feita em duas etapas chegou ao mesmo NEUTRO (6226 objetos do catálogo idênticos).
+-- (c) RE-ida interrompida no meio (999940 aplicada à mão + arquivo de andamento da ida) → sentido ida; a ida continua SEM --re-ida --
+   estado: situacao MEIO-IDA posicao 1 direcao ida 
+   CONFERE: MEIO-IDA, posição 1, sentido ida
+── PASSO 2/2: 20261231999950_exportar_sla_etapas   (posição 1 → 2)
+   estado: posição 2 ✔
+=== OK: IDA DO BANCO DO PÓS-F CONCLUÍDA (posição 2 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a re-ida retomada deixou o catálogo idêntico ao da 1ª ida (6228 objetos do catálogo idênticos).
+
+════════ 11. Volta de novo → VOLTOU idêntico ao da 1ª volta → backup novo → ida de novo (--re-ida) → POS-IDA idêntico ao da 1ª ida ════════
+=== VOLTA DO PÓS-F CONCLUÍDA (situação VOLTOU) === log: /private/tmp/claude-501/s/466887887068/scratchpad/backup-deploy-posf-local-ensaio_posf/volta-20261230-115723.log
+   CONFERE: situacao=VOLTOU
+   CONFERE: a 3ª volta chegou ao mesmo NEUTRO das anteriores (6226 objetos do catálogo idênticos).
+OK estado: VOLTOU (posição 4).
+Marcador OK-COMPLETO gravado em <bkp>/20261230-115725 (válido por 6 h).
+OK seguranca pos-ida: as 2 funcoes novas nao sao executaveis por anon (o _core so por service_role; o wrapper por authenticated e service_role); os 4 gatilhos ligados; 0 tabelas de public sem RLS; lis
+OK catálogo: só os objetos da cadeia mudaram (Dashboard, _exportar_exige, fn_audit e o resto ficaram iguais).
+OK cards: nenhum card mudou de coluna, nasceu ou sumiu durante a ida (754 cards).
+=== OK: IDA DO BANCO DO PÓS-F CONCLUÍDA (posição 2 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a ida final deixou o catálogo idêntico ao da 1ª ida (6228 objetos do catálogo idênticos).
+   CONFERE: cards por coluna iguais aos do início, depois de ida, volta, ida, volta, ida
+   CONFERE: no POS-IDA final a API devolve HTTP 200 ao usuário que exporta (a RPC voltou ao cache)
+HTTP 401 código de erro 42501
+
+════════ ENSAIO DO BANCO: TUDO CONFERE (o banco ensaio_posf ficou em POS-IDA; apague-o com ./clonar-ensaio.sh ensaio_posf --apagar; a base postgres só teve pg_dump/leitura) ════════
