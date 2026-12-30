@@ -6,7 +6,7 @@
 //   (4) o mapa tem 62 chaves e o catálogo TS tem as mesmas; o mapa do corvo tem a linha da chave;
 //   (5) o ciclo: ida 2×, ACL, md5 DEPOIS, `_down` (os 2 md5 ANTES; os 4 gatilhos ficam), `_down_drop` (recusa com a ida viva), re-ida; a guarda recusa gatilho de mesmo nome com outra forma e texto estranho;
 //   (6) a ida e o `_down` NÃO têm `DROP TRIGGER` (só o `_down_drop`);
-//   (7) rodada 1: o `_down` RECUSA enquanto uma loja exigir a chave (nas 3 colunas de requisitos), salvo `app.confirmo_volta_ajustes_prova = 'sim'`;
+//   (7) rodada 1: o `_down` RECUSA enquanto uma loja exigir a chave (nas 4 colunas de requisitos, `explosao_requisitos` inclusive), salvo `app.confirmo_volta_ajustes_prova = 'sim'`;
 //   (8) rodada 1: `modelo_prova_comentarios` tem o gatilho padrão de auditoria (`fn_audit`): comentar, resolver e excluir deixam autor e hora em `audit_log`;
 //   (9) rodada 1: `posfViva` exige o md5 do avaliador E o do mapa; estado misto = erro claro.
 // Rode com `POSF_TXN=1` como o resto do plano; este arquivo também aplica a 999940 sozinho (idempotente), então passa sem a variável.
@@ -38,9 +38,9 @@ const semChaveEmNenhumaLoja = (c: Client): Promise<unknown> =>
   semJwt(c, () =>
     c.query(
       `UPDATE public.tenant_config
-          SET kanban_requisitos = '{}'::jsonb, revenda_kanban_requisitos = '{}'::jsonb, kanban_requisitos_excecoes = '{}'::jsonb
+          SET kanban_requisitos = '{}'::jsonb, revenda_kanban_requisitos = '{}'::jsonb, kanban_requisitos_excecoes = '{}'::jsonb, explosao_requisitos = '[]'::jsonb
         WHERE kanban_requisitos::text LIKE '%"ajustes_prova_resolvidos"%' OR revenda_kanban_requisitos::text LIKE '%"ajustes_prova_resolvidos"%'
-           OR kanban_requisitos_excecoes::text LIKE '%"ajustes_prova_resolvidos"%'`,
+           OR kanban_requisitos_excecoes::text LIKE '%"ajustes_prova_resolvidos"%' OR explosao_requisitos::text LIKE '%"ajustes_prova_resolvidos"%'`,
     ),
   );
 
@@ -537,25 +537,28 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
 });
 
 describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma loja exigir a chave", () => {
-  const COLUNAS = ["kanban_requisitos", "revenda_kanban_requisitos", "kanban_requisitos_excecoes"] as const;
+  const COLUNAS = ["kanban_requisitos", "revenda_kanban_requisitos", "kanban_requisitos_excecoes", "explosao_requisitos"] as const;
+  /** `explosao_requisitos` é uma LISTA de chaves; as outras 3 são objetos. */
+  const comChave = (col: (typeof COLUNAS)[number]): unknown => (col === "explosao_requisitos" ? [KEY] : { etapa_b: [KEY] });
+  const vazio = (col: (typeof COLUNAS)[number]): unknown => (col === "explosao_requisitos" ? [] : {});
   const poeChave = (c: Client, col: (typeof COLUNAS)[number], valor: unknown): Promise<unknown> =>
     semJwt(c, () => c.query(`UPDATE public.tenant_config SET ${col} = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(valor)]));
   const override = (c: Client, v: string): Promise<unknown> => c.query("SELECT set_config('app.confirmo_volta_ajustes_prova', $1, true)", [v]);
   const estado = async (c: Client): Promise<string> => `${await md5Fn(c, SIG_CORE)}|${await md5Fn(c, SIG_MAPA)}|${await posfGatilhos(c)}`;
 
-  it("com a chave citada em qualquer das 3 colunas o _down recusa (P0001, nada muda); com a loja limpa passa", async () => {
+  it("com a chave citada em qualquer das 4 colunas o _down recusa (P0001, nada muda); com a loja limpa passa", async () => {
     await withTx(async (c) => {
       await preparo(c);
-      await quadro(c); // zera as 3 colunas da Loja Teste (a chave de `kanban_requisitos` só entra abaixo)
+      await quadro(c); // zera as colunas de requisitos da Loja Teste (a chave só entra abaixo)
       await semChaveEmNenhumaLoja(c); // e as das outras lojas da cópia (a guarda olha TODAS)
       const vivo = await estado(c);
       for (const col of COLUNAS) {
-        await poeChave(c, col, { etapa_b: [KEY] });
+        await poeChave(c, col, comChave(col));
         const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
         expect(e?.code, col).toBe("P0001");
         expect(e?.msg, col).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); tire o requisito na Config da Loja antes`));
         expect(await estado(c), `${col}: a recusa não mudou nada`).toBe(vivo);
-        await poeChave(c, col, {});
+        await poeChave(c, col, vazio(col));
       }
       // a chave só como TEXTO de outra coisa (sem as aspas exatas) não conta: o `_down` passa
       await poeChave(c, "kanban_requisitos", { etapa_b: [`${KEY}_outra`] });
@@ -600,6 +603,34 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
       expect(await posfViva(c)).toBe(true);
       // sem o override o _down volta a recusar (a guarda é literal: recusa também o replay idempotente enquanto a chave estiver citada)
       expect((await erro(c, () => aplicarArquivo(c, POSF_940.down)))?.msg).toMatch(/posf9994_down: ajustes_prova_resolvidos em uso em/);
+    });
+  });
+
+  it("loja com a chave SÓ em explosao_requisitos (\"Requisitos para enviar à Explosão\"): o _down recusa e nomeia a loja; com o override passa e o dado da loja fica", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await quadro(c);
+      await semChaveEmNenhumaLoja(c);
+      const { core, mapa } = POSF_940.md5;
+      const vivo = await estado(c);
+      // as 3 colunas do kanban ficam SEM a chave: só o envio à Explosão a exige
+      await poeChave(c, "explosao_requisitos", ["ordem_criacao_enviada", KEY]);
+      const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
+      expect(e?.code).toBe("P0001");
+      expect(e?.msg).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); tire o requisito na Config da Loja antes`));
+      expect(await estado(c), "a recusa não mudou nada").toBe(vivo);
+      await override(c, "sim");
+      try {
+        await aplicarArquivo(c, POSF_940.down);
+      } finally {
+        await zeraTravas(c);
+      }
+      expect(await md5Fn(c, SIG_CORE)).toBe(core.antes);
+      expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.antes);
+      expect(
+        (await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.tenant_config WHERE tenant_id = $1 AND explosao_requisitos::text LIKE '%\"ajustes_prova_resolvidos\"%'", [T])).n,
+        "o dado da loja não é tocado pela volta",
+      ).toBe("1");
     });
   });
 

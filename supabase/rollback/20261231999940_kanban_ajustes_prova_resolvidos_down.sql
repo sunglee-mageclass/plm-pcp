@@ -1,7 +1,7 @@
 -- Volta (FREIO) da 20261231999940_kanban_ajustes_prova_resolvidos: devolve as 2 funcoes ao texto de ANTES (o que a 999600 deixou). NENHUM dado muda e NENHUM gatilho e tocado (os 3 gatilhos de fila e o de auditoria de public.modelo_prova_comentarios ficam no lugar
 -- e nao fazem mal: a fila so reavalia um card a mais e a auditoria segue gravando autor e hora). Sem trava de tabela: so catalogo. Idempotente (aceita o texto de ANTES ou o de DEPOIS). Para apagar os gatilhos: o _down_drop, em horario calmo.
 -- ATENCAO (por que existe a recusa abaixo): sem a chave no mapa o avaliador deixa de devolver `ajustes_prova_resolvidos`, e a coluna do kanban que a EXIGE passa a travar TODO card dessa loja (chave ausente = nao cumprida): com o kanban automatico os cards recuam em massa.
--- Por isso o _down RECUSA (P0001) enquanto alguma loja citar a chave em kanban_requisitos, revenda_kanban_requisitos ou kanban_requisitos_excecoes: tire o requisito na Config da Loja antes. Excecao: `psql -c "SET app.confirmo_volta_ajustes_prova='sim'" -f <este arquivo>` (SET de SESSAO no mesmo psql do -f: o arquivo tem o proprio BEGIN e um SET LOCAL antes dele nao vale), SO para soltar
+-- Por isso o _down RECUSA (P0001) enquanto alguma loja citar a chave em kanban_requisitos, revenda_kanban_requisitos, kanban_requisitos_excecoes ou explosao_requisitos (esta ultima: o envio a Explosao recusa chave ausente do mapa e a loja ficaria presa): tire o requisito na Config da Loja antes. Excecao: `psql -c "SET app.confirmo_volta_ajustes_prova='sim'" -f <este arquivo>` (SET de SESSAO no mesmo psql do -f: o arquivo tem o proprio BEGIN e um SET LOCAL antes dele nao vale), SO para soltar
 -- e religar o freio dos obrigatorios (994000 -> 998600 -> 999500 -> 999600), reaplicando a 999940 LOGO EM SEGUIDA (a janela entre as duas faz os cards desses requisitos recuarem por pouco tempo). Roteiro: override -> 999940_down -> freio/999600 -> 999940.
 -- LIFO: SITE -> ESTE -> (_down_drop) -> so entao o _down da 999600 / da 910000 (que recusam com a 999940 viva).
 -- Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo>.
@@ -27,14 +27,15 @@ BEGIN
       RAISE EXCEPTION 'posf9994_down: % com texto inesperado (md5 %) - ha outra mudanca por cima; nada foi alterado', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  -- a chave sai do mapa: loja que a exige (requisitos, revenda ou excecoes, qualquer nivel do jsonb) teria a coluna travando todo card -> RECUSA (tire o requisito na Config da Loja antes),
+  -- a chave sai do mapa: loja que a exige (requisitos, revenda, excecoes ou requisitos da Explosao, qualquer nivel do jsonb) teria a coluna travando todo card e o envio a Explosao recusado -> RECUSA (tire o requisito na Config da Loja antes),
   -- salvo a confirmacao explicita de quem vai religar a 999940 logo em seguida
   IF coalesce(current_setting('app.confirmo_volta_ajustes_prova', true), '') <> 'sim' THEN
     SELECT string_agg(coalesce(t.nome, '?') || ' (' || tc.tenant_id::text || ')', ', ' ORDER BY tc.tenant_id) INTO v
       FROM public.tenant_config tc LEFT JOIN public.tenants t ON t.id = tc.tenant_id
      WHERE coalesce(tc.kanban_requisitos::text, '') LIKE '%"ajustes_prova_resolvidos"%'
         OR coalesce(tc.revenda_kanban_requisitos::text, '') LIKE '%"ajustes_prova_resolvidos"%'
-        OR coalesce(tc.kanban_requisitos_excecoes::text, '') LIKE '%"ajustes_prova_resolvidos"%';
+        OR coalesce(tc.kanban_requisitos_excecoes::text, '') LIKE '%"ajustes_prova_resolvidos"%'
+        OR coalesce(tc.explosao_requisitos::text, '') LIKE '%"ajustes_prova_resolvidos"%';
     IF v IS NOT NULL THEN
       RAISE EXCEPTION 'posf9994_down: ajustes_prova_resolvidos em uso em %; tire o requisito na Config da Loja antes (ou, so para religar o freio dos obrigatorios e reaplicar a 999940 logo em seguida, SET app.confirmo_volta_ajustes_prova = ''sim'')', v USING ERRCODE = 'P0001';
     END IF;
