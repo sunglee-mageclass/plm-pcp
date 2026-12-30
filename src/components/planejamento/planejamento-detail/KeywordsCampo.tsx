@@ -71,7 +71,7 @@ export function KeywordsCampo({
             id="keywords-seo"
             rows={2}
             className="min-w-0 flex-1"
-            placeholder="Ex.: moda feminina, vestido, linho"
+            placeholder="ex. moda feminina, vestido, linho"
             aria-label="Keywords (SEO)"
             value={carregando ? "…" : keywordsExibido(draft.keywords, keywordsLoja)}
             onChange={(e) => { const v = e.target.value; setDraftTracked((d) => ({ ...d, keywords: keywordsAoDigitar(v, keywordsLoja) })); }}
