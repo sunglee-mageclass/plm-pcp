@@ -177,7 +177,7 @@ function classificar(texto: string): Achado["regra"] | null {
 // ───────────────────────── varredura ─────────────────────────
 
 // `placeholder` como nome inteiro (não `data-placeholder`, `x.placeholder`, `placeholderText`), seguido de `=` (não `==`/`=>`) ou `:`.
-const ANCORA = /(?<![\w$.\-])placeholder(?![\w$-])\s*(=(?![=>])|:(?!:))/g;
+const ANCORA = /(?<![\w$.-])placeholder(?![\w$-])\s*(=(?![=>])|:(?!:))/g;
 // Constante `PLACEHOLDER_X = …` (com anotação de tipo opcional), sem pegar `CLASSE_PLACEHOLDER_…`.
 const ANCORA_CONSTANTE = /(?<![\w$])PLACEHOLDER_[A-Z0-9_]*(?:\s*:\s*[^=;\n]+?)?\s*=(?![=>])/g;
 
