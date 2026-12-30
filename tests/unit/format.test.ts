@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtNum, brl, fmtNumEdit, fmtOuVazio } from "@/lib/format";
+import { fmtNum, brl, brlOuTraco, fmtNumEdit, fmtOuVazio } from "@/lib/format";
 
 // Normaliza o espaço (toLocaleString de moeda usa NBSP entre "R$" e o número).
 const norm = (s: string) => s.replace(/ /g, " ");
@@ -30,6 +30,38 @@ describe("format — brl (moeda)", () => {
   });
   it("null vira zero", () => {
     expect(norm(brl(null))).toBe("R$ 0,00");
+  });
+});
+
+// Placeholders claros (T4): valor VAZIO (nunca preenchido) sai "—"; zero GRAVADO continua "R$ 0,00". Só `brlOuTraco` muda de comportamento:
+// `brl`, `fmtNum` (e os `fmtMoney` locais) seguem como sempre, porque a maioria das telas depende do zero.
+describe("format — brlOuTraco (vazio sai '—', número sai como o brl)", () => {
+  it("null / undefined / '' / NaN → '—'", () => {
+    expect(brlOuTraco(null)).toBe("—");
+    expect(brlOuTraco(undefined)).toBe("—");
+    expect(brlOuTraco("")).toBe("—");
+    expect(brlOuTraco(NaN)).toBe("—");
+    expect(brlOuTraco("abc")).toBe("—");
+    expect(brlOuTraco("   ")).toBe("—");
+  });
+  it("0 gravado continua 'R$ 0,00' (inclusive a string '0' e o -0)", () => {
+    expect(brlOuTraco(0)).toBe(brl(0));
+    expect(norm(brlOuTraco(0))).toBe("R$ 0,00");
+    expect(brlOuTraco("0")).toBe(brl(0));
+    expect(brlOuTraco(-0)).toBe(brl(-0));
+  });
+  it("número e string numérica saem como o brl", () => {
+    expect(brlOuTraco(12.5)).toBe(brl(12.5));
+    expect(norm(brlOuTraco(1234.5))).toBe("R$ 1.234,50");
+    expect(brlOuTraco("12.5")).toBe(brl(12.5));
+    expect(brlOuTraco(-3)).toBe(brl(-3));
+  });
+  it("brl, fmtNum e fmtOuVazio NÃO mudaram: o vazio deles continua como hoje", () => {
+    expect(norm(brl(null))).toBe("R$ 0,00");
+    expect(norm(brl(undefined))).toBe("R$ 0,00");
+    expect(fmtNum(null)).toBe("0,00");
+    expect(fmtNum("")).toBe("0,00");
+    expect(fmtOuVazio(null)).toBe("");
   });
 });
 
