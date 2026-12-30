@@ -48,7 +48,7 @@ import { lerKanbanAutoConfig, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import { useIntegracaoEstado } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, textoExcluirTravado, TEXTO_SKU_TRAVADO } from "@/lib/integracao/trava";
 import { InfoHover } from "@/components/shared/InfoHover";
-import { fmtNum } from "@/lib/format";
+import { brlOuTraco, fmtNum } from "@/lib/format";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";
 import { fontesDeProduto } from "@/lib/foto-principal";
@@ -1057,7 +1057,7 @@ export function ProdutoCard({
                   <span>2 · Preço</span>
                   <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium normal-case text-muted-foreground">
                     {produto.modelo_id
-                      ? `Varejo ${veVarejo ? fmtMoney(pillVarejo) : "—"} · Atacado ${veAtacado ? fmtMoney(pillAtacado) : "—"} · custo/pç ${fmtMoney(base)}`
+                      ? `Varejo ${veVarejo ? brlOuTraco(pillVarejo) : "—"} · Atacado ${veAtacado ? brlOuTraco(pillAtacado) : "—"} · custo/pç ${fmtMoney(base)}`
                       : "sem espelho — crie o card"}
                   </span>
                 </span>
