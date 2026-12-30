@@ -54,7 +54,7 @@ const card = () => document.querySelector<HTMLElement>('[data-colab-path="cfg:et
 const textoCard = () => (card()?.textContent ?? "") + " " + Array.from(card()?.querySelectorAll("input") ?? []).map((i) => (i as HTMLInputElement).value).join("|");
 
 async function adicionarColuna(nome: string) {
-  const entrada = card().querySelector<HTMLInputElement>('input[placeholder="Ex: Em Produção"]')!;
+  const entrada = card().querySelector<HTMLInputElement>('input[placeholder="ex. Em Produção"]')!;
   await digitar(entrada, nome);
   await clicar(Array.from(card().querySelectorAll("button")).find((b) => (b.textContent ?? "").trim() === "Adicionar") as HTMLElement);
 }
