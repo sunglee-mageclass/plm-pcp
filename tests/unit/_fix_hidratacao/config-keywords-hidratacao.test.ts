@@ -231,7 +231,7 @@ describe("[fix hidratação] Config da Loja — Keywords: a edição sobrevive (
     const novoStatus = "QA Etapa Nova";
     await abrirPagina(true);
     await aguardar(() => kw()?.value === ORIGINAL, "1ª hidratação");
-    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
     await aguardar(() => !!draftStatus(), "campo de adicionar Status do Kanban na tela");
     await digitar(draftStatus()!, novoStatus);
     await clicar(botaoPorTexto("Adicionar")!);
