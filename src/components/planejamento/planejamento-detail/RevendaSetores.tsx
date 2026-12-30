@@ -146,7 +146,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                             className="min-w-0 flex-1"
                             // M1 (fix1) — 0/negativo volta ao automático NA TELA (não só no payload); evita "editado · 0,00".
                             value={carregandoAnterior || falhaAnterior ? "" : exibidoAnterior ?? ""}
-                            placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "0,00"}
+                            placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "ex. 0,00"}
                             data-colab-path="preco_anterior"
                             data-corvo-alvo="preco_anterior_preenchido"
                             onChange={(e) => onPrecoAnterior(precoAnteriorOuNull(e.target.value))}
@@ -181,7 +181,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                             (`payloadRevendaParaSalvar`; editar markup limpa o preço fixo do canal no servidor → preço deriva). */}
                         <NumberInput
                           blankZero
-                          placeholder="2,50"
+                          placeholder="ex. 2,50"
                           className="pr-6"
                           value={markupAtacadoInput ?? 0}
                           // Task 3 (Salvar por card): só rascunho — o Salvar do Sheet grava (payloadRevendaParaSalvar). Trava SÓ do Planejamento.
@@ -200,7 +200,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                       <div className="relative">
                         <NumberInput
                           blankZero
-                          placeholder="2,50"
+                          placeholder="ex. 2,50"
                           className="pr-6"
                           value={markupVarejoInput ?? 0}
                           // P-53 A (fix 1, I-1b): mesma trava do markup atacado acima + Integração (D34/R8).
@@ -224,7 +224,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                       <MoneyInput
                         fixedDecimals
                         value={precoAtacadoDraft}
-                        placeholder="0,00"
+                        placeholder="ex. 0,00"
                         // Task 3 (Salvar por card): só rascunho — o Salvar do Sheet grava (preço fixo).
                         // Permissão de preço (19/nov): EDITAR atacado = chave PRÓPRIA (`podeEditarAtacado`), não mais o OU do comprado.
                         disabled={planBloqueado || !podeEditarAtacado}
@@ -240,7 +240,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                       <MoneyInput
                         fixedDecimals
                         value={precoVarejoDraft}
-                        placeholder="0,00"
+                        placeholder="ex. 0,00"
                         // P-53 A (fix 1, I-1c): mesma trava do preço atacado acima + Integração (D34/R8).
                         disabled={planBloqueado || !podeEditarPrecoComprado || travaVarejo}
                         onChange={(e) => setPrecoVarejoDraft(e.target.value)}
@@ -458,7 +458,7 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                                   <NumberInput
                                     integer
                                     blankZero
-                                    placeholder="0"
+                                    placeholder="ex. 0"
                                     className="h-8 w-20 text-right ml-auto"
                                     value={gradeRevenda[v.ordem]?.[t] ?? 0}
                                     data-colab-path={`grade-revenda:${v.ordem}:${t}`}
@@ -472,7 +472,7 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                                   <NumberInput
                                     integer
                                     blankZero
-                                    placeholder="0"
+                                    placeholder="ex. 0"
                                     aria-label={`Total da cor ${varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome })}`}
                                     className="h-8 w-20 text-right ml-auto font-medium"
                                     value={totalLinhaRevenda(v.ordem)}
