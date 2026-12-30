@@ -1168,7 +1168,7 @@ function AviamentoModal({
               <Input
                 value={form.codigo_nome}
                 onChange={(e) => set("codigo_nome", e.target.value)}
-                placeholder="Ex: Botão metal 12mm"
+                placeholder="ex. Botão metal 12mm"
               />
             </Field>
 
@@ -1189,7 +1189,7 @@ function AviamentoModal({
                 type="number"
                 step="0.01"
                 blankZero
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 value={form.preco}
                 onChange={(e) => set("preco", e.target.value)}
               />
@@ -1256,7 +1256,7 @@ function AviamentoModal({
                 type="number"
                 step="0.01"
                 blankZero
-                placeholder="0"
+                placeholder="ex. 0"
                 value={form.largura_exata}
                 onChange={(e) => set("largura_exata", e.target.value)}
               />
@@ -1275,7 +1275,7 @@ function AviamentoModal({
                 type="number"
                 step="0.01"
                 blankZero
-                placeholder="0"
+                placeholder="ex. 0"
                 value={form.largura_exata_vazado}
                 onChange={(e) => set("largura_exata_vazado", e.target.value)}
               />
