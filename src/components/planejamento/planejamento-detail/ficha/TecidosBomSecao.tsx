@@ -423,8 +423,10 @@ function TecidoBlockEditor({
           </Button>
         </div>
       )}
-      {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita). */}
-      <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
+      {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita).
+          `items-start`: sem isso a coluna do Tecido (mais alta: "Categoria › Subcategoria" embaixo) estica as outras 3 e o `grid gap-1`
+          de cada `Field` reparte a sobra entre rótulo e caixa — as caixas de Consumo/% Loss/Custo desciam; no Consumo o `items-center` somava mais. */}
+      <div className="grid grid-cols-1 items-start sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
         <div className={classeCopiado(camposCopiados, keyArtigo)}>
           <ArtigoComEstoqueSelect
             label={`${TIPO_LABEL[block.tipo]} ${block.numero}`}

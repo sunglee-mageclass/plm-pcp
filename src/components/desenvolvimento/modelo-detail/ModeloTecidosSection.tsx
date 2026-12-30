@@ -359,8 +359,8 @@ function TecidoBlockEditor({
           </Button>
         </div>
       )}
-      {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita). */}
-      <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
+      {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita). `items-start`: ver TecidosBomSecao (a coluna mais alta não estica as outras). */}
+      <div className="grid grid-cols-1 items-start sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
         <div className={classeCopiado(camposCopiados, keyArtigo)}>
           <FieldSelectOpt
             label={`${TIPO_LABEL[block.tipo]} ${block.numero}`}
