@@ -205,11 +205,11 @@ function IdentidadePage() {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="nome">Nome do Sistema</Label>
-            <Input id="nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="WISH360" />
+            <Input id="nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex. WISH360" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="subtitulo">Subtítulo</Label>
-            <Input id="subtitulo" value={subtitulo} onChange={(e) => setSubtitulo(e.target.value)} placeholder="Moda & Confecção" />
+            <Input id="subtitulo" value={subtitulo} onChange={(e) => setSubtitulo(e.target.value)} placeholder="ex. Moda & Confecção" />
           </div>
         </CardContent>
       </Card>
