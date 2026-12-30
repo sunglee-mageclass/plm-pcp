@@ -140,8 +140,10 @@ export function InfoGeraisSecao({
           <Secao id="info" titulo="Informações Gerais do Produto" numero={numero} selo={selo}>
             {avisoExpTrava}
             {/* L1: Status · Lacrado · Estilista · Origem (F3.6: o Nome foi para a L2; dez/2026: Lacrado). P-53 A: Status/Lacrado/Origem
-                são SÓ do Planejamento; Estilista é COMPARTILHADO (o Dev também grava). 1 coluna no celular, 2 no sm, 4 no lg. */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                são SÓ do Planejamento; Estilista é COMPARTILHADO (o Dev também grava). 1 coluna no celular, 2 no sm, 4 no lg.
+                `items-start`: a célula do Lacrado é mais alta (motivo / "Fechado por…" embaixo do botão) e a grade esticava as outras;
+                cada `grid gap-1` repartia a sobra entre rótulo e caixa e os selects desciam em relação ao botão. */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-start gap-3">
               <fieldset disabled={planBloqueado} className="contents">
                 <div className="grid gap-1">
                   <Label>Status</Label>
@@ -181,9 +183,11 @@ export function InfoGeraisSecao({
                 <div className="grid gap-1">
                   {/* F3.4 — D1: por que a troca está travada (item desabilitado do Radix não mostra `title`). Dono 25/set:
                       sem texto fixo embaixo do campo — o motivo aparece no "i" ao lado do rótulo, ao passar o mouse. */}
-                  <div className="flex items-center gap-1.5">
+                  {/* O "i" (14 px) é mais alto que o rótulo: em linha (flex) ele alargava a faixa do rótulo e o Select descia 1 px em relação aos vizinhos.
+                      Posicionado ao lado do rótulo SEM ocupar altura (absolute), a distância rótulo→caixa fica igual à das outras células. */}
+                  <div className="relative grid w-fit">
                     <Label>Origem</Label>
-                    <MotivosOrigemInfo opcoes={origemOpcoes} />
+                    <span className="absolute left-full top-1/2 ml-1.5 -translate-y-1/2"><MotivosOrigemInfo opcoes={origemOpcoes} /></span>
                   </div>
                   <Select value={draft.origem} onValueChange={(v) => setDraftTracked((d) => ({ ...d, origem: v }))}>
                     <SelectTrigger><SelectValue /></SelectTrigger>

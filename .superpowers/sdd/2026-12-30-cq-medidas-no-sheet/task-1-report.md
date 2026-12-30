@@ -56,3 +56,65 @@ Outras larguras (depois): a 1024 px todos os 7 blocos de Planejamento alinhados 
 - Código (commitado): os 2 acima.
 - Prints (nesta pasta, não commitados): `task-1-planejamento-antes.png`, `-depois.png`, `-depois-768.png`, `-depois-360.png`; `task-1-desenvolvimento-com-i-antes|depois.png`, `task-1-desenvolvimento-sem-i-antes|depois.png` (+ `-768`).
 - Números brutos: `task-1-medidas-antes.json`, `task-1-medidas-depois.json`; scripts de medição em `scripts-task-1/` (leem E2E_EMAIL/E2E_PASSWORD do `.env` em tempo de execução, nada embutido).
+
+---
+
+# Rodada 1 (correção das preocupações 1 e 2)
+
+Status: **DONE** para os itens 1 e 2. (O item 3 da rodada 0, o caso "Reutilizar", segue "não medido".)
+
+## 1) Linha Tecido/Consumo/% Loss/Custo em Sheet estreito
+
+**Causas medidas** (além do esticamento da rodada 0):
+- O select do tecido é `whitespace-nowrap`; o `grid gap-1` do `ArtigoComEstoqueSelect` tem coluna implícita `auto`, então o botão alargava a célula do Tecido (até 340 px no Forro) e, como o gabarito era `2fr_1fr_1fr_1fr` (mínimo `auto`), espremia as outras 3 colunas (a 768 px: Consumo 52, % Loss 26, Custo 44 px).
+- Com a coluna < ~80 px, o rótulo "Custo Previsto"/"% Loss" quebrava em 2 linhas (`labelH` 16→32) e a caixa daquela coluna descia 16 px.
+
+**O que mudou**
+- `TecidosBomSecao.tsx` e `ModeloTecidosSection.tsx`: gabarito `sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]` (a proporção 2:1:1:1 passa a ser garantida em qualquer largura; sem `lg:` separado).
+- `modelo-detail/shared.tsx`: `Field` e `FieldSelectOpt` ganham a prop opcional `compacto` (rótulo em 1 linha com `truncate` + `title` com o texto inteiro; coluna do `Field` = `grid-cols-1`, ou seja `minmax(0,1fr)`). Sem a prop nada muda para os outros usos (o `Field` é usado em várias telas). Usada só nas 4 colunas desta linha.
+- `ArtigoComEstoqueSelect` (local de `TecidosBomSecao`, não usado em outra tela): raiz `grid-cols-1`, rótulo `truncate` + `title`, nome do tecido no botão com `truncate` (reticências; antes `line-clamp-1` + `nowrap` só cortava ou alargava).
+
+**Medidas** (Planejamento, "Blusa Teste", 7 blocos; diferença entre os 4 `top` = máx − mín; `task-1r1-tecido-antes.json` / `-depois.json`):
+
+| Largura | Diferença ANTES (estado da rodada 0) | Diferença DEPOIS | Larguras de coluna (Tecido/Consumo/Loss/Custo) |
+|---|---|---|---|
+| 1280 | 0 nos 7 | **0 nos 7** | Forro 1 e 2: 340/152/152/152 → **319/159/159/159** (os outros 5 blocos já eram 319/159/159/159) |
+| 1024 | 0 nos 7 | **0 nos 7** | Forro: 340/93/93/93 → **247/124/124/124** (os outros já eram 247/124) |
+| 900 | **16** no Forro 1 e 2 (Custo 64 px, rótulo em 2 linhas) | **0 nos 7** | todos 212/106/106/106 |
+| 768 | **16** em Tecido 2, 3, Forro 1, 2 (Forro: 340/52/26/44) | **0 nos 7** | todos 175/88/88/88 |
+| 700 | (não medido antes) | **0 nos 7** | 156/78/78/78 |
+| 640 | (não medido antes) | **0 nos 7** (rótulo "Custo Previsto" cortado com reticências, 70 px) | 140/70/70/70 |
+| 360 | 1 coluna (não se aplica); Tecido do Forro vazava 54 px da célula | 1 coluna; **sem vazamento** (overflow interno 0; documento/body/Sheet = 0) | 286 |
+
+Desenvolvimento (Sheet aberto pelo kanban, mesmo `TecidosBomSecao`; "Winter Blusa Teste" com "i", "Vestido Teste" sem "i"): 1280 e 768, os 4 `top` iguais nos 4 blocos medidos (a 768 o Forro 1 estava 1643,88/1643,88/**1659,88/1659,88** e ficou **1643,88 ×4**). `ModeloTecidosSection` recebeu as mesmas mudanças e segue **não medível** (oculto atrás de `SHEET_DEV_SOMENTE_LEITURA`).
+
+⚠️ Efeito visível, esperado: nos blocos de Forro cujo nome do tecido é longo, a coluna do Tecido deixa de crescer além de 2fr (1280: 340 → 319 px; 1024: 340 → 247 px) e o nome aparece truncado com reticências no botão (o nome inteiro continua na lista ao abrir). Os blocos de Tecido e Entretela, que já eram 2:1:1:1, não mudaram um px (Tecido 1: tops 678,81 ×4 antes e depois).
+
+## 2) Seção 1, linha Status / Lacrado / Estilista / Origem
+
+**Causas medidas** (`task-1r1-l1-antes-*.json`)
+- Mesma do esticamento: a célula do Lacrado é a "mais alta" (rótulo estava com 16,5 px em vez de 13,5 px) e a grade `lg:grid-cols-4` esticava as outras; no Lacrado o `grid gap-1` repartia a sobra e o botão descia.
+- O botão Fechar/Reabrir é `size="sm"` = 30 px contra 36 px dos selects (44 px abaixo de 768 px em ambos).
+- Origem: o "i" (14 px) em linha com o rótulo (13 px) alargava a faixa do rótulo em 1 px e o Select descia.
+- Pior caso (não medível na Loja Teste, nenhum card "Fechado"): com o card fechado ou com motivo, a célula do Lacrado ganha uma linha de texto e a mesma regra de esticamento descia os 3 selects.
+
+**O que mudou**
+- `InfoGeraisSecao.tsx`: `items-start` na grade da L1 (a ordem das classes foi mantida para o teste `planejamento-info-gerais`, que procura o texto `grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4`); o "i" da Origem passa a ficar ao lado do rótulo **sem ocupar altura** (`relative grid w-fit` + `absolute left-full top-1/2 -translate-y-1/2`).
+- `LacradoBotao.tsx`: `h-9` no botão (só neste uso; `size="sm"` mantém `px-3 text-xs` e o `max-md:h-11`). `src/components/ui/` intocado.
+
+**Medidas** (`top` do botão/caixa de cada célula; `task-1r1-l1-*.json`):
+
+| Largura | ANTES | DEPOIS |
+|---|---|---|
+| 1280 | Status 205,5 · Lacrado **208,5** (h 30) · Estilista 205,5 · Origem **206** → diferença **3,0** | **205 · 205 · 205 · 205**, todas h 36 → diferença **0** |
+| 768 (2 colunas) | Status 205 · Lacrado **208** (diferença 3) · Estilista 270,5 · Origem 271 (0,5) | 205 · 205 · 270 · 270 → **0** nas duas linhas |
+| 360 (1 coluna) | alturas 44 ×4 (botão já era `max-sm:h-11`) | alturas **44 ×4**, sem overflow |
+
+Varredura do resto da seção 1 (`scan-s1.mjs`: todas as linhas com 2+ campos, a 1280, 1024 e 768): **diferença 0** em todas (L2 Nome/Versão/NCM, Grupo/Categoria/Subcategorias, Coleção/Subcoleção/Linha/Lançamento, Mês/Ano, Peso/Comprimento/Largura/Altura). Nenhuma outra linha estava desalinhada.
+
+## Verificações da rodada
+
+- `npm run build` ok; `npx tsc --noEmit 2>&1 | grep TS2304` vazio.
+- Vitest (`--no-file-parallelism`, caminhos literais): `ui-padroes-antidrift` (8), `planejamento-info-gerais`, `lacrado-sheet` (77 testes nos 3) + a bateria `loss-padrao-nascimento`, `consumo-bom-trava-cad`, `planejamento-leitor-navega` (render real, leitor/editor), `seg-s3d-tela`, `integracao-trava-tela`, `planejamento-dev-equipe-disabled`, `obrigatorios-produto-pi-render`: 325/326 na 1ª passada; o 1 que falhou era `planejamento-info-gerais` (procura o texto `grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4`, eu tinha posto `items-start` no meio) — corrigido reordenando as classes, depois 18/18 verde.
+- Prévia 5196 pelo molde, derrubada ao fim pelo PID; 5190/5191 intocadas; nada gravado no banco (só navegação).
+- Prints desta rodada nesta pasta: `task-1r1-tecido-{antes,depois}-{1280,1024,900,768,360}.png` (+ `depois-700/640`), `task-1r1-linha1-{antes,depois}-{1280,768,360}.png`, `task-1-desenvolvimento-*-depois-r1*.png`. Scripts em `scripts-task-1/` (`medir-t.mjs`, `medir-l1.mjs`, `scan-s1.mjs`).

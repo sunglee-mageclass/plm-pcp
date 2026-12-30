@@ -360,22 +360,23 @@ function TecidoBlockEditor({
         </div>
       )}
       {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita). `items-start`: ver TecidosBomSecao (a coluna mais alta não estica as outras). */}
-      <div className="grid grid-cols-1 items-start sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
+      <div className="grid grid-cols-1 items-start sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
         <div className={classeCopiado(camposCopiados, keyArtigo)}>
           <FieldSelectOpt
             label={`${TIPO_LABEL[block.tipo]} ${block.numero}`}
             value={block.artigo_id}
             onChange={(v) => { onChangeBlock({ artigo_id: v, variantes: Array(10).fill(null) }); onCampoEditado?.(keyArtigo); }}
             options={artigos.map((a) => ({ id: a.id, nome: artigoLabel(a) }))}
+            compacto
           />
         </div>
-        <Field label="Consumo">
+        <Field label="Consumo" compacto>
           <NumberInput type="number" step="0.001" placeholder="ex. 0,000" className={classeCopiado(camposCopiados, keyConsumo)} value={block.consumo || ""} onChange={(e) => { onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
         </Field>
-        <Field label="% Loss">
+        <Field label="% Loss" compacto>
           <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={block.loss_percent || ""} onChange={(e) => onChangeBlock({ loss_percent: Number(e.target.value) || 0 })} />
         </Field>
-        <Field label="Custo Previsto">
+        <Field label="Custo Previsto" compacto>
           <Input readOnly className="bg-muted/50 text-right tabular-nums cursor-default" placeholder="R$ —" value={block.custo_previsto ? `R$ ${fmtNum(block.custo_previsto)}` : ""} />
         </Field>
       </div>

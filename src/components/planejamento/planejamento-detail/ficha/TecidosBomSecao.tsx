@@ -425,8 +425,11 @@ function TecidoBlockEditor({
       )}
       {/* Ordem do mockup: material → consumo → loss → CUSTO (calculado, à direita).
           `items-start`: sem isso a coluna do Tecido (mais alta: "Categoria › Subcategoria" embaixo) estica as outras 3 e o `grid gap-1`
-          de cada `Field` reparte a sobra entre rótulo e caixa — as caixas de Consumo/% Loss/Custo desciam; no Consumo o `items-center` somava mais. */}
-      <div className="grid grid-cols-1 items-start sm:grid-cols-[2fr_1fr_1fr_1fr] gap-2">
+          de cada `Field` reparte a sobra entre rótulo e caixa — as caixas de Consumo/% Loss/Custo desciam; no Consumo o `items-center` somava mais.
+          Colunas `minmax(0,…)` (proporção 2:1:1:1 garantida): o select do tecido (`whitespace-nowrap`) não alarga a coluna do Tecido até espremer as outras
+          (a 768 px o % Loss ficava com 26 px). O nome do tecido, no select, agora trunca com reticências (`truncate`; no Forro de nome longo a coluna crescia
+          além de 2fr). Rótulos `compacto` (1 linha, `truncate`): um rótulo que quebra empurrava a caixa da própria coluna 1 linha para baixo. */}
+      <div className="grid grid-cols-1 items-start sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
         <div className={classeCopiado(camposCopiados, keyArtigo)}>
           <ArtigoComEstoqueSelect
             label={`${TIPO_LABEL[block.tipo]} ${block.numero}`}
@@ -441,7 +444,7 @@ function TecidoBlockEditor({
             <p className="mt-1 text-xs text-muted-foreground" data-testid="tecido-categorias">{categoriasPorArtigo.get(block.artigo_id)}</p>
           )}
         </div>
-        <Field label="Consumo">
+        <Field label="Consumo" compacto>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <NumberInput type="number" step="0.001" placeholder="ex. 0,000" readOnly={consumoTravadoPeloCad} className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}${consumoTravadoPeloCad ? " bg-muted" : ""}`} value={block.consumo || ""} onChange={(e) => { if (consumoTravadoPeloCad) return; onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
             {consumoTravadoPeloCad && (
@@ -456,10 +459,10 @@ function TecidoBlockEditor({
             )}
           </div>
         </Field>
-        <Field label="% Loss">
+        <Field label="% Loss" compacto>
           <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={block.loss_percent || ""} onChange={(e) => onChangeBlock({ loss_percent: Number(e.target.value) || 0 })} />
         </Field>
-        <Field label="Custo Previsto">
+        <Field label="Custo Previsto" compacto>
           <Input readOnly className="bg-muted/50 text-right tabular-nums cursor-default" placeholder="R$ —" value={block.custo_previsto ? `R$ ${fmtNum(block.custo_previsto)}` : ""} />
         </Field>
       </div>
@@ -873,9 +876,9 @@ function ArtigoComEstoqueSelect({ label, value, onChange, artigos, estoque, disa
   // Dono 25/set: preço/estoque do tecido escolhido saem da legenda fixa embaixo do campo e vão para o "i" ao lado do
   // rótulo (hover). A lista do seletor continua mostrando preço/estoque de cada opção (ajuda a escolher).
   return (
-    <div className="grid gap-1">
+    <div className="grid grid-cols-1 gap-1">
       <div className="flex items-center gap-1.5">
-        <Label className="text-xs">{label}</Label>
+        <Label className="truncate text-xs" title={label}>{label}</Label>
         {sel && (
           <InfoHover ariaLabel={`Preço e estoque — ${label}`}>
             <p>Preço/m: {sel.preco_por_metro != null ? brl(sel.preco_por_metro) : "—"}</p>
@@ -898,7 +901,7 @@ function ArtigoComEstoqueSelect({ label, value, onChange, artigos, estoque, disa
             disabled={disabled}
             className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-left text-sm shadow-sm ring-offset-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11"
           >
-            <span className={cn("line-clamp-1", !sel && CLASSE_PLACEHOLDER)}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
+            <span className={cn("truncate", !sel && CLASSE_PLACEHOLDER)}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </button>
         </PopoverTrigger>

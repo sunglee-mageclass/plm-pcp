@@ -15,13 +15,14 @@ export function LacradoBotao({ lacre, tz, estado, onClick }: {
   return (
     <div className="grid gap-1" data-testid="lacrado-celula" data-lacrado={lacre.lacrado ? "sim" : "nao"}>
       {/* O `title` mora no <span>: botão desabilitado não recebe hover/ponteiro, o texto do porquê precisa de um irmão que receba. */}
+      {/* `h-9` (+ `max-md:h-11` do `size="sm"`): mesma altura dos Selects vizinhos da linha (Status/Estilista/Origem), só neste uso — com os 30px do `sm` o botão ficava mais baixo que a caixa ao lado. */}
       <span title={estado.motivo ?? undefined} className="inline-flex">
         <Button
           type="button"
           size="sm"
           variant={lacre.lacrado ? "outline" : "default"}
           disabled={estado.desabilitado}
-          className="w-full gap-1.5 max-sm:h-11"
+          className="h-9 w-full gap-1.5 max-sm:h-11"
           data-testid="lacrado-botao"
           onClick={onClick}
         >

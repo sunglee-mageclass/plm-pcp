@@ -10,23 +10,30 @@ import { cn } from "@/lib/utils";
 import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import type { Opt } from "./types";
 
-export function Field({ label, children, full }: { label: string; children: ReactNode; full?: boolean }) {
+/**
+ * `compacto` (opt-in, só para colunas estreitas que precisam alinhar a caixa pelo topo — linha Tecido/Consumo/% Loss/Custo): o rótulo fica
+ * SEMPRE em 1 linha (`truncate` + `title` com o texto inteiro; se quebrasse, a caixa dessa coluna desceria 1 linha em relação às vizinhas) e a
+ * coluna do próprio Field é `grid-cols-1` (= `minmax(0,1fr)`: um select de `whitespace-nowrap` não alarga a célula). Sem a prop, nada muda.
+ */
+export function Field({ label, children, full, compacto }: { label: string; children: ReactNode; full?: boolean; compacto?: boolean }) {
   return (
-    <div className={`grid gap-1 ${full ? "sm:col-span-2" : ""}`}>
-      <Label className="text-xs">{label}</Label>
+    <div className={`grid gap-1 ${compacto ? "grid-cols-1" : ""} ${full ? "sm:col-span-2" : ""}`}>
+      <Label className={compacto ? "truncate text-xs" : "text-xs"} title={compacto ? label : undefined}>{label}</Label>
       {children}
     </div>
   );
 }
 
-export function FieldSelectOpt({ label, value, onChange, options }: {
+export function FieldSelectOpt({ label, value, onChange, options, compacto }: {
   label: string;
   value: string | null | undefined;
   onChange: (v: string | null) => void;
   options: Opt[];
+  /** Ver `Field`. */
+  compacto?: boolean;
 }) {
   return (
-    <Field label={label}>
+    <Field label={label} compacto={compacto}>
       <Select value={value ?? ""} onValueChange={(v) => onChange(v === "__none__" ? null : v)}>
         <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
         <SelectContent>
