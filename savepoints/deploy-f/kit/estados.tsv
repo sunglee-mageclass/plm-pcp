@@ -1,0 +1,158 @@
+# estados.tsv — gerado por ./gerar-estados.sh --gerar (NÃO editar à mão). chave TAB de TAB até TAB valor; posições 0..8 (0 = 70º; 1..4 ida; 5..8 volta).
+cnt exp_trava	0	3	0/0
+cnt exp_trava	4	8	9/4
+cnt frente_cq_pcp	0	0	0/0/0/0/0/0
+cnt frente_cq_pcp	1	2	4/5/4/4/1/1
+cnt frente_cq_pcp	3	8	4/6/9/4/1/1
+col producao_cq_pcp.confirmado_em	0	0	AUSENTE
+col producao_cq_pcp.confirmado_em	1	8	timestamp with time zone d-
+col producao_cq_pcp.confirmado_por	0	0	AUSENTE
+col producao_cq_pcp.confirmado_por	1	8	uuid d-
+col producao_cq_pcp.confirmado_por_nome	0	0	AUSENTE
+col producao_cq_pcp.confirmado_por_nome	1	8	text d-
+col producao_cq_pcp.created_at	0	0	AUSENTE
+col producao_cq_pcp.created_at	1	8	timestamp with time zone nn d75230039beb12ce952f24927f2bfa2f2
+col producao_cq_pcp.id	0	0	AUSENTE
+col producao_cq_pcp.id	1	8	uuid nn df3b72bb359a50b640590970a2ab8e514
+col producao_cq_pcp.linhas	0	0	AUSENTE
+col producao_cq_pcp.linhas	1	8	jsonb nn d8b4b2df56ad0773943ef9179742da01b
+col producao_cq_pcp.modelo_id	0	0	AUSENTE
+col producao_cq_pcp.modelo_id	1	8	uuid nn d-
+col producao_cq_pcp.reaberto_em	0	0	AUSENTE
+col producao_cq_pcp.reaberto_em	1	8	timestamp with time zone d-
+col producao_cq_pcp.reaberto_por	0	0	AUSENTE
+col producao_cq_pcp.reaberto_por	1	8	uuid d-
+col producao_cq_pcp.reaberto_por_nome	0	0	AUSENTE
+col producao_cq_pcp.reaberto_por_nome	1	8	text d-
+col producao_cq_pcp.rev	0	0	AUSENTE
+col producao_cq_pcp.rev	1	8	integer nn dc4ca4238a0b923820dcc509a6f75849b
+col producao_cq_pcp.status	0	0	AUSENTE
+col producao_cq_pcp.status	1	8	text nn d85e7ecefbbe9ebbfada935e281b6316b
+col producao_cq_pcp.tenant_id	0	0	AUSENTE
+col producao_cq_pcp.tenant_id	1	8	uuid nn d-
+col producao_cq_pcp.updated_at	0	0	AUSENTE
+col producao_cq_pcp.updated_at	1	8	timestamp with time zone nn d75230039beb12ce952f24927f2bfa2f2
+col tenant_config.cq_pcp_acessorios	0	0	AUSENTE
+col tenant_config.cq_pcp_acessorios	1	8	boolean nn d68934a3e9455fa72420237eb05902327
+col tenant_config.cq_pcp_pa	0	0	AUSENTE
+col tenant_config.cq_pcp_pa	1	8	boolean nn db326b5062b2f0e69046810717534cb09
+col tenant_config.cq_pcp_pi	0	0	AUSENTE
+col tenant_config.cq_pcp_pi	1	8	boolean nn db326b5062b2f0e69046810717534cb09
+col tenant_config.cq_pcp_pp	0	0	AUSENTE
+col tenant_config.cq_pcp_pp	1	8	boolean nn db326b5062b2f0e69046810717534cb09
+con producao_cq_pcp producao_cq_pcp_modelo_id_fkey	0	0	AUSENTE
+con producao_cq_pcp producao_cq_pcp_modelo_id_fkey	1	8	e77e35e2d98dd91c511d435ee1ffa79d
+con producao_cq_pcp producao_cq_pcp_pkey	0	0	AUSENTE
+con producao_cq_pcp producao_cq_pcp_pkey	1	8	4c6419b3704337bbfe50f018842a9ad3
+con producao_cq_pcp producao_cq_pcp_status_check	0	0	AUSENTE
+con producao_cq_pcp producao_cq_pcp_status_check	1	8	99fd8e3c2fbf2453c573872533a29c8e
+con producao_cq_pcp producao_cq_pcp_tenant_id_fkey	0	0	AUSENTE
+con producao_cq_pcp producao_cq_pcp_tenant_id_fkey	1	8	6640173aadc2390c2c2c19d76af2a4f2
+fn public._auditoria_numjson_ok(_tabela text, _chave text)	0	1	9f2df31547925d63339f9a6c07c6f309 a0u0
+fn public._auditoria_numjson_ok(_tabela text, _chave text)	2	6	0562e18ff1e07b580e26f0fa6b83721f a0u0
+fn public._auditoria_numjson_ok(_tabela text, _chave text)	7	8	9f2df31547925d63339f9a6c07c6f309 a0u0
+fn public._exp_explosao_retrato(_modelo_id uuid)	0	3	AUSENTE
+fn public._exp_explosao_retrato(_modelo_id uuid)	4	8	085e667ea022ba1f8eba489db2ad778f a0u0
+fn public._exp_pre_finalizado(_cad_id uuid)	0	3	AUSENTE
+fn public._exp_pre_finalizado(_cad_id uuid)	4	8	a4aa46ed1655062c1d5357ce7a7f3939 a0u0
+fn public._exp_recebimento_confirmado(_cad_id uuid)	0	3	AUSENTE
+fn public._exp_recebimento_confirmado(_cad_id uuid)	4	8	65ab9d9c61926309322768c8827fb248 a0u0
+fn public._exp_recebimento_confirmado_origem(_cad_id uuid, _origem text)	0	3	AUSENTE
+fn public._exp_recebimento_confirmado_origem(_cad_id uuid, _origem text)	4	8	58beddd1940403be95449d803ea38e4c a0u0
+fn public._exp_trava_exigir(_cad_id uuid)	0	3	AUSENTE
+fn public._exp_trava_exigir(_cad_id uuid)	4	4	2178200d3c0f53ad3a010f10db0e0965 a0u0
+fn public._exp_trava_exigir(_cad_id uuid)	5	8	0494e9904fbcca6ffcb07497d0b65d9b a0u0
+fn public._explosao_check_rev(_cad_id uuid, _rev_base integer)	0	3	8ebef8fdeafdc55fcb6d8616cd9b58c7 a0u0
+fn public._explosao_check_rev(_cad_id uuid, _rev_base integer)	4	4	1bd0939e819ce56b20e0293c0c0fff41 a0u0
+fn public._explosao_check_rev(_cad_id uuid, _rev_base integer)	5	8	8ebef8fdeafdc55fcb6d8616cd9b58c7 a0u0
+fn public._producao_cq_pcp_unico()	0	0	AUSENTE
+fn public._producao_cq_pcp_unico()	1	7	0a47dc9977d09aace2796fbf7cfccbca a0u0
+fn public._producao_cq_pcp_unico()	8	8	31b6629e64d3feb9446ffe50829a1724 a0u0
+fn public._reabrir_cq_pcp_core(_tenant uuid, _modelo_id uuid, _rev_base integer)	0	0	AUSENTE
+fn public._reabrir_cq_pcp_core(_tenant uuid, _modelo_id uuid, _rev_base integer)	1	7	3a4994f8cb0bb8d8c30521336a7ecf11 a0u0
+fn public._reabrir_cq_pcp_core(_tenant uuid, _modelo_id uuid, _rev_base integer)	8	8	1ff27f139ae507006f49d421659b4c54 a0u0
+fn public._salvar_cq_pcp_core(_tenant uuid, _modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	0	0	AUSENTE
+fn public._salvar_cq_pcp_core(_tenant uuid, _modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	1	7	9a3668fb0ad341b6dc49f7edaf3aabcd a0u0
+fn public._salvar_cq_pcp_core(_tenant uuid, _modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	8	8	ca945594a5d961e0743563fc0515f872 a0u0
+fn public.aplicar_simulacao_modelo(_modelo_id uuid, _oc_id uuid, _variantes jsonb, _grade jsonb)	0	3	6c8c12d01dcc19b38c2a81c25c895c45 a0u1
+fn public.aplicar_simulacao_modelo(_modelo_id uuid, _oc_id uuid, _variantes jsonb, _grade jsonb)	4	4	ccb7fcd2da333d659ed5aaa910081c43 a0u1
+fn public.aplicar_simulacao_modelo(_modelo_id uuid, _oc_id uuid, _variantes jsonb, _grade jsonb)	5	8	6c8c12d01dcc19b38c2a81c25c895c45 a0u1
+fn public.fn_exp_trava_devolucao()	0	3	AUSENTE
+fn public.fn_exp_trava_devolucao()	4	4	2b31e4aa78a12595ffe26bf3c9dc1e7c a0u0
+fn public.fn_exp_trava_devolucao()	5	8	873153c64011cceee12e2af91af18cf9 a0u0
+fn public.fn_exp_trava_modelo_etiquetas()	0	3	AUSENTE
+fn public.fn_exp_trava_modelo_etiquetas()	4	4	a4983f012c4b4240e17c9661ec6bcf92 a0u0
+fn public.fn_exp_trava_modelo_etiquetas()	5	8	5556c47548ddb903a69ee9ed1f296cc6 a0u0
+fn public.fn_exp_trava_origem()	0	3	AUSENTE
+fn public.fn_exp_trava_origem()	4	4	ecdf55da2a3749234a2e73b4a508b6ca a0u0
+fn public.fn_exp_trava_origem()	5	8	390b298625c9051c7cac20cdb6b81747 a0u0
+fn public.fn_exp_trava_servico()	0	3	AUSENTE
+fn public.fn_exp_trava_servico()	4	4	2d851747dc2690a3ec146203be7ce557 a0u0
+fn public.fn_exp_trava_servico()	5	8	8691626bedca81cf94f26edf42fb9092 a0u0
+fn public.fn_rebaixa_cq_pcp()	0	2	AUSENTE
+fn public.fn_rebaixa_cq_pcp()	3	5	34aed4bbf3faa3a5d53883f14244f6d8 a0u0
+fn public.fn_rebaixa_cq_pcp()	6	8	a781e5ec49435577d61dac26d00c3e14 a0u0
+fn public.reabrir_cq_pcp(_modelo_id uuid, _rev_base integer)	0	0	AUSENTE
+fn public.reabrir_cq_pcp(_modelo_id uuid, _rev_base integer)	1	7	92ac1a3fb5e51730679a934e49346af9 a0u1
+fn public.reabrir_cq_pcp(_modelo_id uuid, _rev_base integer)	8	8	b9f4065e687ce2ea4d5a86981a76b8ad a0u1
+fn public.reverter_corte_tecido(_cad_id uuid)	0	3	4d396d24df2de754981e39eac12a64ac a0u1
+fn public.reverter_corte_tecido(_cad_id uuid)	4	4	e9b3a66b51f9577375ae8ea3bfb61e1b a0u1
+fn public.reverter_corte_tecido(_cad_id uuid)	5	8	4d396d24df2de754981e39eac12a64ac a0u1
+fn public.salvar_cad_completo(_modelo_id uuid, _tecidos jsonb, _grades jsonb, _aviamentos jsonb, _etiquetas jsonb, _proporcoes jsonb, _observacoes_molde text, _data_previsao_corte date)	0	3	eba98c3bed577eedfdb5aad91a8a9b50 a0u1
+fn public.salvar_cad_completo(_modelo_id uuid, _tecidos jsonb, _grades jsonb, _aviamentos jsonb, _etiquetas jsonb, _proporcoes jsonb, _observacoes_molde text, _data_previsao_corte date)	4	4	88d3b04bbe4202faa879cbf067e0f06e a0u1
+fn public.salvar_cad_completo(_modelo_id uuid, _tecidos jsonb, _grades jsonb, _aviamentos jsonb, _etiquetas jsonb, _proporcoes jsonb, _observacoes_molde text, _data_previsao_corte date)	5	8	eba98c3bed577eedfdb5aad91a8a9b50 a0u1
+fn public.salvar_card_planejamento(_modelo_id uuid, _header jsonb, _rev_base integer, _bom jsonb, _etiquetas jsonb, _cad jsonb, _mo jsonb, _grade_revenda jsonb, _revisao jsonb, _flags jsonb, _colaboradores jsonb)	0	3	16e639b95b1c66c3d6120a4b951c0256 a0u1
+fn public.salvar_card_planejamento(_modelo_id uuid, _header jsonb, _rev_base integer, _bom jsonb, _etiquetas jsonb, _cad jsonb, _mo jsonb, _grade_revenda jsonb, _revisao jsonb, _flags jsonb, _colaboradores jsonb)	4	4	d16a2ec820a573aef6733206c234a98f a0u1
+fn public.salvar_card_planejamento(_modelo_id uuid, _header jsonb, _rev_base integer, _bom jsonb, _etiquetas jsonb, _cad jsonb, _mo jsonb, _grade_revenda jsonb, _revisao jsonb, _flags jsonb, _colaboradores jsonb)	5	8	16e639b95b1c66c3d6120a4b951c0256 a0u1
+fn public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean)	0	0	e7133f6e7e2ae345b50598ba56ace974 a0u1
+fn public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean)	1	7	7bfbf7431d63bddab711878ce6adefb5 a0u1
+fn public.salvar_config_loja(_tenant_id uuid, _mudancas jsonb, _base jsonb, _chave_kanban_esperada boolean)	8	8	e7133f6e7e2ae345b50598ba56ace974 a0u1
+fn public.salvar_cq(_cad_id uuid, _cq jsonb, _variantes jsonb, _reais jsonb, _confirmar boolean, _rev_base jsonb)	0	3	a8a4e3897521959ed703a3ed3334d2a1 a0u1
+fn public.salvar_cq(_cad_id uuid, _cq jsonb, _variantes jsonb, _reais jsonb, _confirmar boolean, _rev_base jsonb)	4	4	39f735a448ccb699eb45eaa91e7dbeff a0u1
+fn public.salvar_cq(_cad_id uuid, _cq jsonb, _variantes jsonb, _reais jsonb, _confirmar boolean, _rev_base jsonb)	5	8	a8a4e3897521959ed703a3ed3334d2a1 a0u1
+fn public.salvar_cq_pcp(_modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	0	0	AUSENTE
+fn public.salvar_cq_pcp(_modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	1	7	357075233263524243628d759f728543 a0u1
+fn public.salvar_cq_pcp(_modelo_id uuid, _linhas jsonb, _confirmar boolean, _rev_base integer)	8	8	81d54a1d58961e3f62fc1ee35f7e7284 a0u1
+fn public.salvar_modelo_bom(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer)	0	3	52dea1d74aefeb293904fb22782ed541 a0u1
+fn public.salvar_modelo_bom(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer)	4	4	938a4ee6b9bf021f3452247481858931 a0u1
+fn public.salvar_modelo_bom(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer)	5	8	52dea1d74aefeb293904fb22782ed541 a0u1
+idx producao_cq_pcp_modelo_idx	0	0	AUSENTE
+idx producao_cq_pcp_modelo_idx	1	8	87697b57fa28e2679066d07bc97be902
+idx producao_cq_pcp_pkey	0	0	AUSENTE
+idx producao_cq_pcp_pkey	1	8	8bb00eb462d9bb62ee982ca22d76c38c
+idx producao_cq_pcp_tenant_idx	0	0	AUSENTE
+idx producao_cq_pcp_tenant_idx	1	8	f4e7cdc539bcbc76e50377b617c720df
+pol public.producao_cq_pcp producao_cq_pcp_sel	0	0	AUSENTE
+pol public.producao_cq_pcp producao_cq_pcp_sel	1	8	e2023777e2946657c35f69c1f7564335
+pub supabase_realtime producao_cq_pcp	0	0	AUSENTE
+pub supabase_realtime producao_cq_pcp	1	8	sim
+tab producao_cq_pcp	0	0	AUSENTE
+tab producao_cq_pcp	1	8	r rls1 force0
+tacl producao_cq_pcp	0	0	AUSENTE
+tacl producao_cq_pcp	1	8	a0000 u1000
+trg cad trg_rebaixa_cq_pcp_cad	0	2	AUSENTE
+trg cad trg_rebaixa_cq_pcp_cad	3	8	46196aa6d938aa432840f5b792a20e34 O
+trg controle_qualidade trg_rebaixa_cq_pcp	0	2	AUSENTE
+trg controle_qualidade trg_rebaixa_cq_pcp	3	8	f9fea8e17abf33f81121dc3ef0519de5 O
+trg controle_qualidade trg_rebaixa_cq_pcp_del	0	2	AUSENTE
+trg controle_qualidade trg_rebaixa_cq_pcp_del	3	8	e03d9193b10752fe9c886f19e333f87f O
+trg modelo_etiquetas trg_zz_exp_trava_modelo_etiquetas	0	3	AUSENTE
+trg modelo_etiquetas trg_zz_exp_trava_modelo_etiquetas	4	8	4060763c6b1a78c60662aa4d990819d7 O
+trg modelos trg_zz_exp_trava_devolucao	0	3	AUSENTE
+trg modelos trg_zz_exp_trava_devolucao	4	8	4a59306e8a7c8bcdcf51943f7cca26db O
+trg modelos trg_zz_exp_trava_origem	0	3	AUSENTE
+trg modelos trg_zz_exp_trava_origem	4	8	bc3c6943f34434a2715f949686b91937 O
+trg producao_cq_pcp audit_producao_cq_pcp	0	0	AUSENTE
+trg producao_cq_pcp audit_producao_cq_pcp	1	8	cfa309be862838861d7fa90f402a55a4 O
+trg producao_cq_pcp trg_aab_loja_fk_ins	0	0	AUSENTE
+trg producao_cq_pcp trg_aab_loja_fk_ins	1	8	e5c72f899c1c0449014f01ac21c610ab O
+trg producao_cq_pcp trg_aab_loja_fk_upd	0	0	AUSENTE
+trg producao_cq_pcp trg_aab_loja_fk_upd	1	8	b3f56642304777c44757cc350822294b O
+trg producao_cq_pcp trg_producao_cq_pcp_unico	0	0	AUSENTE
+trg producao_cq_pcp trg_producao_cq_pcp_unico	1	8	1aff61ffd2722087e82702010f4fca4a O
+trg producao_terceirizados trg_rebaixa_cq_pcp_serv_ins	0	2	AUSENTE
+trg producao_terceirizados trg_rebaixa_cq_pcp_serv_ins	3	8	36a09ed9cca58cd80588448d2fb0a2c2 O
+trg producao_terceirizados trg_rebaixa_cq_pcp_serv_upd	0	2	AUSENTE
+trg producao_terceirizados trg_rebaixa_cq_pcp_serv_upd	3	8	00d59641673dca8c5fced65ebea67c98 O
+trg producao_terceirizados trg_zz_exp_trava_servico	0	3	AUSENTE
+trg producao_terceirizados trg_zz_exp_trava_servico	4	8	c51697d354bd133df0b1f984818ed0eb O

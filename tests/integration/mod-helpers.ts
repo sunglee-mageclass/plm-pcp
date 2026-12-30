@@ -24,7 +24,7 @@ import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
 import { voltaBxeSePreciso } from "./bxe-helpers"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
-import { EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados (sem vitest): o elo da 999930 do Deploy F (trava das etapas anteriores) nas 6 funções que ela redefine (cadeia `md5ModSucessor`)
+import { EXP_TRAVA_REDEFINIDAS } from "./exp-trava-dados"; // só dados (sem vitest): o elo da 999930 do Deploy F (trava das etapas anteriores) nas 7 funções que ela redefine (cadeia `md5ModSucessor`)
 import { voltaExpTravaSePreciso } from "./exp-trava-volta"; // LIFO: a 999930 (a mais nova do banco) sai antes de todas — módulo leve, sem ciclo
 import { OBRIG_998000_MD5 } from "./obrig-envio-dados"; // só dados (sem vitest): o elo da 998000 do Deploy E (Task 6) em `enviar_modelo_para_cad`, por cima da T1 (cadeia `md5ModSucessor`)
 import { voltaEntradaSePreciso } from "./entrada-helpers"; // OC Tecido › Entrada (20261231250000/260000): a RPC de opções e o core do Exportar CITAM `_modelo_colecao_rotulo` — o `_down_drop` da T3 (montado em código aqui) recusaria com elas vivas
@@ -200,7 +200,7 @@ export function md5ModSucessor(sig: string, pinado?: string): string[] {
   if (k === OBRIG_998000_MD5.enviar.sig && out.includes(OBRIG_998000_MD5.enviar.antes) && !out.includes(OBRIG_998000_MD5.enviar.depois)) {
     out.push(OBRIG_998000_MD5.enviar.depois);
   }
-  // Deploy F (20261231999930, trava das etapas anteriores): redefine 6 funcoes por cima de tudo (o ANTES de cada uma e o texto vivo antes dela); o DEPOIS entra se o ANTES ja esta na cadeia
+  // Deploy F (20261231999930, trava das etapas anteriores): redefine 7 funcoes por cima de tudo (o ANTES de cada uma e o texto vivo antes dela); o DEPOIS entra se o ANTES ja esta na cadeia
   for (const r of EXP_TRAVA_REDEFINIDAS) {
     if (k === r.sig && out.includes(r.antes) && !out.includes(r.depois)) out.push(r.depois);
   }

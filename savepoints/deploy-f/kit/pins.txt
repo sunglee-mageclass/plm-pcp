@@ -1,0 +1,172 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Deploy F (71º): SITE_REF + sha256 dos 15 arquivos SQL/passo0 + EXPECT além do 70º (e658713f).
+SITE_REF a30b8b75
+FILE supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql 2787215ca0cf697aa4bad0d66d5df6907e19284a23e0587c249ff83ba87cd06e
+FILE supabase/migrations/20261231999910_cq_pcp_auditoria_valores.sql a430d19648b3ee741034587fc4d6d96b51c4c7c10a7a7916927bfcfac8b92d79
+FILE supabase/migrations/20261231999920_cq_pcp_rebaixa_expedicao.sql f5e1329bf0b6f1f8868899a1ef7793f718aaf8a84d1f347190f2c8594d080e68
+FILE supabase/migrations/20261231999930_exp_trava_etapas_anteriores.sql 2b9bf72f2cfc5acded2ca312e0b5ef8c5fbca17ac632a5a4757650b1d71ba8a5
+FILE supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql 4298596e1e8b7de7394cbad7857c23afaf7ac550f7d8d5b5fd39fe4d45d9539c
+FILE supabase/rollback/20261231999910_cq_pcp_auditoria_valores_down.sql 3fcf2707ca9c7c14284ebb86cf0c58bf984a997526cfedb38f2ce665b8d95d9a
+FILE supabase/rollback/20261231999920_cq_pcp_rebaixa_expedicao_down.sql c94285abe02ea8ef9ba34521fd140024dc8b007cf3f81f81fbf747aee68289e9
+FILE supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down.sql 37243665d08472b4af598b80bd6bed4362df9f5c640a05c0151e1759da0652f8
+FILE supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down_drop.sql bcf0004576eb7cfffb15a7f2a584040371ca34a61f4435b30ca92e27438ab722
+FILE supabase/rollback/20261231999920_cq_pcp_rebaixa_expedicao_down_drop.sql d637170bbf24c92dcbba546e8f44a3f02a4fe42674322a55390e49a028e426bf
+FILE supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down_drop.sql 32caf0af17f7a7aa004ae93aa5c748b7c78d02208de7c1a54a3cd5ba122f7a45
+FILE supabase/migrations/20261231999500_obrig_inicio_kanban.sql 68f0e9a20e88d7d89b3e176b4a4b4000411bc5fd7f70fe27a7f35a1f4f62e914
+FILE supabase/consultas/exp_trava_passo0.sql d6704a3f541fc2ad997a9530ee7530427b815f6f63e811280119f9c32f6f72db
+FILE savepoints/deploy-f/kit/passo0.sql ca096b83dcff8c3d04ecb7b71b408bb610b51ca40294beb0770aad805b00a779
+FILE savepoints/deploy-f/kit/retrato.sql 92155bce551ce3dba3a7597bfecad505b8306d3a8915226961dee8900734bc30
+EXPECT CLAUDE.md
+EXPECT package-lock.json
+EXPECT package.json
+EXPECT src/components/admin/CqPcpConfigCard.tsx
+EXPECT src/components/auditoria/AuditoriaDetalhe.tsx
+EXPECT src/components/desenvolvimento/ModeloDetailPanel.tsx
+EXPECT src/components/pcp/CqPcpDetail.tsx
+EXPECT src/components/pcp/cq-pcp-detail/Cabecalho.tsx
+EXPECT src/components/pcp/cq-pcp-detail/ColunasFicha.tsx
+EXPECT src/components/pcp/cq-pcp-detail/Indisponivel.tsx
+EXPECT src/components/pcp/cq-pcp-detail/Rodape.tsx
+EXPECT src/components/pcp/cq-pcp-detail/TabelaMedidas.tsx
+EXPECT src/components/planejamento/HistoricoProdutoSheet.tsx
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/comprado.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts
+EXPECT src/components/planejamento/planejamento-detail/save-ficha.ts
+EXPECT src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+EXPECT src/components/producao/explosao/ExplosaoDetail.tsx
+EXPECT src/components/shared/AvisoExpTrava.tsx
+EXPECT src/components/shared/BarraTopoFixa.tsx
+EXPECT src/hooks/useColabPresencaPagina.ts
+EXPECT src/hooks/useColabRegistro.ts
+EXPECT src/hooks/useCqOficinaServico.ts
+EXPECT src/hooks/useCqPcpLista.ts
+EXPECT src/hooks/useExpTrava.ts
+EXPECT src/hooks/useTamanhosDaLoja.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/auditoria/agrupar.ts
+EXPECT src/lib/auditoria/exportar.ts
+EXPECT src/lib/auditoria/mascara.ts
+EXPECT src/lib/colab/ancora-dom.ts
+EXPECT src/lib/colab/colab-field-path.ts
+EXPECT src/lib/config-loja-colab.ts
+EXPECT src/lib/cq-pcp-ficha.ts
+EXPECT src/lib/cq-pcp.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exp-trava.ts
+EXPECT src/lib/historico-filtros.ts
+EXPECT src/lib/manual/conteudo/colaboracao.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/entrada-saida.ts
+EXPECT src/lib/manual/conteudo/financeiro-dashboard.ts
+EXPECT src/lib/manual/conteudo/pcp-expedicao.ts
+EXPECT src/lib/nav.ts
+EXPECT src/lib/permissions-catalog.ts
+EXPECT src/lib/realtime-invalidation-map.ts
+EXPECT src/lib/servicos-payload.ts
+EXPECT src/routeTree.gen.ts
+EXPECT src/routes/_authenticated/admin/configuracoes.tsx
+EXPECT src/routes/_authenticated/criacao.plan-tecido.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/expedicao.cq.$modeloId.tsx
+EXPECT src/routes/_authenticated/expedicao.cq.index.tsx
+EXPECT src/routes/_authenticated/pcp.cq.index.tsx
+EXPECT src/routes/_authenticated/pcp.cq.tsx
+EXPECT src/routes/_authenticated/pcp.servicos.$modeloId.tsx
+EXPECT supabase/consultas/exp_trava_passo0.sql
+EXPECT supabase/migrations/20261231999500_obrig_inicio_kanban.sql
+EXPECT supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql
+EXPECT supabase/migrations/20261231999910_cq_pcp_auditoria_valores.sql
+EXPECT supabase/migrations/20261231999920_cq_pcp_rebaixa_expedicao.sql
+EXPECT supabase/migrations/20261231999930_exp_trava_etapas_anteriores.sql
+EXPECT supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down.sql
+EXPECT supabase/rollback/20261231999900_cq_pcp_config_e_medidas_down_drop.sql
+EXPECT supabase/rollback/20261231999910_cq_pcp_auditoria_valores_down.sql
+EXPECT supabase/rollback/20261231999920_cq_pcp_rebaixa_expedicao_down.sql
+EXPECT supabase/rollback/20261231999920_cq_pcp_rebaixa_expedicao_down_drop.sql
+EXPECT supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down.sql
+EXPECT supabase/rollback/20261231999930_exp_trava_etapas_anteriores_down_drop.sql
+EXPECT tests/fixtures/audit-campos-sensiveis.ts
+EXPECT tests/integration/audg-helpers.ts
+EXPECT tests/integration/audg-sucessores-md5.ts
+EXPECT tests/integration/bk-helpers.ts
+EXPECT tests/integration/card-nasce-desenvolvimento.test.ts
+EXPECT tests/integration/cq-c1-status-final.test.ts
+EXPECT tests/integration/cq-pcp-acesso.test.ts
+EXPECT tests/integration/cq-pcp-auditoria.test.ts
+EXPECT tests/integration/cq-pcp-ciclo.test.ts
+EXPECT tests/integration/cq-pcp-helpers.ts
+EXPECT tests/integration/cq-pcp-rebaixa.test.ts
+EXPECT tests/integration/cq-pcp-validacao.test.ts
+EXPECT tests/integration/cq-pcp-volta.test.ts
+EXPECT tests/integration/e2-grade-card-produto-corrida.test.ts
+EXPECT tests/integration/e2-grade-helpers.ts
+EXPECT tests/integration/exp-trava-cadeia.test.ts
+EXPECT tests/integration/exp-trava-ciclo.test.ts
+EXPECT tests/integration/exp-trava-corrida.test.ts
+EXPECT tests/integration/exp-trava-dados.ts
+EXPECT tests/integration/exp-trava-helpers.ts
+EXPECT tests/integration/exp-trava-ordem-travas.test.ts
+EXPECT tests/integration/exp-trava-palco.ts
+EXPECT tests/integration/exp-trava-volta.ts
+EXPECT tests/integration/exp-trava.test.ts
+EXPECT tests/integration/grade-cortada.test.ts
+EXPECT tests/integration/lacrado-trava.test.ts
+EXPECT tests/integration/leves-l6-cq-falta.test.ts
+EXPECT tests/integration/loss-geral.test.ts
+EXPECT tests/integration/lossg-helpers.ts
+EXPECT tests/integration/mod-antidrift.test.ts
+EXPECT tests/integration/mod-helpers.ts
+EXPECT tests/integration/mural-helpers.ts
+EXPECT tests/integration/obrig-campos-integracao.test.ts
+EXPECT tests/integration/obrig-helpers.ts
+EXPECT tests/integration/obrig-inicio-kanban.test.ts
+EXPECT tests/integration/obrig-passa.test.ts
+EXPECT tests/integration/r16-custo-real-mo-prevista.test.ts
+EXPECT tests/integration/salvar-card-planejamento.test.ts
+EXPECT tests/integration/seg-b-loja-fk-drift.test.ts
+EXPECT tests/integration/seg-b-loja-fk-pendentes.ts
+EXPECT tests/integration/seg-b-loja-fk.test.ts
+EXPECT tests/integration/seg-s3b-helpers.ts
+EXPECT tests/integration/seg-s3c-helpers.ts
+EXPECT tests/unit/_fix_hidratacao/camada-c4-explosao-f6a.test.ts
+EXPECT tests/unit/_fix_hidratacao/cq-hidratacao.test.ts
+EXPECT tests/unit/_fix_hidratacao/cq-oficina-botao.test.ts
+EXPECT tests/unit/_fix_hidratacao/cq-p0409-retry.test.ts
+EXPECT tests/unit/_fix_hidratacao/cq-tenant-escape.test.ts
+EXPECT tests/unit/_fix_hidratacao/cq-tenant-postload.test.ts
+EXPECT tests/unit/audit-legivel-cq-pcp.test.ts
+EXPECT tests/unit/auditoria-mascara.test.ts
+EXPECT tests/unit/aviso-exp-trava.test.ts
+EXPECT tests/unit/barra-topo-fixa.test.ts
+EXPECT tests/unit/colab-field-path-rede.test.ts
+EXPECT tests/unit/colab-hooks-canal-privado.test.ts
+EXPECT tests/unit/config-loja-colab.test.ts
+EXPECT tests/unit/config-loja-obrigatorios.test.ts
+EXPECT tests/unit/cq-pcp-config-card.test.ts
+EXPECT tests/unit/cq-pcp-detail.test.ts
+EXPECT tests/unit/cq-pcp-ficha.test.ts
+EXPECT tests/unit/cq-pcp-lista.test.ts
+EXPECT tests/unit/cq-pcp-permissao.test.ts
+EXPECT tests/unit/cq-pcp.test.ts
+EXPECT tests/unit/cursores-do-registro-telas.test.ts
+EXPECT tests/unit/erro-mensagem-cq-pcp.test.ts
+EXPECT tests/unit/etapas-salvar-rapida-payload.test.ts
+EXPECT tests/unit/exp-trava-custos-adicionais.test.ts
+EXPECT tests/unit/exp-trava-dev-panel.test.ts
+EXPECT tests/unit/exp-trava.test.ts
+EXPECT tests/unit/expedicao-rename.test.ts
+EXPECT tests/unit/explosao-baixa-tela.test.ts
+EXPECT tests/unit/fechamento-ui.test.ts
+EXPECT tests/unit/historico-cq-pcp.test.ts
+EXPECT tests/unit/insumos-padrao.test.ts
+EXPECT tests/unit/manual-colaboracao.test.ts
+EXPECT tests/unit/manual-cq-pcp.test.ts
+EXPECT tests/unit/manual-e1-grade.test.ts
+EXPECT tests/unit/manual-estrutura.test.ts
+EXPECT tests/unit/manual-status-lacrado-molde.test.ts
+EXPECT tests/unit/plan-tecido-colab-lista-render.test.ts
+EXPECT tests/unit/plan-tecido-lupa-render.test.ts
+EXPECT tests/unit/realtime-invalidation-map.test.ts
+EXPECT tests/unit/require-permission-modulo.test.ts

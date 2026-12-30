@@ -46,7 +46,7 @@ import {
   novaLinhaManual,
   paraRpc,
   podeConfirmar,
-  proporcaoLegivel,
+  proporcaoPorColuna,
   type CqPcpItem,
   type CqPcpRegistro,
 } from "@/lib/cq-pcp";
@@ -139,7 +139,11 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
   const colunasGradeReal = useMemo(() => colunasDaGradeReal(visiveis, gradeReal, acessorio), [visiveis, gradeReal, acessorio]);
   const colunas = useMemo(() => colunasDoSheet(colunasGradeReal, registro?.linhas ?? [], acessorio), [colunasGradeReal, registro, acessorio]);
   const rotuloTam = (tam: string) => rotuloDaColuna(tam, tipo);
-  const proporcao = proporcaoLegivel(modelo.proporcoes, modelo.tamanho_tipo, acessorio, grade.tamanhos);
+  // A proporção por tamanho (linha da Grade Real, pedido do dono 29/dez): o peso de cada coluna pela chave cheia. Acessório (tamanho único) não tem proporção: `null` = sem a linha.
+  const proporcaoPorTamanho = useMemo(
+    () => (acessorio ? null : proporcaoPorColuna(modelo.proporcoes, colunasGradeReal)),
+    [acessorio, modelo.proporcoes, colunasGradeReal],
+  );
 
   // ── O que vai para o servidor e o que o impede (tudo avisado ANTES do Salvar) ──
   const { linhas, invalidas } = useMemo(() => deEdit(edit, colunas), [edit, colunas]);
@@ -311,7 +315,7 @@ export function CqPcpDetail({ item, modelo, saiuDaLista = false, onClose: onClos
         >
           <ColabPresenceOverlay presentes={presentes} scopeRef={colabScopeRef} />
           <CursoresDoRegistro tela="cq-pcp" registroId={modeloId} scopeRef={colabScopeRef} />
-          <Cabecalho item={item} modelo={modelo} proporcao={proporcao} grade={gradeReal} colunas={colunasGradeReal} rotuloTam={rotuloTam} />
+          <Cabecalho item={item} modelo={modelo} proporcaoPorTamanho={proporcaoPorTamanho} grade={gradeReal} colunas={colunasGradeReal} rotuloTam={rotuloTam} />
 
           {textoAviso && (
             <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">

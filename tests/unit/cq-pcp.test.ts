@@ -23,6 +23,7 @@ import {
   parseCm,
   podeConfirmar,
   proporcaoLegivel,
+  proporcaoPorColuna,
   temAlgumaMedida,
   type CqPcpConfig,
   type CqPcpItem,
@@ -383,6 +384,43 @@ describe("proporcaoLegivel", () => {
 
   it("duas chaves que mostram o mesmo rótulo aparecem uma vez só", () => {
     expect(proporcaoLegivel({ "36|P": 1, P: 2 }, "letra", false)).toBe("P:1");
+  });
+});
+
+describe("proporcaoPorColuna", () => {
+  const COLS = ["36|P", "38|M", "40|G"];
+
+  it("mapa normal: o peso de cada coluna pela chave cheia", () => {
+    expect(proporcaoPorColuna({ "36|P": 1, "38|M": 2, "40|G": 1 }, COLS)).toEqual({ "36|P": 1, "38|M": 2, "40|G": 1 });
+  });
+
+  it("coluna sem peso (ausente, 0, negativo, texto não numérico, NaN) não entra no mapa", () => {
+    expect(proporcaoPorColuna({ "36|P": 1, "38|M": 0, "40|G": -1 }, COLS)).toEqual({ "36|P": 1 });
+    expect(proporcaoPorColuna({ "36|P": "x", "38|M": Number.NaN }, COLS)).toEqual({});
+    expect(proporcaoPorColuna({ "36|P": 2 }, ["36|P", "42|GG"])).toEqual({ "36|P": 2 });
+  });
+
+  it("chave da proporção que não é coluna fica de fora (só o que a tabela mostra)", () => {
+    expect(proporcaoPorColuna({ "36|P": 1, "44|XG": 3 }, COLS)).toEqual({ "36|P": 1 });
+  });
+
+  it("a conta é por chave CHEIA: 'P' solto não vale pela coluna '36|P'", () => {
+    expect(proporcaoPorColuna({ P: 2 }, ["36|P"])).toEqual({});
+    expect(proporcaoPorColuna({ "36|P": 1, P: 2 }, ["36|P", "P"])).toEqual({ "36|P": 1, P: 2 });
+  });
+
+  it("mesmo peso de proporcaoLegivel: texto numérico conta e fracionário vai com 2 casas", () => {
+    expect(proporcaoPorColuna({ "36|P": "2", "38|M": 1.5, "40|G": 1.234 }, COLS)).toEqual({ "36|P": 2, "38|M": 1.5, "40|G": 1.23 });
+  });
+
+  it("proporcoes nulo, indefinido, array ou que não é objeto = {}", () => {
+    for (const v of [null, undefined, "", "abc", 3, true, [], [1, 2]]) expect(proporcaoPorColuna(v, COLS)).toEqual({});
+  });
+
+  it("sem colunas = {}; coluna repetida não duplica; chave herdada do protótipo não conta", () => {
+    expect(proporcaoPorColuna({ "36|P": 1 }, [])).toEqual({});
+    expect(proporcaoPorColuna({ "36|P": 1 }, ["36|P", "36|P"])).toEqual({ "36|P": 1 });
+    expect(proporcaoPorColuna({}, ["toString", "constructor", "__proto__"])).toEqual({});
   });
 });
 

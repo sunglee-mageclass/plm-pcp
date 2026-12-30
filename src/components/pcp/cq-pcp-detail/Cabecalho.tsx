@@ -1,5 +1,6 @@
-// Cabeçalho SÓ LEITURA do Sheet "Medidas da Peça" (CQ do PCP, Deploy F, Tarefa 14): foto com zoom, nome, REF + versão, referência do molde, proporção e a Grade Real por
-// cor × tamanho com o total. Nada aqui grava; tudo vem pronto de `CqPcpDetail` (a regra de cada texto mora em `@/lib/cq-pcp` e `@/lib/cq-pcp-ficha`).
+// Cabeçalho SÓ LEITURA do Sheet "Medidas da Peça" (CQ do PCP, Deploy F, Tarefa 14): foto com zoom, nome, REF + versão, referência do molde e a Grade Real por cor × tamanho com o total;
+// a proporção por tamanho é a 1ª linha da Grade Real, entre os títulos e as cores (pedido do dono na prévia, 29/dez). Nada aqui grava; tudo vem pronto de `CqPcpDetail`
+// (a regra de cada texto mora em `@/lib/cq-pcp` e `@/lib/cq-pcp-ficha`).
 import type { ReactNode } from "react";
 import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
@@ -20,12 +21,13 @@ function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
 }
 
 export function Cabecalho({
-  item, modelo, proporcao, grade, colunas, rotuloTam,
+  item, modelo, proporcaoPorTamanho, grade, colunas, rotuloTam,
 }: {
   item: CqPcpItem;
   modelo: ModeloDoCq;
-  /** A proporção já legível ("P:1 · M:2", "UN" no acessório, "—" sem peso). */
-  proporcao: string;
+  /** O peso (> 0) de cada coluna de tamanho na proporção do produto, por chave cheia (`proporcaoPorColuna`); coluna sem peso não está no mapa e mostra "—". `null` = acessório
+   *  (tamanho único): a linha de proporção nem aparece. */
+  proporcaoPorTamanho: Record<string, number> | null;
   grade: GradeRealPorCor;
   /** As colunas de tamanho da Grade Real (chaves cheias) e o rótulo de cada uma no "Tamanho em" do produto. */
   colunas: string[];
@@ -45,7 +47,6 @@ export function Cabecalho({
             </span>
           </Campo>
           <Campo rotulo="Referência do molde">{molde}</Campo>
-          <Campo rotulo="Proporção">{proporcao}</Campo>
         </dl>
       </div>
 
@@ -58,14 +59,25 @@ export function Cabecalho({
           <div className="w-fit max-w-full overflow-x-auto rounded-md border">
             <table className="table-fixed text-sm" style={{ width: `${larguraDaTabelaRem(colunas.length, LARGURA_COLUNA_TOTAL_REM)}rem` }} aria-label="Grade Real por cor e tamanho">
               <ColunasFicha tamanhos={colunas.length} finalRem={LARGURA_COLUNA_TOTAL_REM} />
-              <thead className="bg-muted/50 text-left">
-                <tr>
+              <thead className="text-left">
+                <tr className="bg-muted/50">
                   <th className="px-3 py-1.5 text-left font-medium">Cor</th>
                   {colunas.map((t) => (
                     <th key={t} className="px-2 py-1.5 text-center font-medium">{rotuloTam(t)}</th>
                   ))}
                   <th className="px-2 py-1.5 text-center font-medium">Total</th>
                 </tr>
+                {proporcaoPorTamanho !== null && (
+                  // A proporção por tamanho, logo abaixo dos títulos e antes das variantes: células `td` (não `th`: não é título de coluna), com fundo leve para não parecer uma cor. Mesmas colunas e
+                  // alinhamentos das linhas de baixo; a coluna "Total" não tem proporção.
+                  <tr data-proporcao="" className="border-t bg-muted/20">
+                    <td className="px-3 py-1.5 text-left font-medium">Proporção</td>
+                    {colunas.map((t) => (
+                      <td key={t} className="px-2 py-1.5 text-center tabular-nums">{proporcaoPorTamanho[t] ? qtd(proporcaoPorTamanho[t]) : "—"}</td>
+                    ))}
+                    <td className="px-2 py-1.5 text-center tabular-nums">—</td>
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {grade.linhas.map((l) => (

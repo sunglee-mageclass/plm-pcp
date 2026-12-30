@@ -46,7 +46,7 @@ const SERVICOS: SecaoConteudoManual[] = [
       ] },
       { campo: "travado-expedicao", rotulo: "Depois que o recebimento é confirmado na Expedição", quando: "produto interno", ajuda: [
         p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura e a Explosão do produto ficam travados. Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo."),
-        p("Na aba Pré, a tela mostra o aviso em âmbar “O recebimento deste produto já foi confirmado na Expedição…” com o atalho “Abrir na Expedição”. Ficam desligados: a escolha do serviço (os botões de categoria e o “Remover bloco”), “Quantidade por tamanho e variante” e a grade, as três quantidades (Enviada, Recebida e Defeito), as três datas (Enviado, Prevista e Entregue) e o botão “Voltar uma etapa”. Seguem livres: o fornecedor ou responsável, o preço, o desconto, a multa, as notas, a observação, a peça de foto, a mão de obra e tudo da aba Pós. O que o sistema recusa fica sempre com o aviso em português, nunca com a mensagem técnica."),
+        p("Na aba Pré, a tela mostra o aviso em âmbar “O recebimento deste produto já foi confirmado na Expedição…” com o atalho “Abrir na Expedição” (abre em outra aba). Ficam desligados: a escolha do serviço (os botões de categoria e o “Remover bloco”), “Quantidade por tamanho e variante” e a grade, as três quantidades (Enviada, Recebida e Defeito), as três datas (Enviado, Prevista e Entregue) e o botão “Voltar uma etapa”. Seguem livres: o fornecedor ou responsável, o preço, o desconto, a multa, as notas, a observação, a peça de foto, a mão de obra e tudo da aba Pós. O que o sistema recusa fica sempre com o aviso em português, nunca com a mensagem técnica."),
         p("Se alguém confirmar (ou desmarcar) o recebimento com a tela aberta, ela trava (ou destrava) sozinha ao voltar para ela. Revenda e importado não têm essa trava nos serviços."),
       ] },
     ],
@@ -208,7 +208,7 @@ const ETAPAS: SecaoConteudoManual[] = [
     titulo: "Editar os dados do serviço",
     intro: [
       p("O card em si não tem campos editáveis — ele serve para acompanhar e mover o produto. Para preencher datas, notas, aprovação, peça de foto e os demais dados, clique no card: abre o Sheet de Serviços (o mesmo de PCP › Serviços)."),
-      p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura do produto ficam travados também aqui (é o mesmo Sheet): a escolha do serviço, as quantidades, as datas e a grade ficam desligadas, com o aviso e o atalho “Abrir na Expedição”. Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo. Mover o card de coluna continua como sempre."),
+      p("Depois que o recebimento é confirmado na Expedição, os serviços até a costura do produto ficam travados também aqui (é o mesmo Sheet): a escolha do serviço, as quantidades, as datas e a grade ficam desligadas, com o aviso e o atalho “Abrir na Expedição” (abre em outra aba). Para mudar, desmarque a confirmação na Expedição; depois de mudar, confirme de novo. Mover o card de coluna continua como sempre."),
     ],
   },
 ];
@@ -249,7 +249,7 @@ const CQ: SecaoConteudoManual[] = [
           "Confirmado, o produto é liberado para o Direcionamento (aparece lá e nos Lançamentos).",
           "Para reabrir, use “Editar” / “Desmarcar confirmação” (pede confirmação; desmarcar o Pré também rebaixa o Pós).",
         ] },
-        p("Com o recebimento confirmado, as etapas anteriores ficam travadas: os serviços até a costura, a Explosão e, no card (Planejamento e Desenvolvimento), o material e a grade. A origem do produto também não troca (em interno, revenda ou importado). “Desmarcar confirmação” é o que libera; depois de mudar o que precisava, confirme de novo. As telas travadas mostram o aviso em âmbar com o atalho “Abrir na Expedição”, que abre a ficha do produto mesmo quando ele não aparece na lista da Expedição."),
+        p("Com o recebimento confirmado, as etapas anteriores ficam travadas: os serviços até a costura, a Explosão e, no card (Planejamento e Desenvolvimento), o material e a grade. A origem do produto também não troca (em interno, revenda ou importado). “Desmarcar confirmação” é o que libera; depois de mudar o que precisava, confirme de novo. As telas travadas mostram o aviso em âmbar com o atalho “Abrir na Expedição”, que abre, em outra aba, a ficha do produto mesmo quando ele não aparece na lista da Expedição."),
       ] },
       { campo: "voltar", rotulo: "Devolver para Serviços ou ajustar a oficina", ajuda: [
         p("O botão “Voltar uma etapa” devolve o produto para os Serviços (ex.: faltou algo na produção; pede confirmação). O botão “Oficina” só aparece quando o produto tem um serviço de Oficina (externo) nos Serviços; ele abre o diálogo de desconto/multa da oficina, mostrando o custo bruto e o líquido.")] },
@@ -301,7 +301,7 @@ const CQ_PCP: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Abra PCP › CQ. A lista mostra os produtos recebidos na Expedição, separados em Pendente e Confirmado.",
           "Procure pela lupa (por REF ou nome), escolha em “Agrupar por” como quer ver a lista (Pendente × Confirmado, Por tecido, os dois juntos ou Sem agrupar) e use o botão de filtros (Coleção, Subcoleção, Lançamento, Categoria e Subcategoria).",
-          "Clique na linha do produto. Ele abre num painel lateral chamado “Medidas da Peça”, com o nome, a REF, a referência do molde, a proporção e a Grade Real.",
+          "Clique na linha do produto. Ele abre num painel lateral chamado “Medidas da Peça”, com o nome, a REF, a referência do molde e a Grade Real. A proporção por tamanho é a primeira linha da Grade Real, logo abaixo dos títulos e acima das cores (nos acessórios, que têm um tamanho só, ela não aparece).",
         ] },
       ] },
       { campo: "preencher", rotulo: "Preencher as medidas", ajuda: [

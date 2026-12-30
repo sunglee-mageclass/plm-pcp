@@ -87,6 +87,7 @@ vi.mock("@/hooks/useFilterUsage", () => ({ useFilterUsage: () => ({ counts: {}, 
 // O hook de Realtime: guarda o `onMudancaServidor` que o Sheet entrega — o teste o chama como o canal faria ao receber o UPDATE de outra pessoa.
 vi.mock("@/hooks/useColabRegistro", () => ({ useColabRegistro: (o: { onMudancaServidor: () => void }) => { F.onMudanca = o.onMudancaServidor; return { presentes: [] }; } }));
 vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: () => null }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: () => null }));   // as setas ao vivo (Deploy E) chamam `useAuth` e abrem canal de verdade; aqui só interessa a tela
 vi.mock("@/components/plan-tecido/ResumoPanel", () => ({ ResumoPanel: () => null }));
 vi.mock("@/components/plan-tecido/PlanTecidoDrawer", () => ({ PlanTecidoDrawer: () => null }));
 vi.mock("@/components/plan-tecido/FazerPedidoWizard", () => ({ FazerPedidoWizard: () => null }));

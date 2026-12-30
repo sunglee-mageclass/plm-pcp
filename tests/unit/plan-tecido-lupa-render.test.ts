@@ -63,6 +63,7 @@ vi.mock("@/hooks/useUiPrefs", async () => {
 vi.mock("@/hooks/useFilterUsage", () => ({ useFilterUsage: () => ({ counts: {}, record: vi.fn() }) }));
 vi.mock("@/hooks/useColabRegistro", () => ({ useColabRegistro: () => ({ presentes: [] }) }));
 vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: () => null }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: () => null }));   // as setas ao vivo (Deploy E) chamam `useAuth` e abrem canal de verdade; aqui só interessa a tela
 vi.mock("@/components/plan-tecido/ResumoPanel", () => ({ ResumoPanel: () => null }));
 vi.mock("@/components/plan-tecido/PlanTecidoDrawer", () => ({ PlanTecidoDrawer: () => null }));
 vi.mock("@/components/plan-tecido/FazerPedidoWizard", () => ({ FazerPedidoWizard: () => null }));

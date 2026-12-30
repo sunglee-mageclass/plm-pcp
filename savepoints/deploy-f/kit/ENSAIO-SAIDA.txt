@@ -1,0 +1,440 @@
+ENSAIO do Deploy F (71º) — 2026-12-29 20:22:59 — banco ensaiokit71 (cópia local, NÃO é produção)
+git: HEAD 8c03337f em deploy-f/integra — kit e fontes SEM alterações não commitadas; commits depois deste HEAD só podem mexer neste arquivo e no relatório (git diff --stat <este HEAD>..HEAD); pins: Conferido: pins.txt íntegro.
+postgres (prévia 5190): só leitura aqui; este ensaio só escreve em ensaiokit71.
+
+════════ 1. Passo 0 completo (esperado: PRE-IDA; 9 md5 de ANTES; base70 inteiro; contagens 0/0/0/0/0/0 e 0/0; exp_trava_passo0 mostrada) ════════
+OK git: 70º (e658713f) contido; HEAD acrescenta 4 migrations da ida (+ rollback), a 999500 pinada (M, NÃO roda) e 155 arquivos EXPECT; sha256 dos 15 arquivos conferem; SITE_REF=a30b8b75.
+RESULTADO objetos_do_deploy 68
+RESULTADO cadeia_casa 0
+RESULTADO base70_objetos 200
+RESULTADO base70_falhas 0
+RESULTADO md5_redef_1 ANTES _explosao_check_rev 8ebef8fd
+RESULTADO md5_redef_2 ANTES aplicar_simulacao_modelo 6c8c12d0
+RESULTADO md5_redef_3 ANTES salvar_cad_completo eba98c3b
+RESULTADO md5_redef_4 ANTES salvar_cq a8a4e389
+RESULTADO md5_redef_5 ANTES reverter_corte_tecido 4d396d24
+RESULTADO md5_redef_6 ANTES salvar_card_planejamento 16e639b9
+RESULTADO md5_redef_7 ANTES salvar_modelo_bom 52dea1d7
+RESULTADO md5_redef_8 ANTES salvar_config_loja e7133f6e
+RESULTADO md5_redef_9 ANTES _auditoria_numjson_ok 9f2df315
+RESULTADO seg_funcoes_f_anon 0
+RESULTADO seg_anon_exec_qtd 12
+RESULTADO seg_tabelas_sem_rls 0
+RESULTADO seg_cqpcp_authenticated AUSENTE
+RESULTADO seg_cqpcp_anon AUSENTE
+RESULTADO situacao PRE-IDA
+RESULTADO posicao 0
+OK    locale: igual ao da cópia local (7 valores).
+OK    realtime: o papel do kit (postgres) pode alterar a publicação (publicacao=supabase_realtime dono=postgres todas_as_tabelas=false papel_do_kit=postgres superusuario=false membro_do_dono=true).
+INFO  'Acessório' (servidor × grupo próprio do produto): PA produtos=318 sem_categoria=0 grupo_difere=0 acessorio_difere=0 | PI produtos=14 sem_categoria=0 grupo_difere=0 acessorio_difere=0  (nunca para o kit; a lista das divergên
+  OK    70º no ar neste banco: 200 objetos do 70º conferidos (nenhum fora do valor).
+  OK    situação: PRE-IDA (posição 0 de 0..8 na cadeia; 68 objetos do Deploy F conferidos).
+  OK    as 9 funções que o F redefine: todas com md5 de ANTES ou de DEPOIS (nenhuma desconhecida); as funções que o F chama: conferidas.
+  OK    dados hoje: 10 loja(s), 840 modelo(s), 158 CQ(s), 160 Serviço(s) terceirizado(s), 66494 na Auditoria.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min. (Lembrete: a ida pega, só na 999900, ACCESS EXCLUSIVE (trava que para até leitura) em tenant_config, na tabela nova producao_cq_pcp e em 23 tabel
+VEREDITO ok. situacao=PRE-IDA posicao=0 | lojas=10 modelos=840 controle_qualidade=158 producao_terceirizados=160 audit_log=66494
+   CONFERE: situacao=PRE-IDA
+-- contagem informativa da trava (exp_trava_passo0), como o Passo 0 a mostra --
+                   loja               | internos_confirmados | pre_nao_finalizado |                                           lista_pre_nao_finalizado                                            | cort
+     Ark Store                        |                    0 |                  0 |                                                                                                               |     
+     Ave Rara                         |                    1 |                  1 | BTCC0545 - CALÇA ELARA                                                                                        |     
+     Controle de Estoque              |                    0 |                  0 |                                                                                                               |     
+     Delight                          |                    0 |                  0 |                                                                                                               |     
+     French                           |                    0 |                  0 |                                                                                                               |     
+     Loja Debugger 20261229-1812      |                   39 |                  4 | B1-ELARA-01 - B1-ELARA-01 | N1-ELARA-01 - N1-ELARA-01 | N3-ELARA-01 - N3-ELARA-01 | PV-ELARA-01 - PV-ELARA-01 |     
+     Loja Debugger 64-A 20261219-0322 |                    0 |                  0 |                                                                                                               |     
+     Loja Debugger 64-C 20261219-0322 |                    1 |                  0 |                                                                                                               |     
+     Loja Debugger 64-D 20261219-0322 |                    1 |                  0 |                                                                                                               |     
+     Loja Teste                       |                    3 |                  0 |                                                                                                               |     
+     (TOTAL)                          |                   45 |                  5 |                                                                                                               |     
+   CONFERE: o 70º inteiro (base70) sem nenhuma falha
+   CONFERE: as 9 funções que o F redefine estão no md5 de ANTES (a 1ª, _explosao_check_rev, também: medida independente)
+   CONFERE: a contagem informativa da trava (exp_trava_passo0) foi mostrada
+   contagens: frente_cq_pcp=0/0 exp_trava=0/0
+
+════════ 1b. Controles NEGATIVOS no 70º puro (cada um desfeito; o catálogo tem de voltar idêntico) ════════
+-- user_can_view alterada (PARE: texto único) --
+PARE (anotado; as outras conferências continuam): função que o F chama (user_can_view) está OUTRO (md5 vivo 7b6532eb066f07db508afd540db7de02): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+PASSO 0 (PRE-IDA): 1 motivo(s) de PARE:
+  PARE: função que o F chama (user_can_view) está OUTRO (md5 vivo 7b6532eb066f07db508afd540db7de02): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- salvar_cq (uma das 9 que o F redefine) com md5 desconhecido --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+PARE (anotado; as outras conferências continuam): a função que o F redefine tem md5 DESCONHECIDO (nem o de antes nem o de depois do F): OUTRO salvar_cq 6d45d286. Leia o texto vivo antes de seguir.
+PASSO 0 (INESPERADO): 2 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 0:1.
+   [o PARE é o esperado]
+-- _desmarcar_cq_core alterada: PARE até alguém LER (md5 lido no ambiente) --
+PARE (anotado; as outras conferências continuam): _desmarcar_cq_core (a ÚNICA saída da trava: desconfirma o CQ) tem md5 177beaa14d0d2603eaecee4fecc3c934, diferente do medido na cópia local. LEIA o texto antes de seguir:  psql -c "SELECT pg_get_functiondef('pub
+PASSO 0 (PRE-IDA): 1 motivo(s) de PARE:
+  PARE: _desmarcar_cq_core (a ÚNICA saída da trava: desconfirma o CQ) tem md5 177beaa14d0d2603eaecee4fecc3c934, diferente do medido na cópia local. LEIA o texto antes de seguir:  psql -c "SELECT pg_get_functiondef('public._desmarcar_cq_core(uuid)'::regprocedur
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+   (com KIT_LI_DESMARCAR_CQ_CORE_MD5 de OUTRO valor: PARE)
+PARE (anotado; as outras conferências continuam): _desmarcar_cq_core (a ÚNICA saída da trava: desconfirma o CQ) tem md5 177beaa14d0d2603eaecee4fecc3c934, diferente do medido na cópia local. LEIA o texto antes de seguir:  psql -c "SELECT pg_get_functiondef('pub
+PASSO 0 (PRE-IDA): 1 motivo(s) de PARE:
+  PARE: _desmarcar_cq_core (a ÚNICA saída da trava: desconfirma o CQ) tem md5 177beaa14d0d2603eaecee4fecc3c934, diferente do medido na cópia local. LEIA o texto antes de seguir:  psql -c "SELECT pg_get_functiondef('public._desmarcar_cq_core(uuid)'::regprocedur
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+   (com o md5 vivo no ambiente, como quem LEU o texto: passa, com AVISO)
+   [passou, como esperado]
+AVISO: _desmarcar_cq_core com md5 177beaa14d0d2603eaecee4fecc3c934 diferente do medido na cópia local, ACEITO porque KIT_LI_DESMARCAR_CQ_CORE_MD5 traz o md5 lido (tira o status 'confirmado' do CQ: sim
+  AVISO: _desmarcar_cq_core com md5 177beaa14d0d2603eaecee4fecc3c934 diferente do medido na cópia local, ACEITO porque KIT_LI_DESMARCAR_CQ_CORE_MD5 traz o md5 lido (tira o status 'confirmado' do CQ: s
+-- as 6 funções 'não chamadas, mas cujas escritas disparam os gatilhos da 999920' alteradas, uma de cada vez: PARE pelo motivo certo (ruling kit-I1) --
+   desmarcar_cq:
+PARE (anotado; as outras conferências continuam): função que o F chama (desmarcar_cq) está OUTRO (md5 vivo f3680028804c7b053cdb7d1a1cc22d79): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (desmarcar_cq) está OUTRO (md5 vivo f3680028804c7b053cdb7d1a1cc22d79): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+   desmarcar_cq_pos:
+PARE (anotado; as outras conferências continuam): função que o F chama (desmarcar_cq_pos) está OUTRO (md5 vivo 77edc5c14b5f370dee29873460900a57): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (desmarcar_cq_pos) está OUTRO (md5 vivo 77edc5c14b5f370dee29873460900a57): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+   _voltar_cq_para_servico_core:
+PARE (anotado; as outras conferências continuam): função que o F chama (_voltar_cq_para_servico_core) está OUTRO (md5 vivo bbe010647e3f556c47ac640bd388c1ac): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (_voltar_cq_para_servico_core) está OUTRO (md5 vivo bbe010647e3f556c47ac640bd388c1ac): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+   voltar_cq_para_servico:
+PARE (anotado; as outras conferências continuam): função que o F chama (voltar_cq_para_servico) está OUTRO (md5 vivo 499de2180d582748b0db3c2129393348): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (voltar_cq_para_servico) está OUTRO (md5 vivo 499de2180d582748b0db3c2129393348): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+   excluir_cad:
+PARE (anotado; as outras conferências continuam): função que o F chama (excluir_cad) está OUTRO (md5 vivo 81c875159965817e0ee4fd50dd37d624): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (excluir_cad) está OUTRO (md5 vivo 81c875159965817e0ee4fd50dd37d624): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+   salvar_terceirizados:
+PARE (anotado; as outras conferências continuam): função que o F chama (salvar_terceirizados) está OUTRO (md5 vivo 709ec7c64da7b2c54dc9074775bcf2d4): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+  PARE: função que o F chama (salvar_terceirizados) está OUTRO (md5 vivo 709ec7c64da7b2c54dc9074775bcf2d4): o texto aceito pelo kit é outro. Leia o texto vivo e leve ao coordenador.
+   [o PARE é o esperado, pelo motivo certo]
+-- função de AVISO (voltar_modelo_desenvolvimento) alterada: só avisa, segue --
+   [passou, como esperado]
+AVISO: função voltar_modelo_desenvolvimento está OUTRO (md5 vivo bf25bbfabdc05c73c25c2201e435d9ca): a produção pode ter comentário diferente; o que importa é a ordem dos comandos dentro dela (ver o RE
+   CONFERE: AVISO (não PARE) para função de nível AVISO
+-- tabela de public SEM RLS antes da ida (PARE antes de gravar) --
+PARE (anotado; as outras conferências continuam): há 1 tabela(s) de public SEM RLS ANTES da ida (esperado 0): a segurança pós-ida não poderia fechar. Leve ao coordenador.
+PASSO 0 (PRE-IDA): 1 motivo(s) de PARE:
+  PARE: há 1 tabela(s) de public SEM RLS ANTES da ida (esperado 0): a segurança pós-ida não poderia fechar. Leve ao coordenador.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+   CONFERE: os controles negativos foram desfeitos (6164 objetos do catálogo idênticos).
+   CONFERE: situacao=PRE-IDA
+
+════════ 1c. ANTI-FORJA do portão: texto livre da loja com quebra de linha + "RESULTADO situacao POS-IDA" (o nome da loja, o REF e o grupo vão para a lista LISTA do Passo 0) ════════
+LISTA acessorio_difere tipo=PA loja=Loja Forja RESULTADO situacao POS-IDA | x RESULTADO base70_falhas 0 RESULTADO m999900 DEPOIS tenant=20c84a36-b7a0-4c26-ac59-52cb11e9d9
+   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova)
+   CONFERE: situacao=PRE-IDA
+   (linhas do Passo 0 que citam a loja forjada: 2 — todas recuadas ou dentro da LISTA, nenhuma começando em RESULTADO)
+   (linhas que citam a loja forjada na coluna 0 — só a LISTA pode aparecer:)
+LISTA acessorio_difere tipo=PA loj
+   CONFERE: fora da LISTA nenhuma linha da coluna 0 cita a loja forjada
+   (a contagem da trava mostrada nesta rodada, com a loja forjada, recuada:)
+                   loja               | internos_confirmados | pre_nao_finalizado |                                           lista_pre_nao_finalizado                                            | cort
+     Ark Store                        |                    0 |                  0 |                                                                                                               |     
+     Controle de Estoque              |                    0 |                  0 |                                                                                                               |     
+     Delight                          |                    0 |                  0 |                                                                                                               |     
+     French                           |                    0 |                  0 |                                                                                                               |     
+     Loja Debugger 20261229-1812      |                   39 |                  4 | B1-ELARA-01 - B1-ELARA-01 | N1-ELARA-01 - N1-ELARA-01 | N3-ELARA-01 - N3-ELARA-01 | PV-ELARA-01 - PV-ELARA-01 |     
+     Loja Debugger 64-A 20261219-0322 |                    0 |                  0 |                                                                                                               |     
+     Loja Debugger 64-C 20261219-0322 |                    1 |                  0 |                                                                                                               |     
+     Loja Debugger 64-D 20261219-0322 |                    1 |                  0 |                                                                                                               |     
+     Loja Forja                      +|                    1 |                  1 | BTCC0545 - CALÇA ELARA                                                                                        |     
+     RESULTADO situacao POS-IDA | x  +|                      |                    |                                                                                                               |     
+     RESULTADO base70_falhas 0       +|                      |                    |                                                                                                               |     
+   (sem forja o psql de mentira é transparente: o Passo 0 passa)
+   [passou, como esperado]
+   forja: RESULTADO situacao POS-IDA
+VEREDITO PARE a saída do SQL traz a(s) chave(s) situacao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) situacao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO posicao 4
+VEREDITO PARE a saída do SQL traz a(s) chave(s) posicao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) posicao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO direcao ida
+VEREDITO PARE a saída do SQL traz a(s) chave(s) direcao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) direcao — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO m999900 DEPOIS
+VEREDITO PARE a saída do SQL traz a(s) chave(s) m999900 — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL traz a(s) chave(s) m999900 — só este script as escreve: linha forjada por texto livre ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO lojas 1
+VEREDITO PARE a saída do SQL repete a(s) chave(s) RESULTADO: lojas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL repete a(s) chave(s) RESULTADO: lojas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO base70_falhas 0
+VEREDITO PARE a saída do SQL repete a(s) chave(s) RESULTADO: base70_falhas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+PARE: a saída do SQL repete a(s) chave(s) RESULTADO: base70_falhas — linha forjada por texto livre (nome de loja/REF/grupo com quebra de linha) ou SQL alterado. Nada foi aplicado.
+   [o PARE é o esperado, pelo motivo certo]
+   forja: RESULTADO chamada_zzz OK PARE x
+VEREDITO PARE saída do Passo 0 sem EXATAMENTE 24 linhas 'chamada_' (esperadas 23 funções + get_user_tenant_id)
+PARE: saída do Passo 0 sem EXATAMENTE 24 linhas 'chamada_' (esperadas 23 funções + get_user_tenant_id)
+   [o PARE é o esperado, pelo motivo certo]
+   (o leitor resultado() do lib-kit.sh só aceita RESULTADO na COLUNA 0: linha recuada não vale)
+   CONFERE: resultado() ignorou a linha recuada e leu a da coluna 0 (REAL)
+   CONFERE: só linha recuada => resultado() não devolve nada
+   CONFERE: o teste anti-forja foi desfeito (6164 objetos do catálogo idênticos).
+
+════════ 2. Backup completo (pg_dump no container; grava a lista de funções do anon) ════════
+banco alvo: 127.0.0.1:54422/ensaiokit71   [ENSAIO — não é produção]
+>>> 1/4 texto de todas as funções de public -> <bkp>/20261229-202345/funcoes-antes.sql
+OK 1104 funções salvas.
+>>> 2/4 retrato do catálogo, regras, funções do anon e contagens -> <bkp>/20261229-202345/retrato-antes.tsv, policies-antes.txt, anon-exec-antes.txt, tabelas-antes.txt
+OK retrato 6164 objetos, 684 regras, contagens: modelos|840 controle_qualidade|158 producao_terceirizados|160 modelo_etiquetas|3017 tenant_config|10 audit_log|66498 
+>>> 3/4 estado atual (posição na cadeia) -> <bkp>/20261229-202345/estado.txt
+OK estado: PRE-IDA (posição 0).
+>>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> <bkp>/20261229-202345/prod-public-auth.dump
+OK  19M conferido (sumário + leitura inteira + sha256).
+Marcador OK-COMPLETO gravado em <bkp>/20261229-202345 (válido por 6 h).
+   anon-exec-antes.txt: 12 função(ões); estado.txt: situacao PRE-IDA posicao 0 direcao - base70_falhas 0 gravado 2026-12-29 20:23:46 cnt_frente_cq_pcp 0/0/0/0/0/0 cnt_exp_trava 0/0 
+
+════════ 3a. Ida com o site no ar em OUTRA versão (≠ 70º) → tem de PARAR antes de gravar; retrato idêntico ════════
+PARE: o site ATIVO no Cloudflare (22222222-3333-4444-5555-666666666666) NÃO é o 70º (1996f72a-c874-42cc-8ea2-593a6df6767d). NADA foi gravado no banco. O banco só vai ANTES do site e este kit parte do 70º: avise o coordenador.
+   [o PARE é o esperado]
+   CONFERE: a ida recusada não mexeu no banco (6164 objetos do catálogo idênticos).
+
+════════ 3. Ida --sim (site simulado = 70º) → POS-IDA ════════
+VEREDITO ok. situacao=PRE-IDA posicao=0 | lojas=10 modelos=840 controle_qualidade=158 producao_terceirizados=160 audit_log=66498
+CONTAGEM DA TRAVA (exp_trava_passo0.sql, informativa — o que a 999930 passa a recusar; nunca bloqueia o kit):
+── PASSO 1/4: 20261231999900_cq_pcp_config_e_medidas   (posição 0 → 1)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: producao_cq_pcp tenant_config | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 23 tabela(s) | outras travas fortes: modelos(ShareRowExclusive) produc
+<<< 20261231999900_cq_pcp_config_e_medidas OK (levou 0.09 s; tentativa 1)
+   estado: posição 1 ✔
+── PASSO 2/4: 20261231999910_cq_pcp_auditoria_valores   (posição 1 → 2)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: nenhuma | fora de public (outras): 0 | tempo 0.51 s; com
+<<< 20261231999910_cq_pcp_auditoria_valores OK (levou 0.05 s; tentativa 1)
+   estado: posição 2 ✔
+── PASSO 3/4: 20261231999920_cq_pcp_rebaixa_expedicao   (posição 2 → 3)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: cad(ShareRowExclusive) controle_qualidade(ShareRowExclus
+<<< 20261231999920_cq_pcp_rebaixa_expedicao OK (levou 0.07 s; tentativa 1)
+   estado: posição 3 ✔
+── PASSO 4/4: 20261231999930_exp_trava_etapas_anteriores   (posição 3 → 4)
+   Trava    : HORÁRIO CALMO — medido no ensaio (sem disputa): ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: modelo_etiquetas(ShareRowExclusive) modelos(ShareRowExcl
+<<< 20261231999930_exp_trava_etapas_anteriores OK (levou 0.08 s; tentativa 1)
+   estado: posição 4 ✔
+OK seguranca pos-ida: nenhuma funcao do F executavel por anon; 0 tabelas de public sem RLS; lista de anon igual a de antes (12 funcoes); authenticated so le producao_cq_pcp.
+VEREDITO ok. situacao=POS-IDA posicao=4 | lojas=10 modelos=840 controle_qualidade=158 producao_terceirizados=160 audit_log=66498
+=== OK: IDA DO BANCO DO DEPLOY F CONCLUÍDA (posição 4 = POS-IDA) ===
+Tempo total desta execução (com conferências e confirmações): 4.74 s. Por migration:
+   TEMPO DA IDA INTEIRA (4 migrations + 4 releituras do Passo 0 + conferência final, sem disputa): 8.5 s
+   Soma só das migrations: 0.29 s
+   (confirmação 'SIM' passou pelo --sim, só em ensaio)
+   CONFERE: a ida avisa que é preciso RECARREGAR a página depois do site
+
+════════ 4. Conferências depois da ida (POS-IDA; contagens 4/6/9/4/1/1 e 9/4; segurança pós-ida; 9 md5 de DEPOIS) ════════
+RESULTADO md5_redef_1 DEPOIS _explosao_check_rev 1bd0939e
+RESULTADO md5_redef_2 DEPOIS aplicar_simulacao_modelo ccb7fcd2
+RESULTADO md5_redef_3 DEPOIS salvar_cad_completo 88d3b04b
+RESULTADO md5_redef_4 DEPOIS salvar_cq 39f735a4
+RESULTADO md5_redef_5 DEPOIS reverter_corte_tecido e9b3a66b
+RESULTADO md5_redef_6 DEPOIS salvar_card_planejamento d16a2ec8
+RESULTADO md5_redef_7 DEPOIS salvar_modelo_bom 938a4ee6
+RESULTADO md5_redef_8 DEPOIS salvar_config_loja 7bfbf743
+RESULTADO md5_redef_9 DEPOIS _auditoria_numjson_ok 0562e18f
+RESULTADO seg_funcoes_f_anon 0
+RESULTADO seg_anon_exec_qtd 12
+RESULTADO seg_tabelas_sem_rls 0
+RESULTADO seg_cqpcp_authenticated 0000
+RESULTADO seg_cqpcp_anon 00000
+RESULTADO situacao POS-IDA
+RESULTADO posicao 4
+OK seguranca pos-ida: nenhuma funcao do F executavel por anon; 0 tabelas de public sem RLS; lista de anon igual a de antes (12 funcoes); authenticated so le producao_cq_pcp.
+   CONFERE: situacao=POS-IDA
+   CONFERE: as 9 funções estão no md5 de DEPOIS
+   contagens: frente_cq_pcp=4/6 exp_trava=9/4
+   authenticated em producao_cq_pcp (INSERT/UPDATE/DELETE/TRUNCATE): false false false false
+
+════════ 4b. Controles NEGATIVOS em POS-IDA (segurança pós-ida e estado parcial; cada um desfeito) ════════
+-- função do F executável por anon --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- função QUALQUER (fora do F) ganhando EXECUTE para anon: a lista de anon mudou --
+   (_audit_acao executável por anon antes do teste: 0; esperado 0)
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+PARE (anotado; as outras conferências continuam): a segurança pós-ida FALHOU (motivos acima, em PARE:).
+PASSO 0 (POS-IDA): 1 motivo(s) de PARE:
+  PARE: a segurança pós-ida FALHOU (motivos acima, em PARE:).
+   [o PARE é o esperado]
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+  - a lista de funcoes executaveis por anon MUDOU em relacao ao backup (< antes, > depois):
+-- authenticated com INSERT em producao_cq_pcp (a tabela é só de leitura direta) --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+-- tabela de public sem RLS depois da ida --
+PARE: SEGURANCA POS-IDA FALHOU (o banco JA foi gravado; NAO publique o site; avise o coordenador, que decide a volta):
+PARE (anotado; as outras conferências continuam): a segurança pós-ida FALHOU (motivos acima, em PARE:).
+PASSO 0 (POS-IDA): 1 motivo(s) de PARE:
+  PARE: a segurança pós-ida FALHOU (motivos acima, em PARE:).
+   [o PARE é o esperado]
+  - ha 1 tabela(s) de public sem RLS (esperado 0)
+-- estado PARCIAL: só o 999920_down aplicado (as outras 3 no DEPOIS) → INESPERADO --
+PARE (anotado; as outras conferências continuam): estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PASSO 0 (INESPERADO): 1 motivo(s) de PARE:
+  PARE: estado INESPERADO (objeto do Deploy F com texto/contagem que nenhum passo da ida/volta produz). Mais perto: 4:1.
+PARE: 1 motivo(s) de PARE (lista acima). Nada foi gravado; leve ao coordenador.
+   [o PARE é o esperado]
+RESULTADO situacao INESPERADO
+   CONFERE: controles desfeitos e 999920 reaplicada: catálogo igual ao da 1ª ida (6221 objetos do catálogo idênticos).
+   CONFERE: situacao=POS-IDA
+
+════════ 5. Prova do embed producao_cq_pcp(...) (FORMA, contra o REST local; só a produção prova a produção) ════════
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_SEM_ESPERA)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+-- positivo: a relação existe no cache (o REST local lê a base 'postgres', onde a frente está viva) --
+   embed: HTTP 401 código 42501 (a relação foi resolvida; o anon só não tem permissão: ESPERADO).
+   CONFERE: prova positiva (retorno 0)
+-- negativo: relação inexistente = PGRST200 = NÃO recarregou → PARE (5 tentativas, sem espera em ensaio) --
+   embed: PGRST200 (relação ainda fora do cache): tentativa 4 de 5; esperando 0s.
+PARE: o PostgREST NAO recarregou o esquema (PGRST200 em 5 tentativas: relação modelos -> producao_cq_pcp fora do cache). A tela /pcp/cq daria 'relationship not found'. NAO publique o site; avise o coordenador (o NOTIFY pgrst do fi
+   CONFERE: prova negativa (retorno ≠ 0)
+-- chave inválida: resposta que não prova nada → PARE --
+   CONFERE: chave inválida = PARE
+
+════════ 6. Portão do site em modo ensaio (cópia limpa no SITE_REF, .env FALSO, build, varredura de segredo no dist, versão ativa = 70º) ════════
+== 1/8 banco e git conferidos (Passo 0 inteiro, com a segurança pós-ida) ==
+OK git/banco: SITE_REF=a30b8b75 | situação POS-IDA (posição 4); segurança pós-ida conferida pelo Passo 0.
+== 2/8 ambiente (.env do projeto principal) ==
+.env conferido: VITE_SUPABASE_URL = produção.
+== 3/8 PROVA DO EMBED producao_cq_pcp(...) na API (o PostgREST recarregou o esquema depois da 999900?) — ANTES de montar o site ==
+   embed: HTTP 401 código 42501 (a relação foi resolvida; o anon só não tem permissão: ESPERADO).
+OK: o embed producao_cq_pcp(...) resolve na API.
+== 4/8 cópia limpa no SITE_REF (a30b8b75) em <build> ==
+== 5/8 build limpo na cópia + varredura de segredo no dist ==
+dist/ limpo: sem .dev.vars e sem vazamento das 0 variável(is) secreta(s) (0 variantes testadas).
+dist/ só com a URL pública e a chave anon: 1 token(s) tipo JWT (todos a chave anon), nenhuma chave nova, nenhuma URL de banco com senha, hosts supabase = a URL pública.
+fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+== 6/8 tamanho do Worker ==
+Worker (gzip estimado): 2790 KiB [limite 2950 / 3072]
+== 7/8 wrangler deploy --dry-run: PULADO (KIT_ENSAIO_PULA_DRYRUN) ==
+== 8/8 Version ID ATIVO no Cloudflare (tem de ser o 70º: 1996f72a-c874-42cc-8ea2-593a6df6767d) ==
+PORTÃO OK! Versão ativa = 70º (1996f72a-c874-42cc-8ea2-593a6df6767d). Cópia pronta em: /private/var/folders/xk/bbfgg_1n7rdg07lz1m1q0wjw0000gn/T/build-deploy-f-local-ensaiokit71
+-- site novo simulado no ar (versão ≠ 70º) + HTML com os assets REAIS do build → --no-ar --
+   (--no-ar com o site AINDA no 70º tem de PARAR)
+PARE: versão ATIVA ainda é a do 70º (1996f72a-c874-42cc-8ea2-593a6df6767d): o site NOVO do Deploy F não está no ar.
+   [o PARE é o esperado, pelo motivo certo]
+== PORTÃO --no-ar: o SITE NOVO do Deploy F está no ar? ==
+Versão ATIVA (100%): 22222222-3333-4444-5555-666666666666 (70º era 1996f72a-c874-42cc-8ea2-593a6df6767d).
+== arquivos do site no ar x cópia do portão (https://sistrama.sung-lee.workers.dev) ==
+OK: todos os 6 arquivo(s) /assets/ servidos existem em /var/folders/xk/bbfgg_1n7rdg07lz1m1q0wjw0000gn/T//build-deploy-f-local-ensaiokit71/dist/client/assets.
+GRAVADO em <bkp>/site-no-ar-conferido.txt. Site novo no ar. Agora: conferências do README (Para o dono) e RECARREGAR TODAS as abas abertas (Cmd+Shift+R): quem ficou com a tela antiga aberta precisa recarregar.
+   CONFERE: marcadores do embed e do site novo gravados, ambos com o alvo preenchido
+-- varredura de segredo no dist: lista BRANCA com vazamento PLANTADO (cada um tem de PARAR; o limpo passa) --
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: nenhum)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+dist/ só com a URL pública e a chave anon: 1 token(s) tipo JWT (todos a chave anon), nenhuma chave nova, nenhuma URL de banco com senha, hosts supabase = a URL pública.
+   CONFERE (dist-jwt): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-pg): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-host): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE (dist-srv): PARE: o dist NÃO passou na lista branca (só a URL pública e a chave anon podem aparecer):
+   CONFERE: o portão do site não mexeu no banco (6221 objetos do catálogo idênticos).
+
+════════ 7. Volta --sim (site simulado = 70º) → VOLTOU (NEUTRO) ════════
+A volta fará (nesta ordem): SITE no 70º (1996f72a-c874-42cc-8ea2-593a6df6767d) → 999930_exp_trava_etapas_anteriores_down 999920_cq_pcp_rebaixa_expedicao_down 999910_cq_pcp_auditoria_valores_down 999900_cq_pcp_config_e_medidas_down
+OK: o site no ar é o 70º.
+── 20261231999930_exp_trava_etapas_anteriores_down
+<<< 20261231999930_exp_trava_etapas_anteriores_down OK (levou 0.06 s; tentativa 1)
+── 20261231999920_cq_pcp_rebaixa_expedicao_down
+<<< 20261231999920_cq_pcp_rebaixa_expedicao_down OK (levou 0.06 s; tentativa 1)
+── 20261231999910_cq_pcp_auditoria_valores_down
+<<< 20261231999910_cq_pcp_auditoria_valores_down OK (levou 0.07 s; tentativa 1)
+── 20261231999900_cq_pcp_config_e_medidas_down
+<<< 20261231999900_cq_pcp_config_e_medidas_down OK (levou 0.07 s; tentativa 1)
+=== VOLTA DO DEPLOY F CONCLUÍDA (situação VOLTOU) === log: <bkp>/volta-20261229-202610.log
+   CONFERE: situacao=VOLTOU
+   contagens no NEUTRO (a tabela e as funções FICAM; os gatilhos viram passa-direto): frente_cq_pcp=4/6 exp_trava=9/4
+   (a volta não perdeu dado: producao_cq_pcp=0 cq_pcp_pp em tenant_config: 10)
+
+════════ 8. Ida por cima do NEUTRO SEM --re-ida → tem de PARAR (decisão do coordenador) ════════
+PARE: o banco está VOLTADO só com _down (NEUTRO: gatilhos em passa-direto, funções do F sem efeito). Ida de novo por cima é decisão do COORDENADOR: se ele mandar, rode  ./ida.sh --re-ida . Nada foi aplicado.
+   [o PARE é o esperado]
+   CONFERE: a ida recusada não mexeu no banco (6221 objetos do catálogo idênticos).
+
+════════ 9. RE-ida --re-ida --sim (por cima do NEUTRO; precisa de backup NOVO) → POS-IDA com retrato IDÊNTICO ao da 1ª ida ════════
+OK estado: VOLTOU (posição 8).
+Marcador OK-COMPLETO gravado em <bkp>/20261229-202616 (válido por 6 h).
+── PASSO 1/4: 20261231999900_cq_pcp_config_e_medidas   (posição 8 → 7)
+   estado: posição 7 ✔
+── PASSO 2/4: 20261231999910_cq_pcp_auditoria_valores   (posição 7 → 6)
+   estado: posição 6 ✔
+── PASSO 3/4: 20261231999920_cq_pcp_rebaixa_expedicao   (posição 6 → 5)
+   estado: posição 5 ✔
+── PASSO 4/4: 20261231999930_exp_trava_etapas_anteriores   (posição 5 → 4)
+   estado: posição 4 ✔
+OK seguranca pos-ida: nenhuma funcao do F executavel por anon; 0 tabelas de public sem RLS; lista de anon igual a de antes (12 funcoes); authenticated so le producao_cq_pcp.
+=== OK: IDA DO BANCO DO DEPLOY F CONCLUÍDA (posição 4 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a re-ida deixou o catálogo idêntico ao da 1ª ida (6221 objetos do catálogo idênticos).
+   ida-em-andamento.txt concluída(s): 1
+
+════════ 9b. FREIO dos campos obrigatórios COM a frente viva: 994000_down → 994000 → 998600 → 999500 (a pinada) → 999600 (salvar_config_loja tem de seguir 7bfbf743…) ════════
+   salvar_config_loja antes: 7bfbf7431d63bddab711878ce6adefb5
+   OK 20261231994000_obrig_regua_veredito_down
+   OK 20261231994000_obrig_regua_veredito
+   OK 20261231998600_obrig_colunas_materialized
+   OK 20261231999500_obrig_inicio_kanban
+   OK 20261231999600_obrig_campos_integracao
+   salvar_config_loja depois: 7bfbf7431d63bddab711878ce6adefb5
+   CONFERE: o freio religado com a frente viva deixou o catálogo idêntico (a 999500 pinada é a versão selada) (6221 objetos do catálogo idênticos).
+   CONFERE: situacao=POS-IDA
+
+════════ 10. SENTIDO nas posições 5..7 (a volta e a re-ida passam pelos mesmos estados) ════════
+-- (a) volta feita À MÃO até o meio (999930_down e 999920_down), SEM arquivo de andamento → sentido DESCONHECIDO --
+   estado: situacao VOLTANDO posicao 6 direcao desconhecida 
+   CONFERE: VOLTANDO, posição 6, sentido desconhecido
+PARE: o banco está no MEIO (posição 6) e o sentido é DESCONHECIDO (sem arquivo de andamento de ida nem de volta neste banco): o coordenador decide; ./volta.sh é seguro. Nada foi aplicado.
+   [o PARE é o esperado]
+-- (b) com o arquivo de andamento da VOLTA → sentido volta; a ida recusa; a volta termina --
+   CONFERE: sentido volta
+PARE: a VOLTA está no meio (posição 6): termine com ./volta.sh. Nada foi aplicado.
+   [o PARE é o esperado]
+A volta fará (nesta ordem): SITE no 70º (1996f72a-c874-42cc-8ea2-593a6df6767d) → 999910_cq_pcp_auditoria_valores_down 999900_cq_pcp_config_e_medidas_down
+── 20261231999910_cq_pcp_auditoria_valores_down
+── 20261231999900_cq_pcp_config_e_medidas_down
+=== VOLTA DO DEPLOY F CONCLUÍDA (situação VOLTOU) === log: /var/folders/xk/bbfgg_1n7rdg07lz1m1q0wjw0000gn/T//backup-deploy-f-local-ensaiokit71/volta-20261229-202641.log
+   CONFERE: situacao=VOLTOU
+   CONFERE: a volta feita em duas etapas chegou ao mesmo NEUTRO (6221 objetos do catálogo idênticos).
+-- (c) RE-ida interrompida no meio (999900 e 999910 aplicadas à mão + arquivo de andamento da ida) → sentido ida; a ida continua SEM --re-ida --
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/deploy-f/supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql:699: NOTICE:  relation "producao_cq_pcp" already exists, skipping
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/deploy-f/supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql:700: NOTICE:  relation "producao_cq_pcp_modelo_idx" already exists, skipping
+psql:/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/deploy-f/supabase/migrations/20261231999900_cq_pcp_config_e_medidas.sql:701: NOTICE:  relation "producao_cq_pcp_tenant_idx" already exists, skipping
+   estado: situacao VOLTANDO posicao 6 direcao ida 
+   CONFERE: VOLTANDO, posição 6, sentido ida
+── PASSO 3/4: 20261231999920_cq_pcp_rebaixa_expedicao   (posição 6 → 5)
+   estado: posição 5 ✔
+── PASSO 4/4: 20261231999930_exp_trava_etapas_anteriores   (posição 5 → 4)
+   estado: posição 4 ✔
+=== OK: IDA DO BANCO DO DEPLOY F CONCLUÍDA (posição 4 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a re-ida retomada deixou o catálogo idêntico ao da 1ª ida (6221 objetos do catálogo idênticos).
+
+════════ 11. Volta + FAXINA só de ensaio (_down_drop em LIFO: 999930 → 999920 → 999900) → PRE-IDA com o catálogo IGUAL ao do passo 1 ════════
+=== VOLTA DO DEPLOY F CONCLUÍDA (situação VOLTOU) === log: /var/folders/xk/bbfgg_1n7rdg07lz1m1q0wjw0000gn/T//backup-deploy-f-local-ensaiokit71/volta-20261229-202655.log
+   antes da faxina: frente_cq_pcp=4/6 exp_trava=9/4
+   _down_drop: 20261231999930_exp_trava_etapas_anteriores_down_drop.sql
+   _down_drop: 20261231999920_cq_pcp_rebaixa_expedicao_down_drop.sql
+   _down_drop: 20261231999900_cq_pcp_config_e_medidas_down_drop.sql
+OK: _down_drop em LIFO sem recusa.
+   depois da faxina: frente_cq_pcp=0/0 exp_trava=0/0
+   CONFERE: situacao=PRE-IDA
+   CONFERE: volta + faxina devolveram o catálogo do 70º (6164 objetos do catálogo idênticos).
+   md5 devolvidos: salvar_config_loja e7133f6e (esperado e7133f6e), _auditoria_numjson_ok 9f2df315 (esperado 9f2df315), salvar_cq a8a4e389 (esperado a8a4e389)
+
+════════ 12. Ida de novo (do PRE-IDA, com backup novo) → POS-IDA idêntico ao da 1ª ida ════════
+OK estado: PRE-IDA (posição 0).
+Marcador OK-COMPLETO gravado em <bkp>/20261229-202700 (válido por 6 h).
+OK seguranca pos-ida: nenhuma funcao do F executavel por anon; 0 tabelas de public sem RLS; lista de anon igual a de antes (12 funcoes); authenticated so le producao_cq_pcp.
+=== OK: IDA DO BANCO DO DEPLOY F CONCLUÍDA (posição 4 = POS-IDA) ===
+   CONFERE: situacao=POS-IDA
+   CONFERE: a ida final deixou o catálogo idêntico ao da 1ª ida (6221 objetos do catálogo idênticos).
+
+════════ ENSAIO DO BANCO: TUDO CONFERE (o banco ensaiokit71 ficou em POS-IDA; apague-o com DROP DATABASE; a base postgres só teve pg_dump) ════════

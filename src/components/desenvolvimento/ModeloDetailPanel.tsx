@@ -1930,21 +1930,28 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       if (somenteLeitura) throw new Error(MSG_SOMENTE_LEITURA);
       const d = draftLiveRef.current ?? draft;
       if (!d) return;
+      // Congela a `rev` e a M.O. NO MESMO passo síncrono em que o rascunho foi lido, ANTES de qualquer `await` (a releitura da trava logo abaixo é um): se um evento colab mesclar
+      // a mudança de outra pessoa durante a espera e avançar `revRef`, o UPDATE do cabeçalho segue com a `rev` do rascunho que foi lido (P0409, o `onError` mescla e retenta) —
+      // nunca com o rascunho velho por cima da `rev` nova, que apagaria a mudança alheia sem aviso.
+      const revCongelado = revRef.current;
+      const moLinhasEnviadas = moLinhasRef.current;
       // Colab (Task 1): com conflitos pendentes na tela (escalares OU a seção "Tecidos &
       // BOM"), o save NÃO pode passar — mesmo escala rev já bata, o usuário precisa
       // resolver ("manter meu"/"usar o novo"/"descartar e recarregar") primeiro. Mesmo
       // guard do piloto OC Tecido (achado QA: sem isto, um 2º clique sobrescreveria a
       // versão da outra pessoa em silêncio).
-      if (conflitosRef.current.length > 0 || conflitoBomRef.current)
-        throw new Error("Resolva os conflitos listados no aviso no topo antes de salvar.");
-      // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno): o BOM, as etiquetas e o CAD NÃO são regravados. A escrita direta em `modelo_etiquetas` o banco NÃO recusa, então a decisão
+      const MSG_CONFLITOS = "Resolva os conflitos listados no aviso no topo antes de salvar.";
+      if (conflitosRef.current.length > 0 || conflitoBomRef.current) throw new Error(MSG_CONFLITOS);
+      // Recebimento CONFIRMADO na Expedição (Deploy F / 71º, produto interno): o BOM, as etiquetas e o CAD NÃO são regravados. O banco também recusa a gravação direta em `modelo_etiquetas` (gatilho da 999930); a releitura continua só para evitar Salvar pela metade: a decisão
       // não pode vir da leitura da tela (carregando, em erro ou velha): relê NA HORA, antes de gravar QUALQUER coisa (nem o cabeçalho). Sem resposta = fecha na dúvida: Salvar abortado com aviso.
       const lidaTrava = await reLerExpTrava(qc, modeloId, "dev");
       if (!lidaTrava) throw new Error(TEXTO_EXP_TRAVA_NAO_CONFERIDA);
+      // Durante a espera pode ter chegado conflito de outra pessoa (mesclado pelo canal colab): o mesmo guard de antes do `await`, de novo, antes de gravar qualquer coisa.
+      if (conflitosRef.current.length > 0 || conflitoBomRef.current) throw new Error(MSG_CONFLITOS);
       const pularMaterial = lidaTrava.trava;
       // Congela o que este save ENVIA (draft + BOM + MO) — o onSuccess re-baseia nisto, nunca
       // no estado ao vivo (que pode ganhar teclas durante o voo). Ver comentário em savedAtRef.
-      const moLinhasEnviadas = moLinhasRef.current;
+      // (A `rev` e a M.O. já foram congeladas lá em cima, junto do rascunho.)
       // Σ da MO que está SENDO enviada agora (não a `maoObraPorServico`/`moResumo.total` do
       // servidor, que ainda não viu esta edição — `totals.peca` usa esse valor stale). Sem
       // isto, adicionar/editar uma linha de MO e Salvar em UMA ação gravaria
@@ -2034,7 +2041,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       // (modelos.update → salvar_modelo_bom → modelo_etiquetas → salvar_cad_completo) que
       // não cabem numa única RPC/transação (diferente do piloto OC Tecido, que tem
       // salvar_oc_tecido). A validação otimista acontece SÓ no PRIMEIRO write: o
-      // `.eq("rev", revRef.current)` só casa a linha se ninguém salvou desde a última carga;
+      // `.eq("rev", revCongelado)` (a `rev` congelada junto do rascunho) só casa a linha se ninguém salvou desde a última carga;
       // 0 linhas devolvidas = conflito (mesma UX do P0409 do piloto: merge síncrono +
       // retry 1×). As chamadas SEGUINTES (salvar_modelo_bom) mandam `_rev_base: null` — a
       // trava já validou aqui, e o UPDATE que acabou de passar bump `modelos.rev` (trigger
@@ -2044,7 +2051,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
       // conhecido — ver CLAUDE.md) — `as any` no builder inteiro, mesmo padrão já usado
       // no arquivo p/ tabelas/colunas fora do types.ts (ex.: "modelo_etiquetas" as any).
       const { data: updRows, error: e1 } = await (supabase.from("modelos") as any)
-        .update(payload as any).eq("id", modeloId).eq("rev", revRef.current).select("id");
+        .update(payload as any).eq("id", modeloId).eq("rev", revCongelado).select("id");
       if (e1) throw e1;
       if (!updRows || updRows.length === 0) {
         const conflito: any = new Error("conflito_versao: o registro foi salvo por outra pessoa");

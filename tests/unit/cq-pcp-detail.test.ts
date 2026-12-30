@@ -222,10 +222,11 @@ afterEach(() => {
 
 // ═══════════════════════════ 1. Pendente (quem edita) ═══════════════════════════
 describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
-  it("cabecalho: o dd de 'Referência do molde' traz o molde e o de 'Proporção' o peso por tamanho", async () => {
+  it("cabecalho: o dd de 'Referência do molde' traz o molde; a 'Proporção' NÃO é mais um campo do bloco de cima (mora na Grade Real)", async () => {
     await montar();
     expect(valorDe("Referência do molde")).toBe("MOLDE-77");
-    expect(valorDe("Proporção")).toBe("P:1 · M:2");
+    expect(valorDe("Proporção")).toBeNull();
+    expect(dialogo().querySelectorAll("dt")).toHaveLength(3); // Nome, REF, Referência do molde
   });
 
   it("pendente_editor: 5 linhas padrão na ordem, uma coluna por tamanho da grade, Salvar parado, Confirmar parado COM o motivo visível, Cancelar e + Adicionar linha", async () => {
@@ -265,14 +266,14 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     expect(celula("CINTURA", "P")!.value).toBe("");
   });
 
-  it("cabecalho: nome, REF, referência do molde, proporção legível e a Grade Real por cor × tamanho com os totais", async () => {
+  it("cabecalho: nome, REF, referência do molde e a Grade Real por cor × tamanho com os totais", async () => {
     await montar();
     const t = dialogo().textContent!;
     expect(t).toContain("Vestido Longo");
     expect(t).toContain("R-001");
     expect(t).toContain("Referência do molde");
     expect(t).toContain("MOLDE-77");
-    expect(t).toContain("P:1 · M:2");
+    expect(t).not.toContain("P:1 · M:2"); // o texto pronto "P:1 · M:2" saiu: a proporção é uma linha da Grade Real (abaixo)
     const grade = dialogo().querySelector('table[aria-label="Grade Real por cor e tamanho"]')!;
     expect(grade).not.toBeNull();
     expect(grade.textContent).toContain("1 - Azul");
@@ -281,18 +282,96 @@ describe("CQ do PCP › Sheet Medidas da Peça: pendente_editor", () => {
     expect(grade.querySelector("[data-total-geral]")!.textContent).toBe("30");
   });
 
-  it("cabecalho: sem grade real e sem molde → 'Sem grade real registrada.' e '—'", async () => {
-    await montar({ modelo: modelo({ cad: [], molde: null, proporcoes: null }) });
+  it("cabecalho: sem grade real e sem molde → 'Sem grade real registrada.' e '—'; sem grade não há linha de proporção (nem o campo antigo)", async () => {
+    await montar({ modelo: modelo({ cad: [], molde: null }) }); // a proporção do produto existe, mas não há tabela para mostrá-la: só leitura, caso raro
     expect(dialogo().textContent).toContain("Sem grade real registrada.");
     expect(dialogo().textContent).not.toContain("MOLDE-77");
     expect(valorDe("Referência do molde")).toBe("—"); // o campo existe e diz que está vazio
-    expect(valorDe("Proporção")).toBe("—"); // sem peso na proporção
+    expect(valorDe("Proporção")).toBeNull();
+    expect(dialogo().querySelector("[data-proporcao]")).toBeNull();
+    expect(dialogo().textContent).not.toContain("P:1 · M:2");
   });
 
   it("cabecalho: molde só com espaços também é '—'", async () => {
     await montar({ modelo: modelo({ molde: "   " }) });
     expect(valorDe("Referência do molde")).toBe("—");
-    expect(valorDe("Proporção")).toBe("P:1 · M:2");
+  });
+
+  // Ajuste da prévia (29/dez): a proporção por tamanho vira a 1ª linha da Grade Real, entre os títulos e as variantes (cores).
+  describe("proporção na Grade Real", () => {
+    const gradeReal = () => dialogo().querySelector<HTMLTableElement>('table[aria-label="Grade Real por cor e tamanho"]')!;
+    const linhaProporcao = () => gradeReal().querySelector<HTMLTableRowElement>("tr[data-proporcao]");
+    const textos = (tr: Element | null) => Array.from(tr?.querySelectorAll("td, th") ?? []).map((c) => c.textContent!.trim());
+
+    it("a linha 'Proporção' fica DEPOIS dos títulos e ANTES das cores, com o peso na coluna do tamanho e '—' onde não há peso (e no Total)", async () => {
+      await montar();
+      const tr = linhaProporcao();
+      expect(tr).not.toBeNull();
+      const linhas = Array.from(gradeReal().querySelectorAll("tr"));
+      const titulos = linhas.find((l) => l.querySelector("th") !== null)!;
+      const cor1 = gradeReal().querySelector("tbody tr")!;
+      expect(linhas.indexOf(titulos)).toBeLessThan(linhas.indexOf(tr!)); // abaixo dos títulos
+      expect(linhas.indexOf(tr!)).toBeLessThan(linhas.indexOf(cor1)); // acima da 1ª variante
+      expect(linhas.indexOf(tr!)).toBe(linhas.indexOf(titulos) + 1); // colada nos títulos
+      expect(textos(tr)).toEqual(["Proporção", "—", "—", "1", "2", "—", "—", "—"]); // PPP PP P M G GG | Total
+      expect(textos(titulos)).toEqual(["Cor", "PPP", "PP", "P", "M", "G", "GG", "Total"]); // os títulos seguem iguais
+    });
+
+    it("não vira variante nem muda a conta: a 1ª linha do corpo continua sendo a 1ª cor e o Total geral segue 30", async () => {
+      await montar();
+      expect(gradeReal().querySelectorAll("tbody tr")).toHaveLength(1);
+      expect(textos(gradeReal().querySelector("tbody tr"))[0]).toBe("1 - Azul");
+      expect(gradeReal().querySelector("tbody [data-proporcao]")).toBeNull();
+      expect(gradeReal().querySelector("[data-total-geral]")!.textContent).toBe("30");
+      expect(dialogo().querySelectorAll("dt")).toHaveLength(3); // o campo antigo não voltou ao bloco de cima
+    });
+
+    it("alinhamento: 'Proporção' à esquerda como 'Cor', pesos centralizados; mesma quantidade de células que as colunas (nada desalinha)", async () => {
+      await montar();
+      const tr = linhaProporcao()!;
+      const [primeira, ...demais] = Array.from(tr.querySelectorAll("td"));
+      expect(primeira.classList.contains("text-left")).toBe(true);
+      expect(primeira.classList.contains("text-center")).toBe(false);
+      expect(demais).toHaveLength(7); // 6 tamanhos + Total
+      for (const td of demais) {
+        expect(td.classList.contains("text-center")).toBe(true);
+        expect(td.classList.contains("tabular-nums")).toBe(true);
+      }
+      expect(tr.querySelectorAll("td")).toHaveLength(gradeReal().querySelectorAll("colgroup > col").length);
+      expect(tr.className).toContain("bg-muted"); // fundo leve: não parece uma variante
+    });
+
+    it("peso fracionário aparece com vírgula (como os outros números da tela)", async () => {
+      await montar({ modelo: modelo({ proporcoes: { "38|P": 1.5, "40|M": 2 } }) });
+      expect(textos(linhaProporcao())).toEqual(["Proporção", "—", "—", "1,5", "2", "—", "—", "—"]);
+    });
+
+    it("produto sem nenhuma proporção: a linha aparece com '—' em todas as colunas", async () => {
+      await montar({ modelo: modelo({ proporcoes: null }) });
+      expect(textos(linhaProporcao())).toEqual(["Proporção", "—", "—", "—", "—", "—", "—", "—"]);
+    });
+
+    it("só peso zero ou negativo também é 'sem proporção': a linha aparece com '—' em todas as colunas", async () => {
+      await montar({ modelo: modelo({ proporcoes: { "38|P": 0, "40|M": -1 } }) });
+      expect(textos(linhaProporcao())).toEqual(["Proporção", "—", "—", "—", "—", "—", "—", "—"]);
+    });
+
+    it("tamanho com peça fora da grade da loja ganha a coluna e o peso dele, na mesma coluna da Grade Real", async () => {
+      const grades = { "38|P": 10, "50|XGG": 4 };
+      await montar({ modelo: modelo({ proporcoes: { "38|P": 1, "50|XGG": 3 }, cad: [{ ...modelo().cad[0], cad_grades: [{ variante_numero: 1, grades_reais: grades, grade_total_real: 14 }] }] }) });
+      const titulos = textos(gradeReal().querySelector("thead tr"));
+      const pesos = textos(linhaProporcao());
+      expect(pesos).toHaveLength(titulos.length);
+      expect(pesos[titulos.indexOf("XGG")]).toBe("3");
+      expect(pesos[titulos.indexOf("P")]).toBe("1");
+    });
+
+    it("acessório (tamanho único): NÃO mostra a linha de proporção, mesmo com grade real", async () => {
+      await montar({ item: item({ grupoNome: "Acessórios" }) });
+      expect(gradeReal()).not.toBeNull(); // há grade real (cad padrão)
+      expect(linhaProporcao()).toBeNull();
+      expect(dialogo().textContent).not.toContain("Proporção");
+    });
   });
 
   // Ajuste da prévia do dono ("tanto a grade real tanto as medidas estão todas desalinhadas"): títulos, campos e números dos tamanhos CENTRALIZADOS e as duas tabelas com as MESMAS larguras de coluna.
@@ -545,11 +624,12 @@ describe("CQ do PCP › Sheet Medidas da Peça: confirmado, leitor e acessório"
     expect(botao("Voltar")).not.toBeNull();
   });
 
-  it("acessorio: sem as 5 linhas padrão e com uma única coluna, UN; a proporção do cabeçalho é UN", async () => {
+  it("acessorio: sem as 5 linhas padrão e com uma única coluna, UN; sem proporção no cabeçalho", async () => {
     await montar({ item: item({ grupoNome: "Acessórios" }), modelo: modelo({ proporcoes: null, cad: [] }) });
     expect(rotulos()).toEqual([]);
     expect(colunas()).toEqual(["UN"]);
-    expect(valorDe("Proporção")).toBe("UN");
+    expect(valorDe("Proporção")).toBeNull();
+    expect(dialogo().querySelector("[data-proporcao]")).toBeNull();
     expect(dialogo().textContent).toContain("Nenhuma linha ainda.");
     expect(botao("+ Adicionar linha")).not.toBeNull();
     // uma linha manual do acessório recebe medida em UN e vai para a RPC com tam "UN"

@@ -36,6 +36,7 @@ import { montarPayloadEdicaoRapida } from "@/lib/servicos-payload";
 
 const RODA = hasDb && ehBancoLocal();
 const T_MAX = 180_000;
+type OpcPalcoLite = Parameters<typeof palcoExpTrava>[1];
 
 /** Tentativa que a trava recusa: erro com o codigo certo E nada gravado (as linhas protegidas ficam IDENTICAS ao retrato de antes). */
 async function recusada(c: Client, p: PalcoExp, fn: () => Promise<R>, re: RegExp = MSG_CONFIRMADO): Promise<void> {
@@ -640,6 +641,17 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
       });
     }, T_MAX);
 
+    it("custos_adicionais_livre: Salvar do card mudando so os CUSTOS ADICIONAIS passa com o recebimento confirmado e grava (a coluna nao entra no retrato; Tarefa 3, rodada 1, I-2)", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const custos = [{ descricao: "Frete", valor: 3.5 }, { descricao: "Lavanderia", valor: 1.25 }];
+        ok(await salvaCard(c, p, (a) => { a.header!.custos_adicionais = custos; }, { quem: USER_TESTE }));
+        const m = await um<any>(c, "SELECT custos_adicionais FROM public.modelos WHERE id = $1", [p.modeloId]);
+        expect(m.custos_adicionais).toEqual(custos);
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
     it("card_noop_real: para CADA interno confirmado da copia, o Salvar do card da tela TRAVADA (cabecalho + _bom, _etiquetas e _cad nulos) passa", async () => {
       await withTx(async (c) => {
         await aplicaExpTrava(c);
@@ -771,6 +783,170 @@ describe.skipIf(!RODA)("exp-trava: recebimento confirmado trava as etapas anteri
         const q = await palcoExpTrava(c, { preFinalizado: false });
         ok(await confirma(c, q, { confirmar: false }));
         expect((await um<any>(c, "SELECT status FROM public.controle_qualidade WHERE cad_id = $1", [q.cadId])).status).toBe("pendente");
+        await exigeViva(c);
+      });
+    }, T_MAX);
+  });
+
+  // =============================================================================================== D1 (correcao final B): gravacao DIRETA em modelo_etiquetas e aplicar_simulacao_modelo
+  describe("D1 (correcao final B): modelo_etiquetas direto + aplicar_simulacao_modelo", () => {
+    const etqDoCard = async (c: Client, modeloId: string) => (await um<{ id: string }>(c, "SELECT id FROM public.modelo_etiquetas WHERE modelo_id = $1 ORDER BY id LIMIT 1", [modeloId])).id;
+    const linhaEtq = async (c: Client, id: string) => await um<any>(c, "SELECT etiqueta_id, cor_id, numero, consumo::float AS consumo, loss_percent::float AS loss, custo_previsto::float AS custo, modelo_id FROM public.modelo_etiquetas WHERE id = $1", [id]);
+    /** Uma etiqueta e uma cor a mais da Loja Teste (para trocar `etiqueta_id` e `cor_id`), criadas como dono do banco. */
+    const extrasDaLoja = async (c: Client, T: string) =>
+      semJwt(c, async () => ({
+        etq2: (await um<{ id: string }>(c, "INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST EXP etq2 ${Math.random().toString(36).slice(2, 8)}`])).id,
+        cor: (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST EXP cor ${Math.random().toString(36).slice(2, 8)}`])).id,
+      }));
+    /** A 999930 e a do arquivo e o gatilho existe, DEFINER, com o WHEN que o limita a quem grava como authenticated/anon (sem ele a trava nunca valeria: dentro da funcao DEFINER current_user e o dono). */
+    const gatilhoDeEtiquetas = async (c: Client) =>
+      um<{ def: string; secdef: boolean }>(
+        c,
+        `SELECT pg_get_triggerdef(t.oid) AS def, p.prosecdef AS secdef FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE t.tgrelid = 'public.modelo_etiquetas'::regclass AND t.tgname = 'trg_zz_exp_trava_modelo_etiquetas' AND NOT t.tgisinternal AND t.tgenabled = 'O'`,
+      );
+
+    it("etiquetas_direto_recusa: authenticated, em card CONFIRMADO, recusa UPDATE de loss_percent, consumo, numero, cor_id, etiqueta_id e modelo_id (nos 2 sentidos), INSERT e DELETE; nada grava", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const q = await palcoExpTrava(c); // 2o card da mesma loja, SEM recebimento confirmado
+        const { etq2, cor } = await extrasDaLoja(c, p.T);
+        const id = await etqDoCard(c, p.modeloId);
+        const idQ = await etqDoCard(c, q.modeloId);
+        const g = await gatilhoDeEtiquetas(c);
+        expect(g?.secdef, "a funcao do gatilho e DEFINER (le o CAD e a Expedicao sem depender da RLS de quem grava)").toBe(true);
+        expect(g?.def).toMatch(/WHEN \(+CURRENT_USER = ANY \(ARRAY\['authenticated'::name, 'anon'::name\]\)+ EXECUTE FUNCTION fn_exp_trava_modelo_etiquetas\(\)$/);
+        const casos: Array<[string, string, any[]]> = [
+          ["loss_percent", "UPDATE public.modelo_etiquetas SET loss_percent = 3 WHERE id = $1", [id]],
+          ["consumo", "UPDATE public.modelo_etiquetas SET consumo = 9 WHERE id = $1", [id]],
+          ["numero", "UPDATE public.modelo_etiquetas SET numero = 5 WHERE id = $1", [id]],
+          ["cor_id", "UPDATE public.modelo_etiquetas SET cor_id = $2 WHERE id = $1", [id, cor]],
+          ["etiqueta_id", "UPDATE public.modelo_etiquetas SET etiqueta_id = $2 WHERE id = $1", [id, etq2]],
+          ["modelo_id: tirar a linha do card confirmado", "UPDATE public.modelo_etiquetas SET modelo_id = $2 WHERE id = $1", [id, q.modeloId]],
+          ["modelo_id: pôr a linha de um card livre no confirmado", "UPDATE public.modelo_etiquetas SET modelo_id = $2 WHERE id = $1", [idQ, p.modeloId]],
+          ["INSERT", "INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, numero, consumo, loss_percent) VALUES ($2, $1, $3, 2, 1, 0)", [p.modeloId, p.T, p.etq]],
+          ["DELETE", "DELETE FROM public.modelo_etiquetas WHERE id = $1", [id]],
+          ["DELETE de todas as linhas do card", "DELETE FROM public.modelo_etiquetas WHERE modelo_id = $1", [p.modeloId]],
+        ];
+        for (const [nome, sql, par] of casos) {
+          const antesP = await foto(c, p);
+          const antesQ = await foto(c, q);
+          const e = recusou(await como(c, p.editor, sql, par));
+          expect(e.msg, `${nome}: mensagem (${e.code})`).toMatch(MSG_CONFIRMADO);
+          expect(e.code, `${nome}: codigo`).toBe("P0001");
+          expect(await foto(c, p), `${nome}: mudou o card confirmado`).toEqual(antesP);
+          expect(await foto(c, q), `${nome}: mudou o outro card`).toEqual(antesQ);
+        }
+        // a linha esta como estava, e o desmarcar libera o MESMO pedido (a trava vale so enquanto confirmado)
+        expect(await linhaEtq(c, id)).toMatchObject({ numero: 1, consumo: 1, loss: 0, modelo_id: p.modeloId });
+        ok(await desmarca(c, p));
+        ok(await como(c, p.editor, "UPDATE public.modelo_etiquetas SET loss_percent = 3 WHERE id = $1", [id]));
+        expect((await linhaEtq(c, id)).loss).toBe(3);
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("etiquetas_custo_livre: authenticated mudando SO o custo_previsto (ou nada) numa linha de card CONFIRMADO passa e grava", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const id = await etqDoCard(c, p.modeloId);
+        ok(await como(c, p.editor, "UPDATE public.modelo_etiquetas SET custo_previsto = 12.34 WHERE id = $1", [id]));
+        expect((await linhaEtq(c, id)).custo).toBe(12.34);
+        // o mesmo valor nas 6 colunas travadas (o Salvar do card regrava a linha inteira): passa
+        ok(await como(c, p.editor, "UPDATE public.modelo_etiquetas SET loss_percent = loss_percent, consumo = consumo, numero = numero, cor_id = cor_id, etiqueta_id = etiqueta_id, modelo_id = modelo_id, custo_previsto = 5.5 WHERE id = $1", [id]));
+        expect((await linhaEtq(c, id)).custo).toBe(5.5);
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("etiquetas_livre_sem_confirmacao: o mesmo UPDATE, INSERT e DELETE passam e gravam em card pendente, sem CQ, revenda e importado (mesmo com CQ confirmado) e depois de desmarcar", async () => {
+      await withTx(async (c) => {
+        await aplicaExpTrava(c);
+        const estados: Array<[string, OpcPalcoLite]> = [
+          ["CQ pendente", { cq: "pendente" }],
+          ["sem CQ", { cq: "nenhum" }],
+          ["revenda com CQ confirmado", { origem: "revenda", cq: "confirmado" }],
+          ["importado com CQ confirmado", { origem: "importado", cq: "confirmado" }],
+        ];
+        for (const [nome, o] of estados) {
+          const p = await palcoExpTrava(c, o);
+          const id = await etqDoCard(c, p.modeloId);
+          ok(await como(c, p.editor, "UPDATE public.modelo_etiquetas SET loss_percent = 3, consumo = 2, numero = 4 WHERE id = $1", [id]));
+          expect(await linhaEtq(c, id), `${nome}: UPDATE gravou`).toMatchObject({ loss: 3, consumo: 2, numero: 4 });
+          const novo = ok(await como(c, p.editor, "INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, numero, consumo, loss_percent) VALUES ($2, $1, $3, 2, 1, 0) RETURNING id", [p.modeloId, p.T, p.etq]))[0].id as string;
+          expect((await linhaEtq(c, novo)).modelo_id, `${nome}: INSERT gravou`).toBe(p.modeloId);
+          ok(await como(c, p.editor, "DELETE FROM public.modelo_etiquetas WHERE id = $1", [novo]));
+          expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_etiquetas WHERE id = $1", [novo])).n), `${nome}: DELETE apagou`).toBe(0);
+        }
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("etiquetas_so_a_gravacao_direta: dono do banco (sem claims) e funcao DEFINER chamada pelo authenticated PASSAM em card CONFIRMADO (o criterio e quem grava, nao o JWT); o Salvar do card sem mudanca passa", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        const id = await etqDoCard(c, p.modeloId);
+        // dono do banco, sem claims (migration, kit, servidor)
+        ok(await comoPostgres(c, "UPDATE public.modelo_etiquetas SET loss_percent = 2 WHERE id = $1", [id]));
+        expect((await linhaEtq(c, id)).loss).toBe(2);
+        // uma funcao DEFINER (como as RPCs do dono) chamada pelo authenticated COM o JWT: o UPDATE por dentro passa, mesmo mudando o loss/consumo/numero, INSERT e DELETE. Se o criterio fosse auth.uid() ou o papel do JWT, isto recusaria.
+        await c.query(`CREATE FUNCTION public._teste_exp_escreve_etq(_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+          BEGIN
+            UPDATE public.modelo_etiquetas SET loss_percent = 4, consumo = 3, numero = 7 WHERE id = _id;
+            INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, numero, consumo, loss_percent) SELECT tenant_id, modelo_id, etiqueta_id, 9, 1, 0 FROM public.modelo_etiquetas WHERE id = _id;
+            DELETE FROM public.modelo_etiquetas WHERE numero = 9 AND modelo_id = (SELECT modelo_id FROM public.modelo_etiquetas WHERE id = _id);
+          END $$`);
+        await c.query("GRANT EXECUTE ON FUNCTION public._teste_exp_escreve_etq(uuid) TO authenticated");
+        ok(await como(c, p.editor, "SELECT public._teste_exp_escreve_etq($1::uuid)", [id]));
+        expect(await linhaEtq(c, id), "a funcao DEFINER mudou a linha").toMatchObject({ loss: 4, consumo: 3, numero: 7 });
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_etiquetas WHERE modelo_id = $1", [p.modeloId])).n)).toBe(1);
+        // o Salvar da tela travada (so o cabecalho) e a regravacao completa SEM mudanca de insumo passam (mesmo texto das linhas)
+        await comoPostgres(c, "UPDATE public.modelo_etiquetas SET loss_percent = 0, consumo = 1, numero = 1 WHERE id = $1", [id]);
+        ok(await salvaCard(c, p, (a) => { a.header!.observacoes_gerais = "so o cabecalho"; }, { quem: USER_TESTE }));
+        ok(await salvaCard(c, p, undefined, { completo: true, quem: USER_TESTE }));
+        expect(await linhaEtq(c, id)).toMatchObject({ loss: 0, consumo: 1, numero: 1 });
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("etiquetas_salvar_do_card_livre: em card SEM recebimento confirmado o Salvar do card muda o insumo pela RPC (o escritor do card segue gravando); no confirmado a RPC que muda o insumo recusa", async () => {
+      await withTx(async (c) => {
+        await aplicaExpTrava(c);
+        const livre = await palcoExpTrava(c);
+        ok(await salvaCard(c, livre, (a) => { a.etiquetas![0].consumo = 3; a.etiquetas![0].loss_percent = 2; }, { completo: true, quem: USER_TESTE }));
+        expect(await linhaEtq(c, await etqDoCard(c, livre.modeloId))).toMatchObject({ consumo: 3, loss: 2 });
+        const p = await palcoConfirmado(c);
+        await recusada(c, p, () => salvaCard(c, p, (a) => { a.etiquetas![0].consumo = 3; }, { completo: true, quem: USER_TESTE }));
+        await exigeViva(c);
+      });
+    }, T_MAX);
+
+    it("simulacao_recusa: aplicar_simulacao_modelo (OTB) em card CONFIRMADO recusa com exp_recebimento_confirmado e nada grava; passa em card livre e depois de desmarcar; CAD de outra loja nao ganha oraculo", async () => {
+      await withTx(async (c) => {
+        const p = await palcoConfirmado(c);
+        // o wrapper exige o modulo e a pagina OTB (a recusa da trava vem DEPOIS deles)
+        await semJwt(c, async () => {
+          await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || jsonb_build_object('otb', true::boolean) WHERE tenant_id = $1", [p.T]);
+          await c.query("INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'otb', true, true) ON CONFLICT DO NOTHING", [p.editor, p.T]);
+        });
+        const sim = (modeloId: string, quem: string) => como(c, quem, "SELECT public.aplicar_simulacao_modelo($1::uuid, NULL, '[]'::jsonb, '[]'::jsonb)", [modeloId]);
+        await recusada(c, p, () => sim(p.modeloId, p.editor));
+        const gradesAntes = Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_grades WHERE modelo_id = $1", [p.modeloId])).n);
+        expect(gradesAntes, "a grade do card segue la").toBeGreaterThan(0);
+        // o card livre da mesma loja: passa (a simulacao troca a grade por uma de profundidade 0 => 0 linhas)
+        const livre = await palcoExpTrava(c);
+        ok(await sim(livre.modeloId, p.editor));
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_grades WHERE modelo_id = $1", [livre.modeloId])).n)).toBe(0);
+        // revenda com CQ confirmado: a trava e so do interno (a simulacao recusa por conta propria: sim_so_card_interno)
+        const rev = await palcoExpTrava(c, { origem: "revenda", cq: "confirmado" });
+        expect(recusou(await sim(rev.modeloId, p.editor)).msg).toMatch(/^sim_so_card_interno/);
+        // outra loja: quem chama nao e da loja do card; o erro e o de sempre (nao ha oraculo da confirmacao)
+        const e = recusou(await sim(p.modeloId, p.outraLoja));
+        expect(e.msg, "a pessoa de outra loja nao descobre se o card esta confirmado").not.toMatch(MSG_CONFIRMADO);
+        // depois de desmarcar a confirmacao, passa e a grade e trocada de verdade
+        ok(await desmarca(c, p));
+        ok(await sim(p.modeloId, p.editor));
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_grades WHERE modelo_id = $1", [p.modeloId])).n)).toBe(0);
         await exigeViva(c);
       });
     }, T_MAX);
