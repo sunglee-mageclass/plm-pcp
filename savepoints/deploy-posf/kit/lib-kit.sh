@@ -147,7 +147,7 @@ for _k in $ORDEM_DEPLOY; do
 done
 [ "$(printf '%s\n' $ORDEM_DEPLOY | LC_ALL=C sort | uniq -d | wc -l | tr -d ' ')" = "0" ] || die "lib-kit.sh: chave repetida em ORDEM_DEPLOY"
 
-KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ KIT_ENSAIO_EMBED_URL KIT_ENSAIO_EMBED_CHAVE"
+KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ KIT_ENSAIO_RPC_URL KIT_ENSAIO_RPC_CHAVE"
 
 BKP_RAIZ="${KIT_ENSAIO_BKP_RAIZ:-$HOME/backup-deploy-posf}"
 BUILD_DIR_FIXO="$HOME/deploy-build/deploy-posf"
@@ -921,6 +921,17 @@ confere_retrato_so_o_esperado() {
     return 1
   fi
   return 0
+}
+
+# ── Cards por coluna do kanban: a ida (e a volta) NÃO movem card (nenhuma das 2 migrations escreve em modelos) ────────────────────────────────────────────
+# Retrato dos 3 campos que dizem em que coluna cada card está (`_kanban_aplicar` grava os 3): id TAB status_desenvolvimento TAB status_planejamento TAB status_etapa_pl, ordenado por id.
+cards_tsv() {
+  PGOPTIONS='-c default_transaction_read_only=on' psql -X -q -At -F "$(printf '\t')" -v ON_ERROR_STOP=1 -c "SELECT id, coalesce(status_desenvolvimento, ''), coalesce(status_planejamento, ''), coalesce(status_etapa_pl, '') FROM public.modelos ORDER BY id"
+}
+# $1 = antes.tsv, $2 = depois.tsv -> imprime "mudaram=<n> novos=<n> sumiram=<n>" (card que mudou de coluna / nasceu / foi excluído no intervalo)
+cards_diferenca() {
+  awk -F '\t' 'FNR==NR { a[$1]=$2 "\t" $3 "\t" $4; next } { v=$2 "\t" $3 "\t" $4; if (!($1 in a)) novos++; else { if (a[$1] != v) mudaram++; delete a[$1] } }
+    END { for (k in a) sumiram++; printf "mudaram=%d novos=%d sumiram=%d\n", mudaram+0, novos+0, sumiram+0 }' "$1" "$2"
 }
 
 # ── Prova do NOTIFY pgrst: `rpc/exportar_sla_etapas` existe no cache da API? (a 999950 termina com NOTIFY pgrst, 'reload schema') ──────────────────────────
