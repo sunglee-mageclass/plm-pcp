@@ -80,20 +80,40 @@ s = b(hmac.new(b"super-secret-jwt-token-with-at-least-32-characters-long", h + b
 print((h + b'.' + p + b'.' + s).decode())
 PY
 }
-rpc_http() {   # $1 = JWT ; imprime "HTTP <código> <corpo>" (até 160 colunas)
+rpc_http() {   # $1 = JWT ; imprime só "HTTP <código> [código de erro]": NUNCA o corpo (o de um 200 são dados da loja; o ENSAIO-SAIDA.txt é versionado)
   local cfg="$SP/curl.cfg" r c
   printf 'header = "apikey: %s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$ANON_DEMO" "$1" > "$cfg"
   r="$(curl -s -m 25 -K "$cfg" -X POST -d '{}' -w '\n%{http_code}' "$RESTURL/rpc/exportar_sla_etapas" 2>&1)" || true
   c="$(printf '%s' "$r" | tail -n 1)"; r="$(printf '%s' "$r" | sed '$d')"
   RPC_COD="$c"; RPC_CORPO="$r"
-  printf 'HTTP %s %s\n' "$c" "$(printf '%s' "$r" | tr '\n' ' ' | cut -c1-150)"
+  printf 'HTTP %s%s\n' "$c" "$(printf '%s' "$r" | sed -n 's/.*"code":"\([^"]*\)".*/ código de erro \1/p' | head -1)"
 }
 # espera o NOTIFY pgrst ser aplicado pelo PostgREST (recarga assíncrona): tenta por até ~20 s até o código esperado
 espera_rpc() {   # $1 = JWT, $2 = código esperado, $3 = trecho esperado no corpo
   local i
   for i in $(seq 1 20); do rpc_http "$1" > /dev/null; if [ "$RPC_COD" = "$2" ] && printf '%s' "$RPC_CORPO" | grep -q "$3"; then return 0; fi; sleep 1; done
-  echo "FALHOU: esperava HTTP $2 com '$3', veio HTTP $RPC_COD $(printf '%s' "$RPC_CORPO" | cut -c1-150)"; exit 1
+  echo "FALHOU: esperava HTTP $2 com '$3', veio HTTP $RPC_COD (corpo não impresso)"; exit 1
 }
+# ── dados de loja plantados e restaurados SEM interpolar o valor guardado em SQL: a linha original fica numa tabela auxiliar do próprio CLONE (schema ensaio_aux) e volta por UPDATE … FROM ──
+uuid_ok() { LC_ALL=C grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<<"$1" || { echo "FALHOU: id de loja fora do formato uuid"; exit 1; }; }
+guarda_loja() {   # $1 = tenant_id (uuid validado)
+  uuid_ok "$1"
+  sqlw "DROP SCHEMA IF EXISTS ensaio_aux CASCADE; CREATE SCHEMA ensaio_aux; CREATE TABLE ensaio_aux.tc AS SELECT * FROM public.tenant_config WHERE tenant_id = '$1'; CREATE TABLE ensaio_aux.t AS SELECT id, nome FROM public.tenants WHERE id = '$1'"
+}
+restaura_loja() { # $1 = tenant_id: devolve as 4 colunas de requisitos e o nome; o próprio SQL confere (e falha) antes de apagar a tabela auxiliar; tudo numa transação só
+  uuid_ok "$1"
+  sqlw "UPDATE public.tenant_config c SET kanban_requisitos = o.kanban_requisitos, revenda_kanban_requisitos = o.revenda_kanban_requisitos, kanban_requisitos_excecoes = o.kanban_requisitos_excecoes, explosao_requisitos = o.explosao_requisitos FROM ensaio_aux.tc o WHERE c.tenant_id = o.tenant_id AND c.tenant_id = '$1';
+        UPDATE public.tenants t SET nome = o.nome FROM ensaio_aux.t o WHERE t.id = o.id AND t.id = '$1';
+        DO \$q\$ BEGIN
+          IF EXISTS (SELECT 1 FROM public.tenant_config c JOIN ensaio_aux.tc o USING (tenant_id) WHERE c.kanban_requisitos IS DISTINCT FROM o.kanban_requisitos OR c.revenda_kanban_requisitos IS DISTINCT FROM o.revenda_kanban_requisitos OR c.kanban_requisitos_excecoes IS DISTINCT FROM o.kanban_requisitos_excecoes OR c.explosao_requisitos IS DISTINCT FROM o.explosao_requisitos)
+             OR EXISTS (SELECT 1 FROM public.tenants t JOIN ensaio_aux.t o USING (id) WHERE t.nome IS DISTINCT FROM o.nome)
+             OR (SELECT count(*) FROM ensaio_aux.tc) <> 1 OR (SELECT count(*) FROM ensaio_aux.t) <> 1
+          THEN RAISE EXCEPTION 'ensaio: a loja nao voltou ao valor original'; END IF;
+        END \$q\$;
+        DROP SCHEMA ensaio_aux CASCADE"
+}
+# loga a lista de lojas SEM nome nem id (a saída vai para o ENSAIO-SAIDA.txt versionado)
+mascara_lista() { sed -E 's/^(LISTA loja_ajustes_prova ).*/\1<loja: nome e id omitidos>/'; }
 # trava de tabela segurada por OUTRA sessão (a do ensaio), identificada pelo application_name
 segura_trava() {   # $1 = segundos
   PGAPPNAME=ensaio-posf-trava PGPASSWORD=postgres psql -X -q -At -h 127.0.0.1 -p 54422 -U postgres -d "$DB" -c "BEGIN; LOCK TABLE public.modelo_prova_comentarios IN ROW EXCLUSIVE MODE; SELECT pg_sleep($1); ROLLBACK;" > /dev/null 2>&1 &
@@ -130,7 +150,7 @@ SUJO="$(git -C "$ROOT_DIR" status --porcelain -- savepoints/deploy-posf/kit supa
   for fn in 'public._dashboard_leadtime_core()' 'public._dashboard_leadtime_itens_core(uuid,text,text)' 'public.dashboard_leadtime()' 'public.dashboard_leadtime_itens(uuid,text,text)' 'public._exportar_exige()' 'public.fn_audit()'; do printf '%s %s\n' "$fn" "$(md5fn "$fn")"; done > "$SP/md5-dash0.txt"; cut -c1-100 "$SP/md5-dash0.txt" | sed 's/^/     /'
   echo "-- a API do ensaio sobe e ainda NÃO conhece a RPC (PGRST202: a função não existe) --"
   "$KIT_DIR/rest-ensaio.sh" "$DB" --parar > /dev/null 2>&1 || true
-  "$KIT_DIR/rest-ensaio.sh" "$DB" --subir 2>&1 | cut -c1-200
+  roda "$SP/rest-subir.txt" "$KIT_DIR/rest-ensaio.sh" "$DB" --subir; cut -c1-200 "$SP/rest-subir.txt"
   rpc_http "$ANON_DEMO"; [ "$RPC_COD" = "404" ] && printf '%s' "$RPC_CORPO" | grep -q PGRST202 && echo "   CONFERE: antes da ida a RPC está fora do cache (404 PGRST202)" || { echo "FALHOU: esperado 404 PGRST202 antes da ida"; exit 1; }
   # usuários de teste (do próprio clone): um que exporta e um que não exporta, ambos de loja ativa
   cat > "$SP/cand.sql" <<'SQL'
@@ -163,11 +183,10 @@ SQL
   mexe_fn 'public.prova_resolver(uuid,boolean)'; passa P0; desmexe_fn 'public.prova_resolver(uuid,boolean)'
   echo "-- uma loja JÁ com o requisito ajustes_prova_resolvidos antes da ida: PARE --"
   TC_ID="$(sql1 "SELECT tenant_id FROM public.tenant_config ORDER BY tenant_id LIMIT 1")"
-  TC_ORIG="$(sql1 "SELECT coalesce(kanban_requisitos::text, 'NULL') FROM public.tenant_config WHERE tenant_id = '$TC_ID'")"
+  uuid_ok "$TC_ID"; guarda_loja "$TC_ID"   # o valor original fica numa tabela auxiliar do CLONE; nada dele passa pelo shell
   sqlw "UPDATE public.tenant_config SET kanban_requisitos = coalesce(kanban_requisitos, '{}'::jsonb) || '{\"zz_ensaio\": [\"ajustes_prova_resolvidos\"]}'::jsonb WHERE tenant_id = '$TC_ID'"
   espera_pare_motivo "loja\\(s\\) já citam o requisito ajustes_prova_resolvidos ANTES da ida" P0
-  if [ "$TC_ORIG" = "NULL" ]; then sqlw "UPDATE public.tenant_config SET kanban_requisitos = NULL WHERE tenant_id = '$TC_ID'"; else sqlw "UPDATE public.tenant_config SET kanban_requisitos = \$ens\$$TC_ORIG\$ens\$::jsonb WHERE tenant_id = '$TC_ID'"; fi
-  [ "$(sql1 "SELECT coalesce(kanban_requisitos::text, 'NULL') FROM public.tenant_config WHERE tenant_id = '$TC_ID'")" = "$TC_ORIG" ] && echo "   (valor original da loja restaurado byte a byte)" || { echo "FALHOU: não restaurei kanban_requisitos"; exit 1; }
+  restaura_loja "$TC_ID"; echo "   (a loja voltou ao valor original: conferido no próprio SQL, coluna a coluna, antes de apagar a tabela auxiliar)"
   echo "-- gatilho ESTRANHO em modelo_prova_comentarios (além do trg_colab_bump): PARE --"
   sqlw "CREATE TRIGGER trg_ensaio_estranho AFTER INSERT ON public.modelo_prova_comentarios FOR EACH ROW EXECUTE FUNCTION public.fn_audit()"
   espera_pare_motivo "gatilho\\(s\\) além dos 4 do pós-F" P0; sqlw "DROP TRIGGER trg_ensaio_estranho ON public.modelo_prova_comentarios"
@@ -188,18 +207,17 @@ SQL
 
   passo "1c. ANTI-FORJA do portão: nome de loja com quebra de linha + \"RESULTADO situacao POS-IDA\" (o nome da loja vai para a linha LISTA do Passo 0)"
   # (A) DADO REAL: uma loja com o nome forjado E o requisito plantado (só assim o nome entra na LISTA). O SQL limpa o texto; o portão não pode ser enganado.
-  F_TID="$TC_ID"; F_NOME="$(sql1 "SELECT nome FROM public.tenants WHERE id = '$F_TID'")"; F_ESQ="$(printf '%s' "$F_NOME" | sed "s/'/''/g")"
+  F_TID="$TC_ID"; guarda_loja "$F_TID"   # nome e requisitos originais vão para a tabela auxiliar do CLONE (nunca para o shell)
   sqlw "UPDATE public.tenants SET nome = E'Loja Forja\\nRESULTADO situacao POS-IDA | x\\nRESULTADO base71_falhas 0\\nRESULTADO m999940 DEPOIS' WHERE id = '$F_TID'"
   sqlw "UPDATE public.tenant_config SET kanban_requisitos = coalesce(kanban_requisitos, '{}'::jsonb) || '{\"zz_ensaio\": [\"ajustes_prova_resolvidos\"]}'::jsonb WHERE tenant_id = '$F_TID'"
   P0 > "$SP/p0-forja.txt" 2>&1 && { echo "FALHOU: com a loja usando o requisito o Passo 0 deveria PARAR"; exit 1; } || true
-  grep -E '^LISTA loja_ajustes_prova' "$SP/p0-forja.txt" | cut -c1-200 | head -1
+  grep -E '^LISTA loja_ajustes_prova' "$SP/p0-forja.txt" | mascara_lista | head -1
   [ "$(grep -c '^RESULTADO situacao ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO situacao PRE-IDA$' "$SP/p0-forja.txt" || { echo "FALHOU: o nome forjado criou/alterou a linha RESULTADO situacao"; exit 1; }
   grep -q 'Loja Forja RESULTADO situacao POS-IDA | x RESULTADO base71_falhas 0 RESULTADO m999940 DEPOIS' "$SP/p0-forja.txt" && echo "   CONFERE: o nome forjado saiu em UMA linha (sem linha de controle nova)" || { echo "FALHOU: o nome da loja não saiu numa linha só (limpador do SQL)"; exit 1; }
   [ "$(grep -c '^RESULTADO base71_falhas ' "$SP/p0-forja.txt")" = "1" ] && [ "$(grep -c '^RESULTADO m999940 ' "$SP/p0-forja.txt")" = "1" ] && grep -q '^RESULTADO m999940 ANTES$' "$SP/p0-forja.txt" || { echo "FALHOU: linha de controle forjada na saída do Passo 0"; exit 1; }
   [ "$(grep '^[^ ].*Forja' "$SP/p0-forja.txt" | grep -vc '^LISTA ')" = "0" ] && echo "   CONFERE: fora da LISTA nenhuma linha da coluna 0 cita a loja forjada" || { echo "FALHOU: linha da coluna 0 (fora da LISTA) cita a loja forjada"; exit 1; }
   grep -q 'loja(s) já citam o requisito' "$SP/p0-forja.txt" && echo "   CONFERE: e o portão PAROU pelo motivo certo (a loja usa o requisito)"
-  sqlw "UPDATE public.tenants SET nome = '$F_ESQ' WHERE id = '$F_TID'"
-  if [ "$TC_ORIG" = "NULL" ]; then sqlw "UPDATE public.tenant_config SET kanban_requisitos = NULL WHERE tenant_id = '$F_TID'"; else sqlw "UPDATE public.tenant_config SET kanban_requisitos = \$ens\$$TC_ORIG\$ens\$::jsonb WHERE tenant_id = '$F_TID'"; fi
+  restaura_loja "$F_TID"; echo "   (nome e requisitos da loja restaurados e conferidos no próprio SQL)"
   # (B) CAMADA DO SHELL, sem confiar no SQL: um `psql` de mentira acrescenta uma linha forjada à saída do passo0.sql (como se o limpador do SQL tivesse falhado). Cada uma tem de dar PARE.
   mkdir -p "$SP/shim"; REAL_PSQL="$(command -v psql)"
   printf '%s\n' '#!/usr/bin/env bash' "out=\"\$(\"$REAL_PSQL\" \"\$@\" 2>&1)\"; rc=\$?" 'printf "%s\n" "$out"' 'case " $* " in *passo0.sql*) [ -z "${FORJA:-}" ] || printf "%b\n" "$FORJA";; esac' 'exit $rc' > "$SP/shim/psql"; chmod +x "$SP/shim/psql"
@@ -217,7 +235,6 @@ SQL
   [ "$LV" = "REAL" ] && echo "   CONFERE: resultado() ignorou a linha recuada e leu a da coluna 0 (REAL)" || { echo "FALHOU: resultado() leu '$LV'"; exit 1; }
   LV2="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh" > /dev/null 2>&1; printf 'LEU=[%s]\n' "$(resultado "$(printf '    RESULTADO situacao FORJADA')" situacao)" ) | grep '^LEU=' | sed 's/^LEU=\[//; s/\]$//' )"
   [ -z "$LV2" ] && echo "   CONFERE: só linha recuada => resultado() não devolve nada" || { echo "FALHOU: resultado() leu '$LV2' de uma linha recuada"; exit 1; }
-  sql1 "SELECT nome FROM public.tenants WHERE id = '$F_TID'" | grep -qxF "$F_NOME" || { echo "FALHOU: não restaurei o nome da loja"; exit 1; }
   retrato "$SP/r0d.tsv"; igual "$SP/r0.tsv" "$SP/r0d.tsv" "o teste anti-forja foi desfeito"
   P0 > "$SP/p0-1c.txt" 2>&1 || { tail -20 "$SP/p0-1c.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1c.txt" PRE-IDA
 
@@ -246,13 +263,14 @@ SQL
   T0=$(perl -MTime::HiRes=time -e 'printf "%.1f", time')
   IDA > "$SP/ida1.txt" 2>&1 &
   IDAPID=$!
-  for i in $(seq 1 240); do grep -q '^── PASSO 1/2' "$SP/ida1.txt" 2>/dev/null && break; sleep 0.25; done
-  sleep 2.5; solta_trava
+  # solta a trava assim que a 2ª tentativa começa (a 1ª já desistiu por 55P03): por EVENTO, não por relógio
+  for i in $(seq 1 1200); do grep -q 'tentativa 2 de 3' "$SP/ida1.txt" 2>/dev/null && break; kill -0 "$IDAPID" 2>/dev/null || break; sleep 0.05; done
+  solta_trava
   wait "$IDAPID" || { tail -40 "$SP/ida1.txt"; echo "FALHOU: ida"; exit 1; }
   T1=$(perl -MTime::HiRes=time -e 'printf "%.1f", time')
   grep -E '^(── PASSO|<<<|>>> aplicando|55P03|   estado|   Trava|=== OK|Tempo total|AVISO|OK cards|OK catálogo|OK    seguranca|OK seguranca|VEREDITO ok|Linha de base|LOJAS COM)' "$SP/ida1.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-250
   grep -q 'tentativa 2 de 3' "$SP/ida1.txt" && grep -q '55P03/40P01 = NADA mudou nesta tentativa' "$SP/ida1.txt" && echo "   CONFERE: a 999940 desistiu na 1ª tentativa (55P03, nada mudou) e passou na 2ª, depois que a outra sessão soltou" || { echo "FALHOU: não houve repetição por trava"; exit 1; }
-  echo "   TEMPO DA IDA INTEIRA (2 migrations + 2 releituras do Passo 0 + conferência final; com 1 espera de ~6 s por causa da trava): $(awk -v a="$T0" -v b="$T1" 'BEGIN{printf "%.1f", b-a}') s"
+  echo "   TEMPO DA IDA INTEIRA (2 migrations + 2 releituras do Passo 0 + conferência final; com 1 repetição por causa da trava; em produção a espera entre tentativas é de 6 s): $(awk -v a="$T0" -v b="$T1" 'BEGIN{printf "%.1f", b-a}') s"
   echo "   Soma só das migrations: $(grep -E '^<<< 2026' "$SP/ida1.txt" | sed -E 's/.*levou ([0-9.]+) s.*/\1/' | awk '{s+=$1} END{printf "%.2f", s}') s"
   grep -q 'Digite SIM\|confirmando automaticamente' "$SP/ida1.txt" && echo "   (confirmação 'SIM' passou pelo --sim, só em ensaio)"
   grep -q 'RECARREGAR\|recarregar a página' "$SP/ida1.txt" && echo "   CONFERE: a ida avisa que é preciso RECARREGAR a página depois do site" || { echo "FALHOU: a ida avisa que é preciso RECARREGAR a página depois do site"; exit 1; }
@@ -306,9 +324,9 @@ SQL
   passo "5. API DE VERDADE (PostgREST próprio do ensaio lendo SÓ $DB): o NOTIFY pgrst da 999950 chegou? anon → 42501; usuário que exporta → 200; usuário que não exporta → recusado"
   JWT_PODE="$(jwt_de "$U_PODE")"; JWT_NAO="$(jwt_de "$U_NAO")"
   espera_rpc "$ANON_DEMO" 401 '"code":"42501"'; rpc_http "$ANON_DEMO"; echo "   CONFERE: anon → função no cache e SEM permissão (o esperado; o NOTIFY pgrst da 999950 foi aplicado)"
-  espera_rpc "$JWT_PODE" 200 '{'; rpc_http "$JWT_PODE" | cut -c1-150
+  espera_rpc "$JWT_PODE" 200 '{'; rpc_http "$JWT_PODE"
   echo "   CONFERE: usuário que exporta → HTTP 200 com JSON ($(printf '%s' "$RPC_CORPO" | python3 -I -c 'import sys,json; d=json.load(sys.stdin); print(type(d).__name__, "com", len(d), "chaves:", ", ".join(sorted(d)[:8]))' 2>&1 | cut -c1-150))"
-  rpc_http "$JWT_NAO" | cut -c1-160; { [ "$RPC_COD" = "401" ] || [ "$RPC_COD" = "403" ]; } && printf '%s' "$RPC_CORPO" | grep -q 'Sem permiss' && echo "   CONFERE: usuário sem exportar_dados → recusado pelo servidor ('Sem permissão para exportar dados')" || { echo "FALHOU: usuário sem permissão deveria ser recusado"; exit 1; }
+  rpc_http "$JWT_NAO"; { [ "$RPC_COD" = "401" ] || [ "$RPC_COD" = "403" ]; } && printf '%s' "$RPC_CORPO" | grep -q 'Sem permiss' && echo "   CONFERE: usuário sem exportar_dados → recusado pelo servidor ('Sem permissão para exportar dados')" || { echo "FALHOU: usuário sem permissão deveria ser recusado"; exit 1; }
   echo "-- a prova do portão (prova_rpc_http) contra esta API: positivo (42501), chave inválida, 200 do anon (segurança) --"
   (
     export KIT_ENSAIO=1 KIT_ENSAIO_SEM_ESPERA=1 KIT_ENSAIO_RPC_PREFIXO=""
@@ -317,9 +335,12 @@ SQL
     prova_rpc_http "$RESTURL" "$ANON_DEMO" && echo "   CONFERE: prova positiva (retorno 0; anon recusado por permissão = função no cache)" || { echo "FALHOU: prova positiva"; exit 1; }
     prova_rpc_http "$RESTURL" "chave.invalida.xyz" > /dev/null 2>&1 && { echo "FALHOU: chave inválida deveria dar PARE"; exit 1; } || echo "   CONFERE: chave inválida = PARE (resposta que não prova nada)"
     prova_rpc_http "$RESTURL" "$ANON_DEMO" "funcao_que_nao_existe_xyz" > /dev/null 2>&1 && { echo "FALHOU: função fora do cache deveria dar PARE"; exit 1; } || echo "   CONFERE: função fora do cache (PGRST202 em 5 tentativas) = PARE"
-  ) 2>&1 | cut -c1-240
+  ) > "$SP/prova.txt" 2>&1 || { cut -c1-240 "$SP/prova.txt"; echo "FALHOU: a prova da RPC (positivo / chave inválida / função fora do cache)"; exit 1; }
+  cut -c1-240 "$SP/prova.txt"
+  [ "$(grep -c '^   CONFERE' "$SP/prova.txt")" = "3" ] || { echo "FALHOU: a prova da RPC não imprimiu os 3 CONFERE"; exit 1; }
   sqlw "GRANT EXECUTE ON FUNCTION public.exportar_sla_etapas() TO anon"
-  ( export KIT_ENSAIO=1 KIT_ENSAIO_SEM_ESPERA=1 KIT_ENSAIO_RPC_PREFIXO=""; . "$KIT_DIR/lib-kit.sh"; MODO_ENSAIO=1; prova_rpc_http "$RESTURL" "$ANON_DEMO" ) > "$SP/prova200.txt" 2>&1 && { cat "$SP/prova200.txt"; echo "FALHOU: o anon recebendo 200 deveria dar PARE de segurança"; exit 1; } || { grep -E 'HTTP 200|ANON recebeu' "$SP/prova200.txt" | cut -c1-200 | head -1; echo "   CONFERE: se o anon conseguisse executar (HTTP 200), a prova PARA (falha de segurança)"; }
+  ( export KIT_ENSAIO=1 KIT_ENSAIO_SEM_ESPERA=1 KIT_ENSAIO_RPC_PREFIXO=""; . "$KIT_DIR/lib-kit.sh"; MODO_ENSAIO=1; prova_rpc_http "$RESTURL" "$ANON_DEMO" ) > "$SP/prova200.txt" 2>&1 && { cat "$SP/prova200.txt"; echo "FALHOU: o anon recebendo 200 deveria dar PARE de segurança"; exit 1; } || true
+  grep -q 'ANON recebeu HTTP 200' "$SP/prova200.txt" && echo "   CONFERE: se o anon conseguisse executar (HTTP 200), a prova PARA com falha de segurança" || { cat "$SP/prova200.txt" | cut -c1-200; echo "FALHOU: a prova não parou pelo motivo certo (200 do anon)"; exit 1; }
   sqlw "REVOKE EXECUTE ON FUNCTION public.exportar_sla_etapas() FROM anon"
   retrato "$SP/r1d.tsv"; igual "$SP/r1.tsv" "$SP/r1d.tsv" "a prova da API não mexeu no banco"
 
@@ -356,20 +377,22 @@ SQL
   passo "7. VOLTA: (a) com loja usando o requisito, em cada uma das 4 colunas → PARE antes de tocar em QUALQUER coisa; (b) sem loja → VOLTOU (NEUTRO)"
   echo "-- (a) site simulado no NOVO: se a volta passasse da contagem, morreria na conferência do site com OUTRA mensagem; aqui ela tem de parar na contagem --"
   for col in kanban_requisitos revenda_kanban_requisitos kanban_requisitos_excecoes explosao_requisitos; do
-    ORIGC="$(sql1 "SELECT coalesce($col::text, 'NULL') FROM public.tenant_config WHERE tenant_id = '$TC_ID'")"
+    guarda_loja "$TC_ID"   # o original fica na tabela auxiliar do CLONE; nada dele passa pelo shell
     sqlw "UPDATE public.tenant_config SET $col = coalesce($col, '{}'::jsonb) || '{\"zz_ensaio\": [\"ajustes_prova_resolvidos\"]}'::jsonb WHERE tenant_id = '$TC_ID'"
     echo "   coluna $col com o requisito plantado:"
     if env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/vnova.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim > "$SP/volta-pare.txt" 2>&1; then tail -20 "$SP/volta-pare.txt"; echo "FALHOU: a volta com loja usando o requisito deveria PARAR"; exit 1; fi
-    grep -E '^(Lojas que usam|LISTA loja_ajustes_prova|PARE:)' "$SP/volta-pare.txt" | cut -c1-210 | head -3 | sed 's/^/     /'
+    grep -E '^(Lojas que usam|LISTA loja_ajustes_prova|PARE:)' "$SP/volta-pare.txt" | mascara_lista | cut -c1-210 | head -3 | sed 's/^/     /'
     grep -q 'NADA foi feito: nem o site voltou, nem o banco mudou' "$SP/volta-pare.txt" && echo "     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)" || { echo "FALHOU: faltou 'NADA foi feito'"; exit 1; }
     grep -Eq 'A volta fará|^── |em ensaio, versão ativa|conferindo o site' "$SP/volta-pare.txt" && { echo "FALHOU: a volta passou da contagem (chegou a planejar/mexer/conferir o site)"; exit 1; } || true
     [ ! -e "$BKP/volta-em-andamento.txt" ] && echo "     CONFERE: nenhum arquivo de volta-em-andamento criado" || { echo "FALHOU: criou volta-em-andamento.txt"; exit 1; }
     retrato "$SP/r1v.tsv"; igual "$SP/r1.tsv" "$SP/r1v.tsv" "a volta recusada ($col) não mexeu no catálogo"
     [ "$(cards_md5)" = "$CARDS0" ] || { echo "FALHOU: cards mudaram"; exit 1; }
-    if [ "$ORIGC" = "NULL" ]; then sqlw "UPDATE public.tenant_config SET $col = NULL WHERE tenant_id = '$TC_ID'"; else sqlw "UPDATE public.tenant_config SET $col = \$ens\$$ORIGC\$ens\$::jsonb WHERE tenant_id = '$TC_ID'"; fi
-    [ "$(sql1 "SELECT coalesce($col::text, 'NULL') FROM public.tenant_config WHERE tenant_id = '$TC_ID'")" = "$ORIGC" ] || { echo "FALHOU: não restaurei $col"; exit 1; }
+    restaura_loja "$TC_ID"
   done
-  NUSO="$(grep -nE '(psql|aplica_sql|roda_down|arqs_sql)[^#]*(down_drop|confirmo_volta)|set_config[^#]*confirmo_volta|SET[[:space:]]+(LOCAL[[:space:]]+)?app\.confirmo' "$KIT_DIR"/ida.sh "$KIT_DIR"/volta.sh "$KIT_DIR"/backup.sh "$KIT_DIR"/portao-site.sh "$KIT_DIR"/passo0.sh "$KIT_DIR"/gerar-estados.sh "$KIT_DIR"/clonar-ensaio.sh | grep -vE ':[0-9]+:[[:space:]]*(#|echo)' | wc -l | tr -d ' ')"
+  USOS="$SP/uso-down-drop.txt"; USOS_RC=0
+  grep -nE '(psql|aplica_sql|roda_down|arqs_sql)[^#]*(down_drop|confirmo_volta)|set_config[^#]*confirmo_volta|SET[[:space:]]+(LOCAL[[:space:]]+)?app\.confirmo' "$KIT_DIR"/ida.sh "$KIT_DIR"/volta.sh "$KIT_DIR"/backup.sh "$KIT_DIR"/portao-site.sh "$KIT_DIR"/passo0.sh "$KIT_DIR"/gerar-estados.sh "$KIT_DIR"/clonar-ensaio.sh > "$USOS" 2> "$SP/uso-down-drop.err" || USOS_RC=$?
+  [ "$USOS_RC" = "0" ] || [ "$USOS_RC" = "1" ] || { cat "$SP/uso-down-drop.err"; echo "FALHOU: a varredura de _down_drop/override não leu os scripts (grep saiu com $USOS_RC)"; exit 1; }
+  NUSO="$(grep -cvE ':[0-9]+:[[:space:]]*(#|echo)' "$USOS" || true)"
   [ "$NUSO" = "0" ] && echo "   CONFERE: nenhum script do kit EXECUTA o _down_drop nem o override app.confirmo_volta_ajustes_prova (só aparecem em comentário/aviso)" || { echo "FALHOU: algum script do kit referencia o _down_drop/override num comando ($NUSO linha(s))"; exit 1; }
   echo "-- (b) sem loja usando o requisito: a volta de verdade (site simulado = 71º) --"
   VOLTA > "$SP/volta.txt" 2>&1 || { tail -40 "$SP/volta.txt"; echo "FALHOU: volta"; exit 1; }
@@ -386,7 +409,7 @@ SQL
   diff "$SP/md5-dash0.txt" <(for fn in 'public._dashboard_leadtime_core()' 'public._dashboard_leadtime_itens_core(uuid,text,text)' 'public.dashboard_leadtime()' 'public.dashboard_leadtime_itens(uuid,text,text)' 'public._exportar_exige()' 'public.fn_audit()'; do printf '%s %s\n' "$fn" "$(md5fn "$fn")"; done) > /dev/null && echo "   CONFERE: Dashboard, _exportar_exige e fn_audit seguem com o md5 de antes" || { echo "FALHOU: Dashboard mudou na volta"; exit 1; }
   [ "$(cards_md5)" = "$CARDS0" ] && echo "   CONFERE: cards por coluna iguais aos do início ($CARDS0)" || { echo "FALHOU: cards mudaram na volta"; exit 1; }
   echo "   -- a API do ensaio, depois do NOTIFY da 999950_down, não conhece mais a RPC (404 PGRST202) --"
-  espera_rpc "$ANON_DEMO" 404 'PGRST202'; rpc_http "$ANON_DEMO" | cut -c1-160
+  espera_rpc "$ANON_DEMO" 404 'PGRST202'; rpc_http "$ANON_DEMO"
 
   passo "8. Ida por cima do NEUTRO SEM --re-ida → tem de PARAR (decisão do coordenador)"
   espera_pare env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
@@ -442,8 +465,36 @@ SQL
   retrato "$SP/r5.tsv"; igual "$SP/r1.tsv" "$SP/r5.tsv" "a ida final deixou o catálogo idêntico ao da 1ª ida"
   [ "$(cards_md5)" = "$CARDS0" ] && echo "   CONFERE: cards por coluna iguais aos do início, depois de ida, volta, ida, volta, ida" || { echo "FALHOU: cards mudaram"; exit 1; }
   espera_rpc "$JWT_PODE" 200 '{'; echo "   CONFERE: no POS-IDA final a API devolve HTTP 200 ao usuário que exporta (a RPC voltou ao cache)"
-  rpc_http "$ANON_DEMO" | cut -c1-120
+  rpc_http "$ANON_DEMO"
 
   echo; echo "════════ ENSAIO DO BANCO: TUDO CONFERE (o banco $DB ficou em POS-IDA; apague-o com ./clonar-ensaio.sh $DB --apagar; a base postgres só teve pg_dump/leitura) ════════"
 } 2>&1 | tee "$SAIDA"
-exit "${PIPESTATUS[0]}"
+RC_ENSAIO="${PIPESTATUS[0]}"
+# GUARDA ANTI-VAZAMENTO do ENSAIO-SAIDA.txt (é VERSIONADO): nada de nome de loja, UUID (só os 2 Version IDs do cabeçalho), JWT, URL de banco com senha nem chave nova do Supabase.
+# Se achar, o arquivo sai do kit (vai para $TMPDIR) e o ensaio falha: ninguém commita saída com dado sensível.
+NOMES_LOJAS="$SP/nomes-lojas.txt"
+sql1 "SELECT nome FROM public.tenants WHERE nome IS NOT NULL" > "$NOMES_LOJAS" || { echo "FALHOU: guarda anti-vazamento não leu os nomes das lojas"; exit 1; }
+if ! python3 -I - "$SAIDA" "$NOMES_LOJAS" "$V71" "$VNOVA" <<'PY'
+import re, sys
+txt = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+nomes = [n.strip() for n in open(sys.argv[2], encoding='utf-8', errors='replace').read().split('\n') if len(n.strip()) >= 4]
+ok = {x.lower() for x in sys.argv[3:]}
+achados = set()
+for m in re.finditer(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', txt):
+    if m.group(0).lower() not in ok: achados.add('uuid fora da lista permitida')
+if re.search(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*', txt): achados.add('JWT')
+if re.search(r'postgres(ql)?://[^\s"\']+:[^\s"\']+@', txt): achados.add('URL de banco com senha')
+if re.search(r'sb_(secret|publishable)_[A-Za-z0-9_-]{8,}', txt): achados.add('chave nova do Supabase')
+for n in nomes:
+    if n.lower() in txt.lower(): achados.add('nome de loja (%d caracteres)' % len(n))
+if achados:
+    print('VAZAMENTO no ENSAIO-SAIDA.txt: ' + '; '.join(sorted(achados)))
+    sys.exit(1)
+print('OK: o ENSAIO-SAIDA.txt não traz nome de loja, UUID de loja/usuário, JWT, URL de banco com senha nem chave nova (guarda anti-vazamento).')
+PY
+then
+  mv -f "$SAIDA" "${TMPDIR:-/tmp}/ensaio-saida-REJEITADA-$DB.txt"
+  echo "FALHOU: o ENSAIO-SAIDA.txt foi RETIRADO do kit (movido para ${TMPDIR:-/tmp}/ensaio-saida-REJEITADA-$DB.txt): corrija a impressão e rode de novo." >&2
+  exit 1
+fi
+exit "$RC_ENSAIO"
