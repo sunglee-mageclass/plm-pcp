@@ -243,7 +243,7 @@ function FormAplicarTecido({
               <label className="text-xs font-medium">Consumo</label>
               <NumberInput
                 blankZero
-                placeholder="0"
+                placeholder="ex. 0"
                 className="h-8 w-20 text-right"
                 value={consumo}
                 onChange={(e) => setConsumo(Number(e.target.value) || 0)}
