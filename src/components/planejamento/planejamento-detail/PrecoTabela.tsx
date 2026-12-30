@@ -279,7 +279,7 @@ export function PrecoTabela(props: {
                     aria-label="Preço anterior"
                     className="h-8 w-32 text-right tabular-nums"
                     value={carregandoAnterior || falhaAnterior ? "" : exibidoAnterior ?? ""}
-                    placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "0,00"}
+                    placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "ex. 0,00"}
                     data-colab-path="preco_anterior"
                     data-corvo-alvo="preco_anterior_preenchido"
                     // M1 (fix1) — 0/negativo volta ao automático NA TELA (não só no payload): evita "editado · 0,00" e conflito falso.
@@ -363,7 +363,7 @@ export function PrecoTabela(props: {
                     aria-label="Preço de atacado"
                     className="ml-auto h-8 w-32 text-right tabular-nums"
                     value={draftPrecoAtacado && draftPrecoAtacado > 0 ? draftPrecoAtacado : ""}
-                    placeholder="0,00"
+                    placeholder="ex. 0,00"
                     data-colab-path="preco_atacado"
                     data-corvo-alvo="preco_atacado_preenchido"
                     onChange={(e) => onPrecoAtacado(e.target.value)}
@@ -439,7 +439,7 @@ export function PrecoTabela(props: {
                   <NumberInput
                     className="ml-auto h-8 w-28 text-right tabular-nums"
                     value={aviamento ?? ""}
-                    placeholder="0,00"
+                    placeholder="ex. 0,00"
                     data-colab-path="custo_aviamento"
                     // P-53 A (fix 1, I-1a): grava em custo_simulado (SÓ do Planejamento) + S6 B4: exige editar a seção de custos.
                     disabled={planBloqueado || !podeEditarCustos}
@@ -493,7 +493,7 @@ export function PrecoTabela(props: {
                         string canônica, `Number(...)` continua gravando número); só o formato de exibição muda. */}
                     <MoneyInput
                       className="ml-auto h-8 w-28 text-right tabular-nums"
-                      placeholder="0,00"
+                      placeholder="ex. 0,00"
                       value={c.valor || ""}
                       disabled={!custosBom.editavel}
                       onChange={(e) => patchCusto(i, { valor: Number(e.target.value) || 0 })}
