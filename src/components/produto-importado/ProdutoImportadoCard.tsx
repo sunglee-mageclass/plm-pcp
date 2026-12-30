@@ -813,7 +813,7 @@ export function ProdutoImportadoCard({
                     <NumberInput
                       integer
                       blankZero
-                      placeholder="0"
+                      placeholder="ex. 0"
                       data-colab-path={cp("qtd-total")}
                       className="h-8 w-28"
                       disabled={lacrado || gradeOc}
@@ -931,7 +931,7 @@ export function ProdutoImportadoCard({
                       só a previsão de valor/moeda/cotação. */}
                   <div className="flex items-center gap-3">
                     <Label className="w-[150px] shrink-0 text-sm">Valor unit. ({simboloMoeda(draft.moeda_compra)})</Label>
-                    <NumberInput blankZero data-colab-path={cp("valor-m1")} className="flex-1" placeholder="0,00" value={draft.valor_unitario_m1} onChange={(e) => onChange({ valor_unitario_m1: Number(e.target.value) || 0 })} />
+                    <NumberInput blankZero data-colab-path={cp("valor-m1")} className="flex-1" placeholder="ex. 0,00" value={draft.valor_unitario_m1} onChange={(e) => onChange({ valor_unitario_m1: Number(e.target.value) || 0 })} />
                   </div>
                   <div className="flex items-center gap-3">
                     <Label className="w-[150px] shrink-0 text-sm">Moeda de compra</Label>
@@ -947,7 +947,7 @@ export function ProdutoImportadoCard({
                   </div>
                   <div className="flex items-center gap-3">
                     <Label className="w-[150px] shrink-0 text-sm">Cotação de ref.</Label>
-                    <NumberInput blankZero data-colab-path={cp("cotacao-ref")} className="flex-1" placeholder="0,00" value={draft.cotacao_ref} onChange={(e) => onChange({ cotacao_ref: Number(e.target.value) || 0 })}
+                    <NumberInput blankZero data-colab-path={cp("cotacao-ref")} className="flex-1" placeholder="ex. 0,00" value={draft.cotacao_ref} onChange={(e) => onChange({ cotacao_ref: Number(e.target.value) || 0 })}
                       onBlur={() => {
                         // P-207 A (L8): ao sair do campo (valor FINAL, não a cada tecla), as etapas de mercadoria ainda
                         // SEM cotação (0) recebem a referência; etapa com cotação própria não muda.
@@ -976,11 +976,11 @@ export function ProdutoImportadoCard({
                 <div className="max-w-sm space-y-2 rounded-md border p-3">
                   <div className="flex items-center gap-3">
                     <Label className="w-[150px] shrink-0 text-sm">Peso (kg)</Label>
-                    <NumberInput blankZero data-colab-path={cp("peso-kg")} className="flex-1" placeholder="0,00" value={draft.peso_kg} onChange={(e) => onChange({ peso_kg: Number(e.target.value) || 0 })} />
+                    <NumberInput blankZero data-colab-path={cp("peso-kg")} className="flex-1" placeholder="ex. 0,00" value={draft.peso_kg} onChange={(e) => onChange({ peso_kg: Number(e.target.value) || 0 })} />
                   </div>
                   <div className="flex items-center gap-3">
                     <Label className="w-[150px] shrink-0 text-sm">Transporte ({simboloMoeda(moedaExibicaoM2)}/kg)</Label>
-                    <NumberInput blankZero data-colab-path={cp("transporte")} className="flex-1" placeholder="0,00" value={draft.transporte_m2} onChange={(e) => onChange({ transporte_m2: Number(e.target.value) || 0 })} />
+                    <NumberInput blankZero data-colab-path={cp("transporte")} className="flex-1" placeholder="ex. 0,00" value={draft.transporte_m2} onChange={(e) => onChange({ transporte_m2: Number(e.target.value) || 0 })} />
                   </div>
                 </div>
                 <InfoStrip className="mt-3" itens={[
@@ -1003,7 +1003,7 @@ export function ProdutoImportadoCard({
                 <div className="space-y-3">
                   <div className="flex max-w-sm items-center gap-3 rounded-md border p-3">
                     <Label className="w-[150px] shrink-0 text-sm">Desconto (%)</Label>
-                    <NumberInput blankZero placeholder="0" data-colab-path={cp("desconto")} className="flex-1" value={draft.desconto_pct} onChange={(e) => onChange({ desconto_pct: Math.max(0, Number(e.target.value) || 0) })} />
+                    <NumberInput blankZero placeholder="ex. 0" data-colab-path={cp("desconto")} className="flex-1" value={draft.desconto_pct} onChange={(e) => onChange({ desconto_pct: Math.max(0, Number(e.target.value) || 0) })} />
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -1024,7 +1024,7 @@ export function ProdutoImportadoCard({
                           </SelectContent>
                         </Select>
                         <div className="flex items-center gap-1">
-                          <NumberInput blankZero placeholder="0" data-colab-path={cp(`etapa-pct:${e.ordem}`)} className="h-8 w-16 text-center" value={e.percentual} onChange={(ev) => setEtapa(e.ordem, { percentual: Math.max(0, Number(ev.target.value) || 0) })} />
+                          <NumberInput blankZero placeholder="ex. 0" data-colab-path={cp(`etapa-pct:${e.ordem}`)} className="h-8 w-16 text-center" value={e.percentual} onChange={(ev) => setEtapa(e.ordem, { percentual: Math.max(0, Number(ev.target.value) || 0) })} />
                           <span className="text-xs text-muted-foreground">%</span>
                         </div>
                         <DateField className="w-36 max-md:w-full" data-colab-path={cp(`etapa-venc:${e.ordem}`)} value={e.data_vencimento ?? ""} onChange={(ev) => setEtapa(e.ordem, { data_vencimento: ev.target.value || null })} />
@@ -1032,7 +1032,7 @@ export function ProdutoImportadoCard({
                           <span className="text-xs text-muted-foreground">cotação</span>
                           <NumberInput
                             blankZero
-                            placeholder="0,00"
+                            placeholder="ex. 0,00"
                             data-colab-path={cp(`etapa-cot:${e.ordem}`)}
                             className={`h-8 w-20 text-center ${etapaSemCotacao(e, draft.valor_unitario_m1) ? "border-destructive" : ""}`}
                             title={e.base === "frete" ? "Deixe 1 se o frete já está em R$" : undefined}
@@ -1110,7 +1110,7 @@ export function ProdutoImportadoCard({
                     </div>
                     <div className="flex items-center gap-3">
                       <Label className="w-[150px] shrink-0 text-sm">Cotação {simboloMoeda(moedaExibicaoM2)}→R$</Label>
-                      <NumberInput blankZero data-colab-path={cp("cotacao-final")} className="flex-1" placeholder="0,00" value={draft.cotacao_final} onChange={(e) => onChange({ cotacao_final: Number(e.target.value) || 0 })} />
+                      <NumberInput blankZero data-colab-path={cp("cotacao-final")} className="flex-1" placeholder="ex. 0,00" value={draft.cotacao_final} onChange={(e) => onChange({ cotacao_final: Number(e.target.value) || 0 })} />
                     </div>
                     <div className="flex items-center gap-3">
                       <Label className="w-[150px] shrink-0 text-sm">Markup atacado</Label>
@@ -1118,7 +1118,7 @@ export function ProdutoImportadoCard({
                       <div className="relative flex-1">
                         <NumberInput
                           blankZero
-                          placeholder="2,50"
+                          placeholder="ex. 2,50"
                           data-colab-path={cp("markup-atacado")}
                           className="pr-6"
                           // M-4 (Fix round 1): mostra o markup GRAVADO ou, com preço fixo, o DERIVADO (preço÷base) —
@@ -1138,7 +1138,7 @@ export function ProdutoImportadoCard({
                       <div className="relative flex-1">
                         <NumberInput
                           blankZero
-                          placeholder="2,50"
+                          placeholder="ex. 2,50"
                           data-colab-path={cp("markup-varejo")}
                           className="pr-6"
                           value={markupVarejoExibido(draft, baseImp) ?? 0}
@@ -1166,7 +1166,7 @@ export function ProdutoImportadoCard({
                         fixedDecimals
                         data-colab-path={cp("preco-atacado-fixo")}
                         value={precos.atacado > 0 ? precos.atacado : ""}
-                        placeholder="0,00"
+                        placeholder="ex. 0,00"
                         disabled={!editaAtacado}
                         onChange={(e) => {
                           const n = Number(e.target.value) || 0;
@@ -1183,7 +1183,7 @@ export function ProdutoImportadoCard({
                         fixedDecimals
                         data-colab-path={cp("preco-varejo-fixo")}
                         value={precos.varejo > 0 ? precos.varejo : ""}
-                        placeholder="0,00"
+                        placeholder="ex. 0,00"
                         disabled={travaIntegracao.has("preco_venda") || !editaVarejo}
                         onChange={(e) => {
                           const n = Number(e.target.value) || 0;
