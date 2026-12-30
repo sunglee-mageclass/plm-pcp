@@ -98,10 +98,11 @@ beforeEach(() => {
 });
 
 describe("Exportar Produto › Movimentações (nível 4 + resumo SKU)", () => {
-  it("driver oferece níveis 1, 2 e 4 (preserva 3 oculto) e aba 'Movimentações'", () => {
-    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "4"]);
+  it("driver oferece níveis 1, 2, 4 e 5 (preserva 3 oculto) e aba 'Movimentações' (o 5, SLA por etapa, é da Task 6 do pós-F)", () => {
+    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "4", "5"]);
     expect(NIVEIS_PRODUTO[2].rotulo).toBe("4. Movimentações");
-    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "4": "Movimentações" });
+    expect(NIVEIS_PRODUTO[3].rotulo).toBe("5. SLA por etapa");
+    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "4": "Movimentações", "5": "SLA por etapa" });
     expect(driverProduto.niveis).toBe(NIVEIS_PRODUTO);
     expect(driverProduto.nomeAba).toBe(NOME_ABA_PRODUTO);
   });

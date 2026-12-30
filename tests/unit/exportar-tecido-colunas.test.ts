@@ -627,13 +627,13 @@ describe("Nº do pedido: o aviso da prévia", () => {
     expect(avisoPrevia()).toBeNull();
   });
 
-  it("no modo por mês o Nº do pedido vale (é o do mês) e não tem aviso próprio — nem com os 2 níveis, onde a aba “Cabeçalho” mostra o que o servidor manda", async () => {
+  it("no modo por mês o Nº do pedido vale em “Até variante” (é o do mês) e não avisa; com os 2 níveis a aba “Cabeçalho” sai em branco nessa coluna — e a prévia avisa que só vale em “Até variante”", async () => {
     await previaComPedido(["nome", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["2"]);
     expect(avisoPrevia()).toBeNull();
     desmontarTudo();
     localStorage.clear();
     await previaComPedido(["nome", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["1", "2"]);
-    expect(avisoPrevia()).toBeNull();
+    expect(avisoPrevia()).toBe(AVISO_PEDIDO_NIVEL);
   });
 
   it("modo por pedido (sem Mês/Ano) com os 2 níveis: na aba “Cabeçalho” a coluna é sempre vazia — avisa que só vale em “Até variante”", async () => {
@@ -726,14 +726,17 @@ describe("textos do Configurar (os 2 que o T6 deixou desatualizados)", () => {
     expect(descricao()).toMatch(/4\. Arquivo/);
   });
 
-  it("Tecido (sem seção '4. Arquivo' nem Destacar): nada disso aparece nos textos — e a dica avisa que, no tecido por mês, cor e negrito só existem no Excel (1 nível = CSV sem cor)", async () => {
+  it("Tecido (sem seção '4. Arquivo' nem Destacar): nada disso aparece nos textos — e a dica diz que o tecido por mês sai em 1 linha por variante e mês, sem total nem cor (1 nível = CSV com as mesmas linhas)", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
     expect(Array.from(d.querySelectorAll("h2")).map((h) => h.textContent)).not.toContain("4. Arquivo");
     expect(dicaFormato()).toMatch(/Um nível gera um arquivo CSV/);
     expect(dicaFormato()).toMatch(/Tecido por mês/);
-    expect(dicaFormato()).toMatch(/cor e o negrito só existem no Excel/);
-    expect(dicaFormato()).toMatch(/sem cor/);
+    expect(dicaFormato()).toMatch(/1 linha por variante e mês/);
+    expect(dicaFormato()).toMatch(/sem linhas de total nem cor/);
+    expect(dicaFormato()).toMatch(/com um nível só sai em CSV, com as mesmas linhas/);
+    // a frase antiga (cor e negrito só no Excel) saiu: não há mais cor nem negrito no tecido por mês
+    expect(dicaFormato()).not.toMatch(/negrito/);
     expect(dicaFormato()).not.toMatch(/Destacar/);
     expect(descricao()).toMatch(/Tipo, recorte, níveis e colunas/);
     expect(descricao()).not.toMatch(/4\. Arquivo/);

@@ -454,8 +454,10 @@ export const DASHBOARD_DADOS_ABAS: Record<string, string[]> = {
 
 // Hint opcional (I-1) exibido junto à linha-aba "Leadtime" nos dois editores: a mesma permissão
 // também libera os números de leadtime mostrados dentro da aba Desenvolvimento (RPC compartilhada
-// `dashboard_leadtime`/`dashboard_leadtime_itens`), não só a aba Leadtime em si.
-export const DASHBOARD_LEADTIME_HINT = "também libera os números de leadtime da aba Desenvolvimento";
+// `dashboard_leadtime`/`dashboard_leadtime_itens`), não só a aba Leadtime em si. Pós-F (Task 6): o Exportar › Produto › nível "SLA por etapa" lê os MESMOS números pela RPC
+// `exportar_sla_etapas`, que só pede a permissão `exportar_dados` (decisão Q1): o hint avisa quem concede a permissão do Leadtime e quem concede a do Exportar.
+export const DASHBOARD_LEADTIME_HINT =
+  "também libera os números de leadtime da aba Desenvolvimento. Quem pode exportar dados também recebe esses números no nível “SLA por etapa” do Exportar, mesmo sem esta permissão";
 /** Hint da linha-aba Relatórios: custo/preço continuam nas chaves próprias (o relatório mostra vazio sem elas). */
 export const DASHBOARD_RELATORIOS_HINT = "custo e preço só aparecem para quem tem as permissões deles";
 

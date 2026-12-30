@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// Exportar dados — prévia com UMA ABA POR NÍVEL + colunas PRÓPRIAS do nível marcadas ao ligá-lo (pos-f, Task 2).
+// Exportar dados — prévia com UMA ABA POR NÍVEL + colunas PRÓPRIAS do nível marcadas ao ligá-lo (pos-f, Task 2; o nível "5. SLA por etapa" e os menores da Task 2 na Task 6).
 // Parte 1: funções puras de `@/lib/exportar/previa-abas` e a marca `marcaColunasProprias` do driver Produto.
 // Parte 2: a tela (`ExportarDados`): abas da prévia, aviso "nenhuma coluna do nível marcada" e marcação no mesmo clique ao ligar o nível. Sem JSX (arquivo .ts).
+// Parte 3 (Task 6): o nível 5 pela tela (marcar, aviso, preferência antiga, Visão Geral), a escolha da aba que se esquece ao desmarcar o nível e o "Carregando…" da resposta antiga.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,6 +30,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 vi.mock("@/lib/integracao/export", () => ({ baixarExport: vi.fn(() => true) }));
 
 import { CAMPOS_EXPORT, type CampoExport } from "@/lib/integracao/campos-export";
+import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { NIVEIS_PRODUTO } from "@/components/exportar/drivers/produto";
 import { ExportarDados } from "@/components/exportar/ExportarDados";
 import {
@@ -39,6 +41,7 @@ import {
 } from "@/lib/exportar/previa-abas";
 
 const MOV = ["mov_etapa", "mov_entrou_em", "mov_saiu_em", "mov_dias", "mov_quem_moveu", "mov_tipo", "mov_em_aberto"];
+const SLA7 = ["sla_etapa_dias", "sla_etapa_ideal", "sla_etapa_desvio", "sla_total_dias", "sla_total_dias_com_prazo", "sla_total_ideal", "sla_total_desvio"];
 
 describe("nivelDaPrevia — a aba escolhida, se ainda marcada; senão o primeiro marcado", () => {
   it("sem aba escolhida = o primeiro nível marcado", () => {
@@ -124,10 +127,32 @@ describe("nivelSemColunaPropria — o nível tem colunas próprias e nenhuma est
   });
 });
 
-describe("driver Produto — `marcaColunasProprias` só no nível 4", () => {
-  it("o nível 4 marca as próprias; 1 e 2 não", () => {
+describe("driver Produto — `marcaColunasProprias` nos níveis 4 e 5", () => {
+  it("os níveis 4 e 5 marcam as próprias; 1 e 2 não", () => {
     const por = Object.fromEntries(NIVEIS_PRODUTO.map((n) => [n.valor, n.marcaColunasProprias === true]));
-    expect(por).toEqual({ "1": false, "2": false, "4": true });
+    expect(por).toEqual({ "1": false, "2": false, "4": true, "5": true });
+  });
+});
+
+describe("marcacaoAoLigarNivel — com a marcação VAZIA entram também o Nome e a REF / SKU (Ruling da Task 2)", () => {
+  const cat = catalogoDoTipo("produto");
+  it("pref vazia + nível 4: nome, ref_sku e as 7 mov_*, nessa ordem", () => {
+    expect(marcacaoAoLigarNivel([], cat, "4")).toEqual(["nome", "ref_sku", ...MOV]);
+  });
+  it("pref vazia + nível 5: nome, ref_sku e as 7 do SLA", () => {
+    expect(marcacaoAoLigarNivel([], cat, "5")).toEqual(["nome", "ref_sku", ...SLA7]);
+  });
+  it("pref com qualquer coluna: nada de identificação a mais (a pessoa já escolheu)", () => {
+    expect(marcacaoAoLigarNivel(["cor_base"], cat, "5")).toEqual(["cor_base", ...SLA7]);
+  });
+  it("catálogo sem Nome nem REF / SKU (fixture) ou nível sem coluna própria: não inventa coluna", () => {
+    const fixture: CampoExport[] = [{ key: "a", rotulo: "A", soVariante: false, niveis: ["9"] }];
+    expect(marcacaoAoLigarNivel([], fixture, "9")).toEqual(["a"]);
+    expect(marcacaoAoLigarNivel([], CAMPOS_EXPORT, "9")).toEqual([]); // nível sem coluna própria não marca nada, nem a identificação
+  });
+  it("não repete: o nome que já está no catálogo próprio nunca aparece 2 vezes", () => {
+    const r = marcacaoAoLigarNivel([], cat, "4");
+    expect(new Set(r).size).toBe(r.length);
   });
 });
 
@@ -390,5 +415,188 @@ describe("Exportar › colunas próprias do nível", () => {
     expect(lerPref("niveis")).toEqual(["1", "2"]);
     expect(lerPref("colunas")).toEqual(["nome"]);
     expect(abaAtiva(c)).toBe("SKU"); // só o nível com colunas próprias leva a aba
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Parte 3 (Task 6) — o nível "5. SLA por etapa" pela tela, a aba que se esquece e o "Carregando…" da resposta antiga
+// ---------------------------------------------------------------------------------------------------------------------
+const SLA_LOJA = {
+  etapas: [
+    { etapa: "planejamento", tipo: "macro", label: "Planejamento", idealDias: 7 },
+    { etapa: "servicos", tipo: "macro", label: "Tempo em produção", idealDias: 7 },
+  ],
+  kanbanOrder: null,
+  slaServico: "servicos",
+  itens: [{ modelo_id: "m1", ref: "R-1", nome: "Vestido A", sub1_sla: 10, duracoes: { planejamento: 3, servicos: 12 } }],
+};
+/** Servidor de mentira COM o SLA da loja; `atrasar` segura a resposta do SLA até `liberarSla()` (a consulta fica pendente). */
+let liberarSla: (() => void) | null = null;
+function respostasComSla(atrasar = false) {
+  respostasProduto();
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
+    if (nome === "exportar_sla_etapas") {
+      if (atrasar) await new Promise<void>((r) => { liberarSla = r; });
+      return { data: SLA_LOJA, error: null };
+    }
+    return base(nome, args);
+  });
+}
+const chamadasSla = () => rpc.mock.calls.filter((a) => a[0] === "exportar_sla_etapas");
+/** O servidor NUNCA pode ver o nível "5" nem uma chave de SLA (Review Focus 3): confere TODAS as chamadas a `exportar_produtos`. */
+function servidorNuncaViuSla() {
+  const todas = chamadasProduto();
+  expect(todas.length).toBeGreaterThan(0);
+  for (const ch of todas) {
+    expect(ch._niveis as string[], JSON.stringify(ch)).not.toContain("5");
+    for (const k of ch._campos as string[]) expect(k.startsWith("sla_"), k).toBe(false);
+  }
+}
+
+describe("Exportar › nível 5 «SLA por etapa» pela tela", () => {
+  beforeEach(() => { respostasComSla(); });
+
+  it("MARCAR o nível 5 com a marcação de colunas VAZIA marca Nome, REF / SKU e as 7 do SLA no mesmo clique, leva a aba e a prévia mostra as colunas por etapa", async () => {
+    semear("colecao", ["Verão"]);
+    semear("niveis", ["1"]);
+    const c = await montar();
+    await abrirConfig(c);
+    await clicar(caixaNivel("5"));
+    expect(lerPref("niveis")).toEqual(["1", "5"]);
+    expect(lerPref("colunas")).toEqual(["nome", "ref_sku", ...SLA7]);
+    expect(nomesDasAbas(c)).toEqual(["SKU", "SLA por etapa"]);
+    expect(abaAtiva(c)).toBe("SLA por etapa");
+    expect(aviso(c)).toBeNull();
+    const cab = cabecalhos(c);
+    for (const t of ["Nome", "REF / SKU", "Planejamento — dias", "Planejamento — SLA ideal", "Planejamento — desvio", "Tempo em produção — dias", "Total (dias) — todas as etapas", "SLA total (dias)", "Desvio total (dias)"]) {
+      expect(cab, t).toContain(t);
+    }
+    expect(cab).not.toContain("Dias em cada etapa"); // o mestre nunca é coluna
+    expect(c.textContent).toContain("Vestido A");
+    expect(linhaMostrando(c)).toContain("linhas do nível “5. SLA por etapa”");
+    // a aba SKU não leva nada de SLA
+    await escolherAba(c, "SKU");
+    expect(cabecalhos(c)).not.toContain("Planejamento — dias");
+    servidorNuncaViuSla();
+    expect(chamadasSla()).toHaveLength(1); // trocar de aba e de coluna não repete a leitura do SLA
+  });
+
+  it("preferência ANTIGA (nível 5 marcado sem nenhuma coluna de SLA): a aba avisa, o botão marca as 7, e o servidor nunca vê o nível 5 nem chave de SLA", async () => {
+    semearProduto(["nome"], ["1", "5"]);
+    const c = await montar();
+    await escolherAba(c, "SLA por etapa");
+    const av = aviso(c);
+    expect(av).toBeTruthy();
+    expect(av!.textContent).toContain("Nenhuma coluna de “5. SLA por etapa” está marcada.");
+    servidorNuncaViuSla();
+    await clicar(botaoPorTexto(av as HTMLElement, /marcar as colunas deste nível/i));
+    expect(lerPref("colunas")).toEqual(["nome", ...SLA7]);
+    expect(aviso(c)).toBeNull();
+    expect(cabecalhos(c)).toContain("Planejamento — dias");
+    servidorNuncaViuSla();
+  });
+
+  it("a etiqueta nova aparece na lista de colunas (só SLA por etapa) e na legenda", async () => {
+    semearProduto(["nome", ...SLA7], ["1", "5"]);
+    const c = await montar();
+    await abrirConfig(c);
+    for (const k of SLA7) expect(document.body.querySelector(`[data-testid="etiqueta-${k}"]`)?.textContent, k).toBe("só SLA por etapa");
+    expect(document.body.textContent).toContain("só no SLA por etapa");
+    expect(document.body.textContent).toContain("5. SLA por etapa");
+    expect(document.body.textContent).toContain("1 linha por produto; para cada etapa, os dias, o SLA ideal e o desvio");
+    // a dica sob os níveis fala em "dois ou mais níveis" (com 4 níveis "dois ou três" ficou errado)
+    expect(document.body.querySelector('[data-testid="dica-formato-arquivo"]')?.textContent).toContain("dois ou mais níveis geram");
+    void c;
+  });
+
+  it("Visão Geral com preferência antiga do nível 5: só os níveis 1 e 2 existem; nenhuma consulta de SLA; o servidor recebe nível 1 e só as colunas dele", async () => {
+    semearProduto(["nome", "sla_total_dias", ...MOV], ["5"]);
+    const c = await montar("visao-geral");
+    expect(tablist(c)).toBeNull();
+    expect(chamadasSla()).toHaveLength(0);
+    const ch = chamadasProduto();
+    expect(ch.length).toBeGreaterThan(0);
+    for (const x of ch) {
+      expect(x._niveis).toEqual(["1"]);
+      expect(x._campos).toEqual(["nome"]);
+    }
+    await abrirConfig(c);
+    expect(caixaNivel("1")).toBeTruthy();
+    expect(caixaNivel("2")).toBeTruthy();
+    expect(caixaNivel("4")).toBeNull();
+    expect(caixaNivel("5")).toBeNull();
+  });
+
+  it("com o nível 5 e o servidor de SLA fora do ar: a prévia mostra o erro em português (e oferece tentar de novo), sem cache da falha", async () => {
+    semearProduto(["nome", ...SLA7], ["5"]);
+    rpc.mockReset();
+    respostasProduto();
+    const base = rpc.getMockImplementation()!;
+    let falhar = true;
+    rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
+      if (nome === "exportar_sla_etapas") return falhar ? { data: { foo: 1 }, error: null } : { data: SLA_LOJA, error: null };
+      return base(nome, args);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = await montar();
+    // a prévia tenta 1 vez de novo antes de desistir (1 s de espera do React Query): espera o erro aparecer
+    for (let i = 0; i < 30 && !(c.textContent ?? "").includes("Não foi possível ler o SLA por etapa."); i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    }
+    expect(c.textContent).toContain("Não foi possível ler o SLA por etapa.");
+    falhar = false;
+    await clicar(botaoPorTexto(c, /tentar de novo/i));
+    expect(c.textContent).toContain("Vestido A");
+    expect(cabecalhos(c)).toContain("Planejamento — dias");
+  });
+});
+
+describe("Exportar › a aba escolhida é esquecida ao desmarcar o nível dela (menor da Task 2)", () => {
+  it("desmarcar o nível da aba escolhida e marcá-lo de novo NÃO pula de volta para a aba velha: fica na primeira", async () => {
+    semearProduto(["nome"], ["1", "2"]);
+    const c = await montar();
+    await escolherAba(c, "Até cor");
+    expect(abaAtiva(c)).toBe("Até cor");
+    await abrirConfig(c);
+    await clicar(caixaNivel("2")); // desmarca
+    expect(tablist(c)).toBeNull();
+    await clicar(caixaNivel("2")); // marca de novo (nível sem colunas próprias: não leva a aba)
+    expect(nomesDasAbas(c)).toEqual(["SKU", "Até cor"]);
+    expect(abaAtiva(c)).toBe("SKU");
+  });
+});
+
+describe("Exportar › marcou um nível novo e a resposta anterior ainda está na tela", () => {
+  it("enquanto o nível 5 carrega a prévia diz «Carregando a prévia…» (a resposta velha não tem as linhas dele) e depois mostra a tabela", async () => {
+    respostasComSla(true);
+    semear("colecao", ["Verão"]);
+    semear("colunas", ["nome"]);
+    semear("niveis", ["1"]);
+    const c = await montar();
+    expect(c.textContent).toContain("Vestido A");
+    await abrirConfig(c);
+    await clicar(caixaNivel("5"));
+    // a consulta nova espera o SLA da loja; a tela ainda guarda a resposta antiga (sem o nível 5): nada de tabela vazia
+    expect(c.textContent).toContain("Carregando a prévia…");
+    expect(c.querySelector("table")).toBeNull();
+    expect(liberarSla).toBeTruthy();
+    await act(async () => { liberarSla!(); });
+    await folgar(6);
+    expect(c.textContent).not.toContain("Carregando a prévia…");
+    expect(abaAtiva(c)).toBe("SLA por etapa");
+    expect(cabecalhos(c)).toContain("Planejamento — dias");
+  });
+
+  it("trocar de PÁGINA (a resposta velha TEM o nível) continua mostrando a tabela antiga, sem piscar «Carregando…»", async () => {
+    // o nível 1 já existe na resposta anterior: só o nível recém-marcado que falta na resposta velha mostra «Carregando…»
+    respostasComSla();
+    semearProduto(["nome"], ["1", "2"]);
+    const c = await montar();
+    expect(c.textContent).toContain("Vestido A");
+    await abrirConfig(c);
+    await clicar(caixaNivel("2")); // desmarca o 2: a resposta anterior tem o nível 1, que é o que a prévia mostra
+    expect(c.textContent).not.toContain("Carregando a prévia…");
+    expect(c.textContent).toContain("Vestido A");
   });
 });

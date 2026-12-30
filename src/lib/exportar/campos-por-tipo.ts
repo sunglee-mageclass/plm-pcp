@@ -12,6 +12,7 @@
 import {
   CAMPOS_EXPORT, type CampoExport,
 } from "@/lib/integracao/campos-export";
+import { CAMPOS_SLA_ETAPA } from "@/lib/exportar/sla-etapas";
 
 export type { CampoExport };
 export type TipoExport = "produto" | "tecido" | "aviamento" | "insumo";
@@ -116,8 +117,15 @@ const POR_TIPO: Record<Exclude<TipoExport, "produto">, readonly CampoExport[]> =
   tecido: CAMPOS_TECIDO, aviamento: CAMPOS_AVIAMENTO, insumo: CAMPOS_INSUMO,
 };
 
+/**
+ * Catálogo do PRODUTO na tela = os campos que o servidor conhece (`CAMPOS_EXPORT`, que NÃO muda: o anti-drift com o `v_catalogo` do banco segue valendo) + o grupo
+ * "SLA por etapa" (nível 5, pos-f), que NÃO vai ao servidor: o front o monta (`@/lib/exportar/sla-etapas`) e `exportar_produtos` nunca recebe essas chaves
+ * (`argsProdutoComSla`). Um objeto só (módulo), porque o driver do Produto usa este catálogo por identidade.
+ */
+const CAMPOS_PRODUTO_NA_TELA: readonly CampoExport[] = [...CAMPOS_EXPORT, ...CAMPOS_SLA_ETAPA];
+
 export function catalogoDoTipo(tipo: TipoExport): readonly CampoExport[] {
-  return tipo === "produto" ? CAMPOS_EXPORT : POR_TIPO[tipo];
+  return tipo === "produto" ? CAMPOS_PRODUTO_NA_TELA : POR_TIPO[tipo];
 }
 export function byKeyDoTipo(tipo: TipoExport): Map<string, CampoExport> {
   return new Map(catalogoDoTipo(tipo).map((c) => [c.key, c]));

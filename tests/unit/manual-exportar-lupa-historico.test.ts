@@ -80,7 +80,8 @@ describe("Manual — Exportar › Tecido: Tipo, por mês (1 linha por cor e mês
     expect(t()).toMatch(/uma linha por cor e mês, com todas as colunas preenchidas em todas as linhas/);
     expect(t()).toMatch(/sem a linha do tecido, sem a linha da cor e sem linhas de total/);
     expect(t()).toMatch(/Sem movimento/);
-    expect(t()).toMatch(/Cor sem nenhum movimento não some do arquivo/);
+    expect(t()).toMatch(/Cor sem movimento nas colunas marcadas não some do arquivo/);
+    expect(t()).not.toMatch(/Cor sem nenhum movimento/);
     // o texto antigo (linha de mês SOB a linha da cor) não existe mais
     expect(t()).not.toMatch(/logo abaixo da linha de cada cor, uma linha por mês/);
   });
@@ -177,10 +178,11 @@ describe("Manual — Exportar › Tecido: Tipo, por mês (1 linha por cor e mês
     expect(t()).toMatch(/a prévia avisa/);
   });
 
-  it("a prévia avisa: Estoque/CQ/Compras repetem em cada linha; Nº do pedido vazio fora do formato por mês (modo por pedido com o Cabeçalho marcado junto, sem Recebido/A receber); a Entrada sem o Nº do pedido; e o aviso antigo de cor/CSV/Cabeçalho saiu", () => {
+  it("a prévia avisa: Estoque/CQ/Compras repetem em cada linha; Nº do pedido vazio com o Cabeçalho marcado junto (nos dois formatos) ou sem Recebido/A receber; a Entrada sem o Nº do pedido; e o aviso antigo de cor/CSV/Cabeçalho saiu", () => {
     expect(t()).toMatch(/A prévia avisa disso quando alguma delas está marcada/);
     expect(t()).toMatch(/a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos/);
-    expect(t()).toMatch(/no modo por pedido \(sem Mês e Ano\), também quando o nível Cabeçalho está marcado junto, porque na aba “Cabeçalho” a coluna é sempre vazia/);
+    expect(t()).toMatch(/também quando o nível Cabeçalho está marcado junto \(no formato por mês ou no modo por pedido\), porque na aba “Cabeçalho” a coluna é sempre vazia/);
+    expect(t()).not.toMatch(/no modo por pedido \(sem Mês e Ano\), também quando o nível Cabeçalho/);
     expect(t()).toMatch(/A prévia avisa quando uma coluna de Entrada está marcada sem isso/);
     expect(t()).not.toMatch(/elas estão no nível “Até variante” do arquivo/);
     expect(t()).not.toMatch(/porque então a prévia mostra esse nível/);

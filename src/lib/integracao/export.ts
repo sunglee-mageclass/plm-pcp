@@ -8,6 +8,7 @@
 // COLUNAS DO ARQUIVO (Configurar guiado, dez/2026):
 // - As colunas DINÂMICAS de grade (`gplan__<tam>`/`greal__<tam>`) que o servidor expande dos 2 mestres vão no arquivo (não estão no catálogo, então o
 //   filtro `keysValidas` as descartava; a prévia sempre as mostrou). O cabeçalho é o mesmo da prévia (`rotuloDaColunaExport`: "M (plan)").
+//   O mesmo vale para as colunas por etapa do SLA (`sla__<etapa>__<parte>`, pos-f): só na aba do nível "5"; o cabeçalho vem de `opts.rotulos` (o driver devolve `rotulosExtras`).
 // - Cada aba/nível leva SÓ as colunas que valem para ELE (`colunasDoNivel` + `opts.catalogo`): a aba SKU sem Cor base/Shooting, a aba Até cor sem as
 //   4 de Serviço por linha — nada de coluna toda vazia numa aba. Aba que ficaria sem NENHUMA coluna é pulada. Sem `catalogo` (ex. Armário) as colunas
 //   são as mesmas em todas as abas, como sempre foi.
@@ -21,6 +22,7 @@
 import type * as XLSXTipos from "xlsx-js-style";
 import { ehColunaGradeDinamica, rotuloDaColunaExport } from "@/lib/exportar/grade-nivel";
 import { colunasDoNivel } from "@/lib/exportar/visibilidade";
+import { ehColunaSlaDinamica } from "@/lib/exportar/sla-etapas";
 import type { CampoExport } from "@/lib/integracao/campos-export";
 import { aplicarEstilos, type EstilosExport } from "@/lib/integracao/export-estilo";
 
@@ -93,8 +95,9 @@ export async function baixarExport(
     estilos?: EstilosExport; forcarXlsx?: boolean;
   },
 ): Promise<boolean> {
-  // Segurança: só colunas do catálogo (a RPC já valida; aqui é cinto-e-suspensório) + as dinâmicas de grade (o servidor as devolve no lugar dos mestres).
-  const colunas = dados.colunas.filter((k) => opts.keysValidas.has(k) || ehColunaGradeDinamica(k));
+  // Segurança: só colunas do catálogo (a RPC já valida; aqui é cinto-e-suspensório) + as dinâmicas de grade (o servidor as devolve no lugar dos mestres) + as dinâmicas
+  // por etapa do SLA (`sla__…`: o driver do Produto as monta para o nível 5; `colunasDoNivel` as deixa só nessa aba).
+  const colunas = dados.colunas.filter((k) => opts.keysValidas.has(k) || ehColunaGradeDinamica(k) || ehColunaSlaDinamica(k));
   const abas = Object.keys(opts.nomeAba)
     .filter((n) => niveisSel.includes(n) && dados.niveis[n])
     .map((n) => ({ nivel: n, colunas: opts.catalogo ? colunasDoNivel(colunas, n, opts.catalogo) : colunas }))

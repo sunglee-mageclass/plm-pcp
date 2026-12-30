@@ -91,12 +91,12 @@ describe("ExportarDados (corpo)", () => {
     expect(d.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThan(0);
   });
 
-  it("mostra as 67 colunas VISÍVEIS (as 69 do catálogo menos 'Tamanho' — nível que a tela não oferece — e 'Preço do conjunto' — recurso desligado) e os 3 níveis (SKU, Até cor, 4. Movimentações — sem 'Até tamanho'), todos desmarcados", async () => {
+  it("mostra as 74 colunas VISÍVEIS (as 76 do catálogo menos 'Tamanho' — nível que a tela não oferece — e 'Preço do conjunto' — recurso desligado) e os 4 níveis (SKU, Até cor, 4. Movimentações, 5. SLA por etapa — sem 'Até tamanho'), todos desmarcados", async () => {
     const d = await abrirConfig(await montar());
     // (o checkbox "Destacar em vermelho" da seção "4. Arquivo" é de outra seção: não é coluna nem nível)
     const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]:not(#exportar-destacar)')) as HTMLElement[];
-    // Sem nível marcado a lista é a UNIÃO dos níveis do driver: 69 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso `conjunto` desligado) = 67, + 3 caixas de nível.
-    expect(caixas.length).toBe(67 + 3);
+    // Sem nível marcado a lista é a UNIÃO dos níveis do driver: 69 do catálogo + 7 do SLA por etapa (nível 5) - tamanho (só nível 3) - preco_conjunto (recurso `conjunto` desligado) = 74, + 4 caixas de nível.
+    expect(caixas.length).toBe(74 + 4);
     expect(d.querySelector("#exportar-col-tamanho")).toBeNull();
     expect(d.querySelector("#exportar-col-preco_conjunto")).toBeNull();
     expect(d.textContent).not.toContain("Até tamanho");

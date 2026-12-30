@@ -68,9 +68,9 @@ export const AVISO_ENTRADA_SO_PEDIDO = "As colunas de Entrada só têm valor nas
 /**
  * Aviso(s) da prévia do tecido (puro; o driver o pluga em `avisoPrevia`). Vários podem valer juntos e saem em um texto só, na ordem abaixo. A porta não sabe QUAL aba a
  * prévia mostra (só as colunas e os níveis marcados), então cada aviso vale para a montagem inteira:
- * - MODO POR MÊS: só `AVISO_MES_VALORES_REPETIDOS`, e só quando alguma coluna de Estoque, CQ ou Compras (`COLUNAS_REPETIDAS_TECIDO`) está marcada. Não há mais cor, total,
- *   “CSV sem cor” nem “a prévia mostra o Cabeçalho” a explicar: a prévia tem uma aba por nível e a do nível 2 é o que o arquivo leva. Nesse modo o Nº do pedido vale (é o do mês)
- *   e não tem aviso próprio.
+ * - MODO POR MÊS: `AVISO_MES_VALORES_REPETIDOS`, e só quando alguma coluna de Estoque, CQ ou Compras (`COLUNAS_REPETIDAS_TECIDO`) está marcada. Não há mais cor, total,
+ *   “CSV sem cor” nem “a prévia mostra o Cabeçalho” a explicar: a prévia tem uma aba por nível e a do nível 2 é o que o arquivo leva. Nesse modo o Nº do pedido vale (é o do mês) em
+ *   “Até variante”; com o “Cabeçalho” marcado junto avisa `AVISO_PEDIDO_SO_NIVEL_2` (a aba do Cabeçalho sai com a coluna em branco).
  * - Nº DO PEDIDO marcado FORA do modo por mês: fora do modo por pedido, por que a coluna sairia vazia; DENTRO dele, com o “Cabeçalho” marcado, a prévia pode mostrar um nível em
  *   que a coluna é sempre vazia.
  * - ENTRADA (qualquer das 5 colunas `oc_entrada*`) marcada sem o Nº do pedido (fora do modo por pedido): sem os pedidos a coluna sairia vazia. Vale também no modo por mês.
@@ -81,7 +81,9 @@ export function avisoPreviaTecido(colunas: readonly string[], niveis: readonly s
   const partes: string[] = [];
   const porMes = modoPorMes(colunas, niveis);
   if (porMes && marcouRepetida(colunas)) partes.push(AVISO_MES_VALORES_REPETIDOS);
-  if (!porMes && marcou(colunas, "oc_numero_pedido")) {
+  if (marcou(colunas, "oc_numero_pedido")) {
+    // No modo por mês (nível 2 + Mês + Ano + medida) o Nº do pedido TEM valor na aba "Até variante" (é o do mês), então `modoPorPedido` também vale e o único aviso possível é o do
+    // "Cabeçalho" marcado junto: a aba dele não tem Nº do pedido, e a porta não sabe qual aba a prévia mostra (o texto vale para qualquer aba: o valor só existe no nível 2).
     if (!modoPorPedido(colunas, niveis)) {
       if (!niveis.includes("3")) partes.push(niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2);
     } else if (niveis.includes("1")) partes.push(AVISO_PEDIDO_SO_NIVEL_2);

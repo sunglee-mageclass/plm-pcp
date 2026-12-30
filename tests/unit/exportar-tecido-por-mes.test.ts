@@ -356,11 +356,14 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
     expect((avisoPreviaTecido as (...a: unknown[]) => string | null)([...MES, "est_fisico_m"], ["2"], { total: 80, limite: 50 })).toBe(AVISO_MES_VALORES_REPETIDOS);
   });
 
-  it("modo por mês + Nº do pedido: o Nº do pedido vale (é o do mês) e NÃO tem aviso, nem com os 2 níveis (a aba “Cabeçalho” mostra o que o servidor manda)", () => {
+  it("modo por mês + Nº do pedido: em “Até variante” ele vale (é o do mês) e NÃO tem aviso; com o “Cabeçalho” marcado junto avisa que só existe em “Até variante” (a aba do Cabeçalho sai em branco)", () => {
     const MES_PED = [...MES, "oc_numero_pedido"];
     expect(avisoPreviaTecido(MES_PED, ["2"])).toBeNull();
-    expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBeNull();
-    expect(avisoPreviaTecido([...MES_PED, "est_fisico_m"], ["1", "2"])).toBe(AVISO_MES_VALORES_REPETIDOS);
+    expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBe(AVISO_PEDIDO_SO_NIVEL_2);
+    // junto do aviso dos valores repetidos (na ordem: repetidos, depois o do pedido)
+    expect(avisoPreviaTecido([...MES_PED, "est_fisico_m"], ["1", "2"])).toBe(`${AVISO_MES_VALORES_REPETIDOS} ${AVISO_PEDIDO_SO_NIVEL_2}`);
+    // sem o Nº do pedido marcado, os 2 níveis não avisam nada do pedido
+    expect(avisoPreviaTecido(MES, ["1", "2"])).toBeNull();
   });
 
   it("(c) Nº do pedido no modo por pedido (sem Mês/Ano): só “Até variante” = sem aviso; com o “Cabeçalho” marcado também = avisa que só vale em “Até variante”", () => {
@@ -399,7 +402,8 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
 
   it("modo por mês + Entrada: com o Nº do pedido a Entrada vale (é a do mês) e não avisa; SEM o Nº do pedido avisa (as colunas viriam vazias)", () => {
     expect(avisoPreviaTecido([...MES, "oc_numero_pedido", "oc_entrada_colecao"], ["2"])).toBeNull();
-    expect(avisoPreviaTecido([...MES, "oc_numero_pedido", "oc_entrada_colecao"], ["1", "2"])).toBeNull();
+    // com o “Cabeçalho” marcado junto, a aba dele sai em branco no Nº do pedido: avisa (a Entrada só tem valor onde o Nº do pedido tem)
+    expect(avisoPreviaTecido([...MES, "oc_numero_pedido", "oc_entrada_colecao"], ["1", "2"])).toBe(AVISO_PEDIDO_SO_NIVEL_2);
     expect(avisoPreviaTecido([...MES, "oc_entrada_ano"], ["2"])).toBe(AVISO_ENTRADA_SO_PEDIDO);
     expect(avisoPreviaTecido([...MES, "oc_entrada_ano"], ["1", "2"])).toBe(AVISO_ENTRADA_SO_PEDIDO);
     // a ordem: o aviso dos valores repetidos abre o texto e o da Entrada fecha

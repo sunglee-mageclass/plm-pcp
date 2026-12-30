@@ -8,7 +8,7 @@
 //   (`camposVisiveis`; com 2 níveis = a união). Coluna que não vale fica OCULTA — nunca apagada: a pref `colunas` guarda a marcação e toda ação
 //   da tela (marcar, desmarcar, tudo, grupo) passa por `mesclarMarcacao`. O que vai para a RPC/prévia/arquivo (`colunasSel`) = marcadas ∩ visíveis.
 //   Cada coluna leva uma ETIQUETA de onde preenche (`etiquetaDaColuna`) e a dica sob os níveis lista o que só aparece no outro nível.
-// - Esta tela só tem o que é COMUM a todo tipo: seletor de TIPO, níveis, colunas (catálogo do tipo), prévia do menor nível e Baixar.
+// - Esta tela só tem o que é COMUM a todo tipo: seletor de TIPO, níveis, colunas (catálogo do tipo), prévia (uma aba por nível marcado, quando são 2 ou mais) e Baixar.
 //   O RECORTE (filtros) e a RPC de cada tipo moram no driver (`./drivers/<tipo>.tsx`, contrato em `./drivers/tipos.ts`).
 // - Tipo/colunas/níveis persistem POR USUÁRIO (`useUserPref("export", …)`). Todo valor é string[]: tipo = array de 1 elemento
 //   (vazio = "produto"), níveis = ["1","2"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
@@ -18,19 +18,23 @@
 //   ABA POR NÍVEL (pos-f, `@/lib/exportar/previa-abas`): no modo exportar com 2+ níveis marcados a prévia ganha uma aba por nível (rótulo = `driver.nomeAba`); o nível
 //   que ela mostra é a aba escolhida enquanto ainda está marcada, senão o PRIMEIRO marcado (`nivelDaPrevia`). Trocar de aba não consulta o servidor (a RPC já traz
 //   todos os níveis marcados). Com 1 nível, e na Visão Geral, não há abas.
-// - COLUNAS PRÓPRIAS DO NÍVEL (`NivelExport.marcaColunasProprias`, hoje o "4. Movimentações"): ao MARCAR o nível no modo exportar a tela marca, no MESMO clique, as colunas
-//   que só ele tem (`marcacaoAoLigarNivel`) e leva a aba para ele; já marcado e sem nenhuma delas marcada, a aba do nível avisa e oferece marcá-las
-//   (`nivelSemColunaPropria`). Desmarcar o nível NÃO desmarca coluna.
+// - COLUNAS PRÓPRIAS DO NÍVEL (`NivelExport.marcaColunasProprias`, hoje o "4. Movimentações" e o "5. SLA por etapa"): ao MARCAR o nível no modo exportar a tela marca, no MESMO clique, as
+//   colunas que só ele tem (`marcacaoAoLigarNivel`; com a marcação de colunas VAZIA marca também o Nome e a REF / SKU, senão a aba seria só passagens ou etapas sem dizer de que produto)
+//   e leva a aba para ele; já marcado e sem nenhuma delas marcada, a aba do nível avisa e oferece marcá-las (`nivelSemColunaPropria`). Desmarcar o nível NÃO desmarca coluna; se era a
+//   aba escolhida, a escolha é esquecida (marcar o nível de novo não pula de volta para ela sem querer). Enquanto a consulta de uma marcação nova carrega, a prévia ainda guarda a resposta
+//   anterior (`placeholderData`), que pode não ter o nível recém-marcado: nesse caso mostra "Carregando…" em vez de uma tabela vazia.
+// - NÍVEL "5. SLA por etapa" (só no Exportar, Produto): o driver monta as linhas e as colunas por etapa (`@/lib/exportar/sla-etapas`) e devolve também `rotulosExtras` (o cabeçalho delas); a tela
+//   os soma ao mapa de rótulos do tipo na prévia e no arquivo. A Visão Geral mantém só os níveis "1" e "2".
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`); o toast "Arquivo gerado" só
 //   aparece se o arquivo foi mesmo gerado. Entre a RPC e o arquivo o driver pode ter um `prepararArquivo` (busca o que falta, pluga estilos/extensão — o
 //   vermelho dos obrigatórios do produto): se ele falhar (`ArquivoNaoPreparadoError`) nada é baixado e o toast explica. As opções do arquivo do tipo
 //   (`opcoesArquivo`) moram na seção "4. Arquivo" do Configurar, só no modo exportar.
-// - Aviso da PRÉVIA do tipo (`recorte.avisoPrevia(colunas, níveis, previa)`, acima da tabela): o tecido por mês avisa que a cor do arquivo só existe no Excel (1 nível = CSV), que com os 2
-//   níveis a prévia mostra o “Cabeçalho”, que os totais dela são parciais quando ela é cortada (`previa.total > LIMITE_PREVIA`) e que o Nº do pedido, fora do nível "Até variante" (ou
-//   sem Recebido/A receber), sairia vazio. A tela só mostra o texto que o driver devolve.
-// - PORTA DA PRÉVIA (`recorte.linhasDaPrevia` / `recorte.destaqueLinha`): o tipo ajusta as linhas que a tabela mostra e quais ele destaca — o tecido por mês ACRESCENTA os subtotais por
-//   Tipo + o Total geral (pela mesma conta do arquivo; cinza claro + negrito). A tela não sabe de tecido: só aplica a porta. A contagem “Mostrando N … de M” segue sendo de ITENS do tipo
-//   (tecidos), nunca de linhas — as de mês, de pedido e de total não entram.
+// - Aviso da PRÉVIA do tipo (`recorte.avisoPrevia(colunas, níveis, previa)`, acima da tabela): o tecido por mês avisa que Estoque, CQ e Compras se repetem em cada linha (não somar) e que o
+//   Nº do pedido, fora do nível "Até variante" (ou sem Recebido/A receber), sairia vazio. A porta não sabe qual aba a prévia mostra: o aviso vale para a montagem inteira. A tela só mostra
+//   o texto que o driver devolve.
+// - PORTA DA PRÉVIA (`recorte.linhasDaPrevia` / `recorte.destaqueLinha`): o tipo ajusta as linhas que a tabela mostra e quais ele destaca — o tecido por mês ACHATA a aba “Até variante” em
+//   1 linha por variante e mês (pela mesma conta do arquivo; não há mais linha de total nem destaque). A tela não sabe de tecido: só aplica a porta. A contagem “Mostrando N … de M”
+//   segue sendo de ITENS do tipo (tecidos), nunca de linhas — as de mês e as de pedido não entram.
 // - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
 //   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
@@ -61,7 +65,7 @@ import { marcacaoAoLigarNivel, nivelDaPrevia, nivelSemColunaPropria } from "@/li
 import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
-import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_MOV, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
+import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_MOV, ETIQUETA_SO_SKU, ETIQUETA_SO_SLA, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
 import { misturaResumoEServico } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { aplicarEdicaoSuja, produtosComNcmInvalido } from "@/lib/exportar/sujas";
@@ -81,6 +85,12 @@ import { ArquivoNaoPreparadoError, TIPOS_EXPORT, tipoValido, type ArquivoPrepara
 
 /** Quantos ITENS a prévia traz (o limite da RPC conta itens do tipo, não linhas). */
 const LIMITE_PREVIA = 50;
+
+/** O mapa de rótulos do tipo + os que o driver trouxe na resposta (`rotulosExtras`: as colunas por etapa do SLA). Sem extras = o mesmo mapa (mesma identidade). */
+function comRotulosExtras(rotulos: Map<string, string>, extras?: Record<string, string>): Map<string, string> {
+  if (!extras || Object.keys(extras).length === 0) return rotulos;
+  return new Map([...rotulos, ...Object.entries(extras)]);
+}
 
 /** Um driver por tipo do seletor (o `Partial` fica: tipo sem driver mostra o aviso "ainda não está disponível"). */
 const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
@@ -211,9 +221,9 @@ function ExportarCorpo({
   const tenantId = useActiveTenantId();
   const fuso = useStoreTimezone();
   const { tipo, catalogo, prefScreen } = driver;
-  // Visão Geral é edição inline de produto: fica fixa nos níveis editáveis ("1" SKU e "2" Até cor) — nunca oferece "4" (Movimentações).
+  // Visão Geral é edição inline de produto: fica fixa nos níveis editáveis ("1" SKU e "2" Até cor) — nunca oferece os que só leem ("4" Movimentações, "5" SLA por etapa).
   const niveisDriver = useMemo(
-    () => (modo === "visao-geral" ? driver.niveis.filter((n) => n.valor !== "4") : driver.niveis),
+    () => (modo === "visao-geral" ? driver.niveis.filter((n) => n.valor === "1" || n.valor === "2") : driver.niveis),
     [driver.niveis, modo],
   );
 
@@ -325,7 +335,7 @@ function ExportarCorpo({
       // O driver prepara o arquivo (ex.: produto com "Destacar em vermelho" busca os obrigatórios da Integração): se falhar, lança e NADA é baixado.
       const prep: ArquivoPreparado = recorte.prepararArquivo ? await recorte.prepararArquivo({ dados, niveisSel, colunas: colunasSel }) : { dados };
       const gerou = await baixarExport(prep.dados, niveisSel, recorte.nomeBaseArquivo(fuso), {
-        rotulos,
+        rotulos: comRotulosExtras(rotulos, prep.dados.rotulosExtras), // + o cabeçalho das colunas que o driver montou (SLA por etapa)
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),
         catalogo, // cada aba leva só as colunas que valem para o nível dela
@@ -365,7 +375,11 @@ function ExportarCorpo({
       setAbaPrevia(valor);
     }
     if (marcar) set.add(valor);
-    else set.delete(valor);
+    else {
+      set.delete(valor);
+      // Desmarcou o nível da aba escolhida: esquece a escolha (a prévia já cai no primeiro marcado; sem isto, marcar o nível de novo pularia de volta para a aba velha).
+      if (abaPrevia === valor) setAbaPrevia(null);
+    }
     setNiveisPref(niveisDoDriver.filter((v) => set.has(v)));
   };
 
@@ -400,6 +414,10 @@ function ExportarCorpo({
 
   const baixarDesabilitado = !pronto || baixar.isPending;
   const previa = previaQ.data;
+  // Cabeçalhos da prévia: os do catálogo do tipo + os que o driver montou na resposta (colunas por etapa do SLA).
+  const rotulosPrevia = useMemo(() => comRotulosExtras(rotulos, previa?.rotulosExtras), [rotulos, previa?.rotulosExtras]);
+  // Marcou um nível novo e a consulta ainda carrega: a resposta anterior (`placeholderData`) não tem as linhas dele — não mostra uma tabela vazia como se fosse o resultado.
+  const previaSemONivel = previaQ.isPlaceholderData && !!nivelPrevia && !!previa && !(nivelPrevia in previa.niveis);
   const linhasDoNivel = previa && nivelPrevia ? (previa.niveis[nivelPrevia] ?? []) : [];
   // Porta do tipo: o tecido por mês acrescenta as linhas de total (a mesma conta do arquivo); sem porta, as linhas do servidor como vieram.
   const linhasPrevia = recorte.linhasDaPrevia && nivelPrevia
@@ -614,7 +632,7 @@ function ExportarCorpo({
               {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
             </Button>
           </div>
-        ) : !previa ? (
+        ) : !previa || previaSemONivel ? (
           <p className="text-sm text-muted-foreground">{modo === "exportar" ? "Carregando a prévia…" : "Carregando os dados…"}</p>
         ) : previa.total === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum {driver.item.um} neste recorte.</p>
@@ -673,7 +691,7 @@ function ExportarCorpo({
             <PreviaTabela
               colunas={colunasPrevia}
               linhas={linhasPrevia}
-              rotulos={rotulos}
+              rotulos={rotulosPrevia}
               // Base = a ordem EFETIVA de tudo o que tem lugar guardado: as marcadas (visíveis ou ocultas, na ordem do usuário/do catálogo) E as chaves que só
               // estão na pref `ordem` (coluna DESMARCADA que a pessoa pode remarcar depois e que volta ao lugar que tinha). `nova` só traz as visíveis.
               setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordenarColunas([...new Set([...colunasPref, ...ordemPref])], ordemPref, catalogoKeys), nova))}
@@ -750,9 +768,9 @@ function ExportarCorpo({
         </div>
         {modo === "exportar" && (
           <p className="text-xs text-muted-foreground" data-testid="dica-formato-arquivo">
-            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
+            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou mais níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
             {tipo === "produto" && " No Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel (.xlsx) mesmo com um nível só."}
-            {tipo === "tecido" && " No Tecido por mês (Mês, Ano e Recebido e/ou A receber), a cor e o negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor."}
+            {tipo === "tecido" && " No Tecido por mês (Mês, Ano e Recebido e/ou A receber), o arquivo traz 1 linha por variante e mês, sem linhas de total nem cor: com um nível só sai em CSV, com as mesmas linhas."}
           </p>
         )}
         {dicaNivel.length > 0 && (
@@ -788,6 +806,7 @@ function ExportarCorpo({
             {modo !== "visao-geral" && (
               <>
                 <EtiquetaBadge etiqueta={ETIQUETA_SO_MOV} /> <span>só nas movimentações</span>
+                <EtiquetaBadge etiqueta={ETIQUETA_SO_SLA} /> <span>só no SLA por etapa</span>
               </>
             )}
             <EtiquetaBadge etiqueta={ETIQUETA_SKU_E_COR} /> <span>nos dois</span>

@@ -204,6 +204,12 @@ describe("montarNivelSla — fixture do brief", () => {
       }
       expect(l).toMatchObject({ sla_total_dias: null, sla_total_dias_com_prazo: null, sla_total_ideal: null, sla_total_desvio: null });
     }
+    // Ruling T5-1: o "SLA ideal" CONTINUA aparecendo na etapa ainda não medida (é a meta da etapa, como no Dashboard); só dias, desvio e totais ficam vazios
+    for (const l of r.linhas.slice(1)) {
+      expect(l[dinamica("planejamento", "ideal")]).toBe(7);
+      expect(l[dinamica("kanban:prova", "ideal")]).toBe(5);
+      expect(l[dinamica("servicos", "ideal")]).toBe(7); // sem SLA da Subcategoria 1 no item: vale o ideal da etapa
+    }
   });
 
   it("linha do nível 1 sem _modelo_id é ignorada; _modelo_id repetido conta 1 vez (mesmo com id número e item com id texto)", () => {
@@ -220,11 +226,36 @@ describe("montarNivelSla — fixture do brief", () => {
     expect(r).toEqual({ linhas: [], colunasDinamicas: [], rotulos: {} });
   });
 
-  it("só entram os itens dos produtos do nível 1: etapa que só outro produto mediu não vira coluna", () => {
+  it("sem `itensParaColunas` só entram os itens dos produtos do nível 1: etapa que só outro produto mediu não vira coluna", () => {
     const fora: ItemLeadtimeRaw = { modelo_id: "mZ", nome: "Z", duracoes: { cq: 3, planejamento: 1 } };
     const etapas = [...ETAPAS, { etapa: "cq", tipo: "macro", label: "CQ", idealDias: 3 }];
     const r = montarNivelSla(N1, CAMPOS, dadosBase([ITEM_A, ITEM_B, fora], etapas));
     expect(r.colunasDinamicas.some((k) => k.includes("__cq__"))).toBe(false);
+  });
+
+  it("com `itensParaColunas` (a loja inteira) as colunas são FIXAS: a mesma lista para qualquer página, e as linhas e os totais não mudam (Ruling T5-2)", () => {
+    const fora: ItemLeadtimeRaw = { modelo_id: "mZ", nome: "Z", duracoes: { cq: 3, planejamento: 1 } };
+    const etapas = [...ETAPAS, { etapa: "cq", tipo: "macro", label: "CQ", idealDias: 3 }];
+    const dados = dadosBase([ITEM_A, ITEM_B, fora], etapas);
+    const pagina1 = montarNivelSla(N1, CAMPOS, dados, dados.itens);
+    const pagina2 = montarNivelSla([{ _modelo_id: "mZ", nome: "Z" }], CAMPOS, dados, dados.itens);
+    expect(pagina1.colunasDinamicas).toEqual(pagina2.colunasDinamicas);
+    expect(pagina1.rotulos).toEqual(pagina2.rotulos);
+    // o CQ só foi medido por Z, que não está na página 1: a coluna existe, vazia, e o produto A não muda
+    expect(pagina1.colunasDinamicas).toContain(dinamica("cq", "dias"));
+    expect(pagina1.linhas[0][dinamica("cq", "dias")]).toBeNull();
+    expect(pagina2.linhas[0][dinamica("cq", "dias")]).toBe(3);
+    // os números de A são os de antes (a conta de cada produto não depende de quem está na página)
+    const semParam = montarNivelSla(N1, CAMPOS, dadosBase());
+    expect(pagina1.linhas[0]).toMatchObject({ sla_total_dias: 24.2, sla_total_dias_com_prazo: 24.2, sla_total_ideal: 22, sla_total_desvio: 2.2 });
+    expect(pagina1.linhas[0][dinamica("kanban:prova", "desvio")]).toBe(semParam.linhas[0][dinamica("kanban:prova", "desvio")]);
+  });
+
+  it("`itensParaColunas` vazio (loja sem item) = nenhuma coluna por etapa, e o produto fica com os totais vazios", () => {
+    const r = montarNivelSla(N1, CAMPOS, dadosBase(), []);
+    expect(r.colunasDinamicas).toEqual([]);
+    expect(r.linhas.map((l) => l.nome)).toEqual(["A", "B", "C"]);
+    expect(r.linhas[0].sla_total_dias).toBeNull();
   });
 });
 

@@ -7,8 +7,10 @@
 // Os 3 campos "mestres" (`sla_etapa_dias|ideal|desvio`) não viram coluna: cada um se expande em uma coluna por etapa. Os 4 totais viram coluna comum.
 // Desvio total = `Total nas etapas com prazo − SLA total`: o `Total (dias)` conta também a etapa sem SLA (ex.: Compra), por isso ele sozinho não fecha com o desvio.
 //
-// ATENÇÃO (quem chama): as colunas por etapa saem dos itens dos produtos DESTA chamada. Chamar `montarNivelSla` por página ou por lote pode dar um conjunto de colunas
-// diferente em cada um; para um arquivo só, chame com todos os produtos de uma vez.
+// COLUNAS FIXAS POR ARQUIVO (Ruling T5-2, resolvido na Task 6): por padrão as colunas por etapa saem dos itens dos produtos DESTA chamada. Chamada por página da prévia ou por lote do
+// Baixar daria um conjunto de colunas diferente em cada uma. Por isso `montarNivelSla` aceita `itensParaColunas`: quem chama passa os itens da LOJA inteira (o que a RPC devolve) e as
+// colunas ficam as mesmas em toda página e no arquivo (como o Dashboard, que resolve as colunas sobre todos os itens do filtro); as LINHAS continuam só dos produtos da chamada.
+// Custo aceito: pode aparecer coluna sem nenhum valor (etapa que só outro produto da loja mediu).
 import type { CampoExport } from "@/lib/integracao/campos-export";
 import {
   calcularLinhasSla,
@@ -55,6 +57,9 @@ const TOTAIS: readonly { key: string; campo: "totalDias" | "totalDiasComSla" | "
   { key: "sla_total_ideal", campo: "totalSla" },
   { key: "sla_total_desvio", campo: "totalDesvio" },
 ];
+
+/** Os 4 totais, na ordem do catálogo (as chaves que viram coluna comum; os 3 primeiros campos do catálogo são os mestres, que expandem por etapa). */
+export const CHAVES_TOTAIS_SLA: readonly string[] = TOTAIS.map((t) => t.key);
 
 const ORIGENS: readonly Origem[] = ["interno", "revenda", "importado"];
 const PREFIXO_DINAMICA = "sla__";
@@ -118,11 +123,13 @@ function unirColunas(porOrigem: Record<Origem, EtapaSlaColuna[]>): EtapaSlaColun
  * Monta o nível 5: UMA linha por produto do nível 1 (a 1ª de cada `_modelo_id`; a coluna de serviço repete a linha do produto no nível 1), na ordem do nível 1, com as
  * chaves da linha dele + as colunas por etapa dos mestres marcados + os totais marcados. Produto sem item de SLA (card novo) fica na planilha com tudo `null`.
  * `campos` é a lista de chaves marcadas. Devolve também as chaves das colunas por etapa (na ordem: Planejamento, kanban, Compra, Serviços…) e o rótulo de cada uma.
+ * `itensParaColunas` (opcional): os itens sobre os quais as COLUNAS são resolvidas (a loja inteira, para colunas fixas por arquivo); sem ele, só os itens dos produtos da chamada.
  */
 export function montarNivelSla(
   linhasNivel1: readonly Linha[],
   campos: readonly string[],
   dados: DadosSlaEtapas,
+  itensParaColunas?: readonly ItemLeadtimeRaw[],
 ): { linhas: Linha[]; colunasDinamicas: string[]; rotulos: Record<string, string> } {
   // 1. produtos do nível 1, sem repetir; linha sem `_modelo_id` não é produto.
   const base: Linha[] = [];
@@ -142,7 +149,8 @@ export function montarNivelSla(
   const porProduto = new Map<string, LinhaProdutoSla>();
   for (const origem of ORIGENS) {
     const daOrigem = itens.filter((i) => (i.origem ?? "interno") === origem);
-    const colunas = resolverColunasEtapasSla(dados.etapas, daOrigem, { slaServico: dados.slaServico, kanbanOrder: dados.kanbanOrder, origem });
+    const paraColunas = itensParaColunas ? itensParaColunas.filter((i) => (i.origem ?? "interno") === origem) : daOrigem;
+    const colunas = resolverColunasEtapasSla(dados.etapas, paraColunas, { slaServico: dados.slaServico, kanbanOrder: dados.kanbanOrder, origem });
     porOrigem[origem] = colunas;
     for (const l of calcularLinhasSla(daOrigem, colunas)) if (!porProduto.has(l.modeloId)) porProduto.set(l.modeloId, l);
   }

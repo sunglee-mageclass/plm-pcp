@@ -6,6 +6,7 @@
  */
 
 import { ladoTamanho } from "@/lib/tamanho";
+import { ehColunaSlaDinamica } from "@/lib/exportar/sla-etapas";
 
 const PREFIXO_PLAN = "gplan__";
 const PREFIXO_REAL = "greal__";
@@ -45,13 +46,14 @@ export function ehColunaGradeDinamica(key: string): boolean {
 
 /**
  * Colunas que a PRÉVIA mostra: as marcadas que o servidor devolveu (na ordem escolhida) + TODAS as colunas dinâmicas de grade que
- * o servidor devolveu (na ordem dele: tamanho × [plan, real]). As dinâmicas NÃO estão em `colunasSel` (lá só há os 2 mestres),
- * então filtrar só por `colunasSel` as descartava (bug do dono, 26/nov). O servidor só as devolve com o mestre marcado e o nível Cor.
+ * o servidor devolveu (na ordem dele: tamanho × [plan, real]) + as colunas dinâmicas POR ETAPA do SLA (`sla__…`, nível 5) que a resposta trouxe.
+ * As dinâmicas NÃO estão em `colunasSel` (lá só há os mestres), então filtrar só por `colunasSel` as descartava (bug do dono, 26/nov).
+ * O servidor só devolve as de grade com o mestre marcado e o nível Cor; as de SLA são montadas pelo driver do Produto com o nível 5.
  */
 export function colunasDaPrevia(colunasSel: string[], colunasServidor: string[]): string[] {
   const doServidor = new Set(colunasServidor);
   const escalares = colunasSel.filter((k) => doServidor.has(k));
   const jaTem = new Set(escalares);
-  const grade = colunasServidor.filter((k) => ehColunaGradeDinamica(k) && !jaTem.has(k));
-  return [...escalares, ...new Set(grade)];
+  const dinamicas = colunasServidor.filter((k) => (ehColunaGradeDinamica(k) || ehColunaSlaDinamica(k)) && !jaTem.has(k));
+  return [...escalares, ...new Set(dinamicas)];
 }

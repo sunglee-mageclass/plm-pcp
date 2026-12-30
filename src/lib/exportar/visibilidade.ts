@@ -12,6 +12,7 @@
 //   dica sob os níveis → dicaOutroNivel(catalogo, niveisSel, niveisDoDriver)
 import type { CampoExport } from "@/lib/integracao/campos-export";
 import { ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
+import { ehColunaSlaDinamica, NIVEL_SLA } from "@/lib/exportar/sla-etapas";
 import { RECURSOS, type RecursoExport } from "@/lib/exportar/recursos";
 
 /** Quais recursos estão ligados (por nome). O default é `RECURSOS`; o parâmetro existe para teste e para a hora de ligar um recurso. */
@@ -67,7 +68,8 @@ export function mesclarMarcacao(
 /**
  * Das `colunas` pedidas, as que valem para UM nível (a aba/nível do arquivo e a prévia do menor nível): `campo.niveis` ausente = vale em todos os
  * níveis; presente = só se inclui o `nivel`. Chave dinâmica de grade (`gplan__<tam>`/`greal__<tam>`, que o servidor devolve e não estão no
- * catálogo) e chave fora do catálogo PASSAM (a RPC já validou o que é válido). Mantém a ordem recebida; não muta a entrada.
+ * catálogo) e chave fora do catálogo PASSAM (a RPC já validou o que é válido). A coluna dinâmica POR ETAPA do SLA (`sla__<etapa>__<parte>`, pos-f) vale SÓ no nível
+ * "5". Mantém a ordem recebida; não muta a entrada.
  */
 export function colunasDoNivel(
   colunas: readonly string[],
@@ -76,6 +78,7 @@ export function colunasDoNivel(
 ): string[] {
   const porKey = new Map(catalogo.map((c) => [c.key, c]));
   return colunas.filter((k) => {
+    if (ehColunaSlaDinamica(k)) return nivel === NIVEL_SLA;
     if (ehColunaGradeDinamica(k)) {
       const mestre = porKey.get(k.startsWith("gplan__") ? "grade_qtd_planejada" : "grade_qtd_real");
       return !mestre || !mestre.niveis || mestre.niveis.includes(nivel);

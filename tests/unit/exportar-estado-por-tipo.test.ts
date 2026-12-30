@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { SENTINELA_TODOS, valorFiltroValido, nomeBaseArquivo, tipoValido, TIPOS_EXPORT } from "@/components/exportar/drivers/tipos";
 import { NOME_ABA_PRODUTO, NIVEIS_PRODUTO, driverProduto } from "@/components/exportar/drivers/produto";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
+import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 
 describe("estado do filtro por tipo", () => {
   it("vazio = nada escolhido (prévia nao consulta)", () => {
@@ -45,12 +46,15 @@ describe("tipo salvo", () => {
 });
 
 describe("driver produto (contrato)", () => {
-  it("3 níveis (SKU, Até cor, 4. Movimentações), abas do Excel e catálogo de sempre; prefs na tela histórica 'integracao'", () => {
+  it("4 níveis (SKU, Até cor, 4. Movimentações, 5. SLA por etapa), abas do Excel e catálogo de sempre + o grupo SLA por etapa; prefs na tela histórica 'integracao'", () => {
     expect(driverProduto.tipo).toBe("produto");
-    expect(driverProduto.catalogo).toBe(CAMPOS_EXPORT);
+    expect(driverProduto.catalogo).toBe(catalogoDoTipo("produto"));
+    // o catálogo da tela começa pelos campos de sempre, na mesma ordem (o servidor só conhece estes); o SLA por etapa vem depois e é montado no front
+    expect(driverProduto.catalogo.slice(0, CAMPOS_EXPORT.length)).toEqual(CAMPOS_EXPORT);
+    expect(driverProduto.catalogo.length).toBe(CAMPOS_EXPORT.length + 7);
     expect(driverProduto.niveis).toBe(NIVEIS_PRODUTO);
-    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "4"]);
-    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "4": "Movimentações" });
+    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "4", "5"]);
+    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "4": "Movimentações", "5": "SLA por etapa" });
     expect(driverProduto.nomeAba).toBe(NOME_ABA_PRODUTO);
     expect(driverProduto.prefScreen).toBe("integracao");
   });

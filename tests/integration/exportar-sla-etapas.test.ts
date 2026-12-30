@@ -149,6 +149,57 @@ describe.skipIf(!RODA)("Exportar › SLA por etapa (exportar_sla_etapas)", () =>
     TEMPO,
   );
 
+  // Chaves que a porta do Exportar deixa SAIR (pos-f Task 6, da revisão da Task 4 — M1). `_dashboard_leadtime_itens_core` e `_dashboard_leadtime_core` são montados com `jsonb_build_object`: se alguém
+  // acrescentar um campo lá (ex.: um valor em R$ ou um dado de fornecedor), ele passaria SOZINHO pelo `exportar_dados`, que é mais fraco que a permissão do Leadtime. Este teste falha nesse caso
+  // e obriga a decidir: ou o campo é inofensivo (entra nesta lista) ou a porta do Exportar tem que filtrá-lo.
+  const CHAVES_ITEM = ["colecao", "colecao_id", "duracoes", "modelo_id", "nome", "origem", "ref", "semana", "sub1", "sub1_id", "sub1_sla", "subcolecao", "versao"];
+  const CHAVES_ETAPA = ["duracaoMedia", "etapa", "foraSla", "idealDias", "label", "nModelos", "pctNoPrazo", "sub", "tipo"];
+
+  it(
+    "as chaves de cada item e de cada etapa são EXATAMENTE as permitidas (campo novo nos _core do Leadtime não passa sem decisão)",
+    async () => {
+      await withTx(async (c) => {
+        await viva(c);
+        await semeia(c);
+        await comoUsuarioCom(c, U_EXPORTA, SO_EXPORTA);
+        const r = ok(await sla(c));
+        expect(r.itens.length).toBeGreaterThan(0);
+        expect(r.etapas.length).toBeGreaterThan(0);
+        for (const item of r.itens as Record<string, unknown>[]) {
+          const fora = Object.keys(item).filter((k) => !CHAVES_ITEM.includes(k));
+          expect(fora, `chave nova em itens[] (${JSON.stringify(fora)}): decida se pode sair pelo Exportar e atualize CHAVES_ITEM`).toEqual([]);
+        }
+        for (const etapa of r.etapas as Record<string, unknown>[]) {
+          const fora = Object.keys(etapa).filter((k) => !CHAVES_ETAPA.includes(k));
+          expect(fora, `chave nova em etapas[] (${JSON.stringify(fora)}): decida se pode sair pelo Exportar e atualize CHAVES_ETAPA`).toEqual([]);
+        }
+        // e a lista não envelhece sozinha: toda chave permitida aparece em pelo menos um elemento (senão a chave saiu do _core e a lista está sobrando)
+        const vistasItem = new Set((r.itens as Record<string, unknown>[]).flatMap((i) => Object.keys(i)));
+        const vistasEtapa = new Set((r.etapas as Record<string, unknown>[]).flatMap((e) => Object.keys(e)));
+        expect(CHAVES_ITEM.filter((k) => !vistasItem.has(k)), "chave permitida que nenhum item traz mais").toEqual([]);
+        expect(CHAVES_ETAPA.filter((k) => !vistasEtapa.has(k)), "chave permitida que nenhuma etapa traz mais").toEqual([]);
+      });
+    },
+    TEMPO,
+  );
+
+  it(
+    "loja INATIVA: 42501 (o portão do Exportar exige loja ativa), mesmo para quem tem exportar_dados",
+    async () => {
+      await withTx(async (c) => {
+        await viva(c);
+        await semeia(c);
+        await comoUsuarioCom(c, U_EXPORTA, SO_EXPORTA);
+        expect(ok(await sla(c)).etapas).toBeDefined(); // antes de inativar, responde
+        const inativou = await semJwt(c, () => c.query("UPDATE public.tenants SET ativo = false WHERE id = $1", [T]));
+        expect(inativou.rowCount, "a loja de teste existe").toBe(1);
+        const r = falha(await sla(c)); // o JWT do usuário volta sozinho depois do `semJwt`
+        expect(r.code).toBe("42501");
+      });
+    },
+    TEMPO,
+  );
+
   it(
     "mesmos dados do Dashboard: itens e etapas == dashboard_leadtime_itens() e dashboard_leadtime() para um usuário com as duas permissões",
     async () => {

@@ -1,7 +1,7 @@
 // Exportar dados por TIPO — contrato do "driver de recorte" + helpers puros (sem React/Supabase, testáveis).
 //
 // A tela comum (`ExportarDados.tsx`) cuida do que é IGUAL em todo tipo: seletor de TIPO, colunas (catálogo do tipo), níveis,
-// prévia do menor nível e Baixar. O que muda por tipo é o RECORTE (os filtros: produto = coleção+subcoleção; tecido = categoria;
+// prévia (uma aba por nível marcado, quando são 2 ou mais) e Baixar. O que muda por tipo é o RECORTE (os filtros: produto = coleção+subcoleção; tecido = categoria;
 // aviamento = categoria+material; insumo = tipo) e a RPC — isso mora no driver do tipo (`drivers/<tipo>.tsx`).
 import type { ReactNode } from "react";
 import type { TipoExport, CampoExport } from "@/lib/exportar/campos-por-tipo";
@@ -15,8 +15,10 @@ export type { TipoExport };
  *  (o produto segue com o próprio valor `"__todas_colecoes__"` guardado nas prefs dos usuários — não mudar). */
 export const SENTINELA_TODOS = "__todos__" as const;
 
-/** Resposta da RPC de export: o formato de `baixarExport` + o total de itens do recorte. */
-export type RespostaExport = DadosExport & { total: number };
+/** Resposta da RPC de export: o formato de `baixarExport` + o total de itens do recorte. `rotulosExtras` (opcional): o cabeçalho das colunas que o servidor não conhece e o
+ *  driver montou (hoje as colunas por etapa do nível "5. SLA por etapa" do Produto: `sla__<etapa>__<parte>` → "Tempo em produção — dias"); a tela os soma ao mapa de rótulos do tipo
+ *  na prévia e no arquivo. */
+export type RespostaExport = DadosExport & { total: number; rotulosExtras?: Record<string, string> };
 
 /** Filtro de recorte → o que a RPC recebe: vazio/sentinela = `null` (SQL: "todos"); um id passa como veio. */
 export function idParaRpc(v: string | null | undefined): string | null {
@@ -85,7 +87,7 @@ export type NivelExport = { valor: string; rotulo: string; ajuda?: string; marca
 /** O que o Baixar entrega ao `prepararArquivo` do driver: a resposta da RPC sem limite, os níveis marcados e as colunas que foram à RPC. */
 export type ContextoArquivo = { dados: RespostaExport; niveisSel: string[]; colunas: string[] };
 
-/** O que a prévia entrega à porta `linhasDaPrevia` do driver: o nível que ela mostra (o menor marcado), as linhas dele, as colunas que foram à RPC e os níveis marcados. */
+/** O que a prévia entrega à porta `linhasDaPrevia` do driver: o nível que ela mostra (o da aba escolhida; sem abas, o único marcado), as linhas dele, as colunas que foram à RPC e os níveis marcados. */
 export type ContextoPrevia = { nivel: string; linhas: Record<string, unknown>[]; colunas: string[]; niveis: string[] };
 
 /** O que o `prepararArquivo` devolve ao Baixar: os dados que viram arquivo (o driver pode trocá-los) e, se quiser, a porta de estilos do `baixarExport` e
@@ -138,16 +140,17 @@ export type RecorteAtivo = {
    *  Se falhar, lance `ArquivoNaoPreparadoError`: nada é baixado e o toast explica. Sem isso o arquivo sai como sempre. Genérico de propósito: o tecido por mês
    *  usa a mesma porta. */
   prepararArquivo?: (ctx: ContextoArquivo) => Promise<ArquivoPreparado>;
-  /** Aviso curto que a tela mostra ACIMA da tabela da prévia, para as colunas e os níveis marcados (já só as colunas visíveis): o tipo avisa o que a prévia NÃO mostra
-   *  ou o que ficaria vazio (ex.: o tecido por mês, cuja prévia mostra o “Cabeçalho” quando os 2 níveis estão marcados, e o Nº do pedido que sairia vazio). `previa`
-   *  = o recorte da prévia (`total` de itens do recorte × `limite` que ela traz): com `total > limite` a prévia é CORTADA e o tipo pode avisar o que isso muda. `null` = nenhum
-   *  aviso. Sem isso a tela não mostra nada. */
+  /** Aviso curto que a tela mostra ACIMA da tabela da prévia, para as colunas e os níveis marcados (já só as colunas visíveis): o tipo avisa o que ficaria vazio ou o que
+   *  não se soma (ex.: o tecido por mês, que repete Estoque, CQ e Compras em cada linha, e o Nº do pedido que sairia vazio). A porta NÃO sabe qual aba a prévia mostra (só as
+   *  colunas e os níveis marcados), então o aviso vale para a montagem inteira. `previa` = o recorte da prévia (`total` de itens do recorte × `limite` que ela traz): com
+   *  `total > limite` a prévia é CORTADA e o tipo pode avisar o que isso muda. `null` = nenhum aviso. Sem isso a tela não mostra nada. */
   avisoPrevia?: (colunas: string[], niveis: string[], previa?: { total: number; limite: number }) => string | null;
-  /** PORTA DA PRÉVIA: o tipo ajusta as linhas que a tabela mostra (ex.: o tecido por mês ACRESCENTA as linhas de total, pela mesma conta do arquivo). Recebe o nível que a
-   *  prévia mostra (o menor marcado), as linhas dele, as colunas marcadas e os níveis marcados; devolve as linhas finais (sem mutar). Não altera a contagem “Mostrando N … de M”
-   *  (conta ITENS do tipo, não linhas). Sem isso a prévia mostra as linhas do servidor como vieram. */
+  /** PORTA DA PRÉVIA: o tipo ajusta as linhas que a tabela mostra (ex.: o tecido por mês ACHATA a aba “Até variante” em 1 linha por variante e mês, pela mesma conta do arquivo).
+   *  Recebe o nível que a prévia mostra (o da aba escolhida), as linhas dele, as colunas marcadas e os níveis marcados; devolve as linhas finais (sem mutar). Não altera a contagem
+   *  “Mostrando N … de M” (conta ITENS do tipo, não linhas). Sem isso a prévia mostra as linhas do servidor como vieram. */
   linhasDaPrevia?: (ctx: ContextoPrevia) => Record<string, unknown>[];
-  /** Linhas que a tabela da prévia DESTACA (fundo neutro do tema + negrito: hoje as linhas de total do tecido por mês). Aplica-se às linhas finais (as de `linhasDaPrevia`). Sem isso nenhuma linha é destacada. */
+  /** Linhas que a tabela da prévia DESTACA (fundo neutro do tema + negrito). Nenhum tipo usa hoje (as linhas de total do tecido por mês saíram no pos-f); a porta fica no contrato e na
+   *  `PreviaTabela`. Aplica-se às linhas finais (as de `linhasDaPrevia`). Sem isso nenhuma linha é destacada. */
   destaqueLinha?: (linha: Record<string, unknown>) => boolean;
 };
 

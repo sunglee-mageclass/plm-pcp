@@ -411,9 +411,9 @@ describe("etiquetas ao lado do rótulo", () => {
 describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
   const contador = (d: ParentNode) => d.querySelector('[data-testid="contador-colunas"]')?.textContent;
 
-  it("nada marcado: 0 de 67 (união dos 3 níveis do driver, sem Tamanho e sem Preço do conjunto)", async () => {
+  it("nada marcado: 0 de 74 (união dos 4 níveis do driver, com as 7 do SLA por etapa, sem Tamanho e sem Preço do conjunto)", async () => {
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("0 de 67 colunas marcadas");
+    expect(contador(d)).toBe("0 de 74 colunas marcadas");
   });
 
   it("conta só as marcadas visíveis; a oculta marcada não entra nem em X nem em Y", async () => {
@@ -431,21 +431,28 @@ describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
 describe("dica sob os níveis: 'Com o outro nível também aparecem: …'", () => {
   const dica = (d: ParentNode) => d.querySelector('[data-testid="dica-outro-nivel"]')?.textContent ?? null;
 
-  it("só SKU lista cor/shooting/mov_*; só Até cor lista serviço/resumo/mov_*; com os 3 níveis não há dica", async () => {
+  // As 7 colunas do nível 5 (SLA por etapa): aparecem na dica de qualquer combinação que não marque o nível 5.
+  const SLA_TXT =
+    "Dias em cada etapa, SLA ideal de cada etapa, Desvio de cada etapa, Total (dias) — todas as etapas, Total nas etapas com prazo (dias), SLA total (dias), Desvio total (dias)";
+
+  it("só SKU lista cor/shooting/mov_*/SLA; só Até cor lista serviço/resumo/mov_*/SLA; com os 4 níveis não há dica", async () => {
     semearProduto(["nome"], ["1"]);
     respostasProduto();
     const d = await abrirConfig(await montar());
     expect(dica(d)).toBe(
-      "Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Shooting, Data de shooting, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.",
+      `Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Shooting, Data de shooting, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual, ${SLA_TXT}.`,
     );
     await clicar(caixaNivel(d, "2"));
-    expect(dica(d)).toBe("Com o outro nível também aparecem: Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.");
+    expect(dica(d)).toBe(`Com o outro nível também aparecem: Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual, ${SLA_TXT}.`);
     await clicar(caixaNivel(d, "4"));
+    expect(dica(d)).toBe(`Com o outro nível também aparecem: ${SLA_TXT}.`);
+    await clicar(caixaNivel(d, "5"));
     expect(dica(d)).toBeNull();
     await clicar(caixaNivel(d, "4"));
+    await clicar(caixaNivel(d, "5"));
     await clicar(caixaNivel(d, "1"));
     expect(dica(d)).toBe(
-      "Com o outro nível também aparecem: Serviço, Serviço — fornecedor, Serviço — valor (R$), Serviço — status, Tempo total nas etapas (dias), Nº de movimentações, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.",
+      `Com o outro nível também aparecem: Serviço, Serviço — fornecedor, Serviço — valor (R$), Serviço — status, Tempo total nas etapas (dias), Nº de movimentações, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual, ${SLA_TXT}.`,
     );
   });
 
@@ -536,7 +543,7 @@ describe("aviso: nível marcado cuja aba ficaria sem coluna (o arquivo terá só
 
   it("a frase dos níveis na janela diz a exceção do CSV", async () => {
     const d = await abrirConfig(await montar());
-    expect(d.textContent).toContain("dois ou três níveis geram um Excel com uma aba por nível");
+    expect(d.textContent).toContain("dois ou mais níveis geram um Excel com uma aba por nível");
     expect(d.textContent).toContain("só valham em um deles");
   });
 });
