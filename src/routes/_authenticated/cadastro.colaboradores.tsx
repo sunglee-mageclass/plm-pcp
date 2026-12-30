@@ -467,7 +467,7 @@ function ColaboradoresPage() {
               <Label>Nome do tipo</Label>
               <Input
                 autoFocus
-                placeholder="Ex: Cortador"
+                placeholder="ex. Cortador"
                 value={novoTipo}
                 onChange={(e) => setNovoTipo(e.target.value)}
                 onKeyDown={(e) => {
