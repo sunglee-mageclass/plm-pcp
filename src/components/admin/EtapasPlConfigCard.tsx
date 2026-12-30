@@ -134,7 +134,7 @@ export function EtapasPlConfigCard({
         items={board}
         onChange={mudarBoard}
         onItemCommit={(i) => { origemRef.current = fecharEdicaoBoardPl(origemRef.current, i); }}
-        placeholder="Ex: Em Produção"
+        placeholder="ex. Em Produção"
         topo={
           <KanbanAutomaticoBloco
             ligado={ligado}
