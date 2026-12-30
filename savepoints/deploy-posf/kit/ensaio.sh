@@ -50,11 +50,11 @@ sqlw() { psql -X -q -At -v ON_ERROR_STOP=1 "$URL" -c "$1" > /dev/null; }      # 
 igual() { if diff "$1" "$2" > "$SP/d.txt"; then echo "   CONFERE: $3 ($(wc -l < "$1" | tr -d ' ') objetos do catálogo idênticos)."; else echo "   FALHOU: $3 — diferenças:"; head -20 "$SP/d.txt"; exit 1; fi; }
 sit() { grep -q "^VEREDITO ok. situacao=$2 " "$1" || { echo "FALHOU: esperado situacao=$2"; grep '^VEREDITO' "$1"; exit 1; }; echo "   CONFERE: situacao=$2"; }
 passo() { echo; echo "════════ $* ════════"; }
-espera_pare_motivo() { local pad="$1"; shift; if "$@" > "$SP/pare.txt" 2>&1; then tail -20 "$SP/pare.txt"; echo "FALHOU: deveria ter PARADO"; exit 1; elif grep -Eq "$pad" "$SP/pare.txt"; then grep -E "$pad" "$SP/pare.txt" | cut -c1-260 | head -2; echo "   [o PARE é o esperado, pelo motivo certo]"; else tail -12 "$SP/pare.txt" | cut -c1-240; echo "FALHOU: parou, mas por OUTRO motivo (esperado: $pad)"; exit 1; fi; }
-espera_pare() { if "$@" > "$SP/pare.txt" 2>&1; then cat "$SP/pare.txt" | tail -20; echo "FALHOU: deveria ter PARADO"; exit 1; else grep -E '^PARE|PARE:|^  PARE' "$SP/pare.txt" | cut -c1-260 | head -4; echo "   [o PARE é o esperado]"; fi; }
+espera_pare_motivo() { local pad="$1"; shift; if "$@" > "$SP/pare.txt" 2>&1; then mostra_cauda 20 "$SP/pare.txt"; echo "FALHOU: deveria ter PARADO"; exit 1; elif grep -Eq "$pad" "$SP/pare.txt"; then grep -E "$pad" "$SP/pare.txt" | cut -c1-260 | head -2; echo "   [o PARE é o esperado, pelo motivo certo]"; else mostra_cauda 12 "$SP/pare.txt"; echo "FALHOU: parou, mas por OUTRO motivo (esperado: $pad)"; exit 1; fi; }
+espera_pare() { if "$@" > "$SP/pare.txt" 2>&1; then mostra_cauda 20 "$SP/pare.txt"; echo "FALHOU: deveria ter PARADO"; exit 1; else grep -E '^PARE|PARE:|^  PARE' "$SP/pare.txt" | cut -c1-260 | head -4; echo "   [o PARE é o esperado]"; fi; }
 # roda um comando do kit gravando a saída num arquivo; se ele falhar, o ensaio PARA aqui (um `| grep | cut` não pode engolir o código de saída, pois o grupo roda com pipefail desligado)
-roda() { local arq="$1" rc=0; shift; "$@" > "$arq" 2>&1 || rc=$?; if [ "$rc" != 0 ]; then tail -30 "$arq" | cut -c1-240; echo "FALHOU: $(basename "$1") saiu com código $rc"; exit 1; fi; }
-passa() { if "$@" > "$SP/passa.txt" 2>&1; then echo "   [passou, como esperado]"; else tail -20 "$SP/passa.txt"; echo "FALHOU: deveria ter passado"; exit 1; fi; }
+roda() { local arq="$1" rc=0; shift; "$@" > "$arq" 2>&1 || rc=$?; if [ "$rc" != 0 ]; then mostra_cauda 30 "$arq"; echo "FALHOU: $(basename "$1") saiu com código $rc"; exit 1; fi; }
+passa() { if "$@" > "$SP/passa.txt" 2>&1; then echo "   [passou, como esperado]"; else mostra_cauda 20 "$SP/passa.txt"; echo "FALHOU: deveria ter passado"; exit 1; fi; }
 P0() { "$KIT_DIR/passo0.sh" --local-copia "$DB" "$@"; }
 IDA() { env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim "$@"; }
 VOLTA() { env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim "$@"; }
@@ -80,10 +80,10 @@ s = b(hmac.new(b"super-secret-jwt-token-with-at-least-32-characters-long", h + b
 print((h + b'.' + p + b'.' + s).decode())
 PY
 }
-rpc_http() {   # $1 = JWT ; imprime só "HTTP <código> [código de erro]": NUNCA o corpo (o de um 200 são dados da loja; o ENSAIO-SAIDA.txt é versionado)
-  local cfg="$SP/curl.cfg" r c
+rpc_http() {   # $1 = JWT, $2 = função (padrão exportar_sla_etapas) ; imprime só "HTTP <código> [código de erro]": NUNCA o corpo (o de um 200 são dados da loja; o ENSAIO-SAIDA.txt é versionado)
+  local cfg="$SP/curl.cfg" r c fn="${2:-exportar_sla_etapas}"
   printf 'header = "apikey: %s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$ANON_DEMO" "$1" > "$cfg"
-  r="$(curl -s -m 25 -K "$cfg" -X POST -d '{}' -w '\n%{http_code}' "$RESTURL/rpc/exportar_sla_etapas" 2>&1)" || true
+  r="$(curl -s -m 25 -K "$cfg" -X POST -d '{}' -w '\n%{http_code}' "$RESTURL/rpc/$fn" 2>&1)" || true
   c="$(printf '%s' "$r" | tail -n 1)"; r="$(printf '%s' "$r" | sed '$d')"
   RPC_COD="$c"; RPC_CORPO="$r"
   printf 'HTTP %s%s\n' "$c" "$(printf '%s' "$r" | sed -n 's/.*"code":"\([^"]*\)".*/ código de erro \1/p' | head -1)"
@@ -114,6 +114,8 @@ restaura_loja() { # $1 = tenant_id: devolve as 4 colunas de requisitos e o nome;
 }
 # loga a lista de lojas SEM nome nem id (a saída vai para o ENSAIO-SAIDA.txt versionado)
 mascara_lista() { sed -E 's/^(LISTA loja_ajustes_prova ).*/\1<loja: nome e id omitidos>/'; }
+# despejo do fim de um arquivo de saída (caminho de FALHA): sempre com a lista de lojas mascarada
+mostra_cauda() { tail -n "$1" "$2" | mascara_lista | cut -c1-240; }
 # trava de tabela segurada por OUTRA sessão (a do ensaio), identificada pelo application_name
 segura_trava() {   # $1 = segundos
   PGAPPNAME=ensaio-posf-trava PGPASSWORD=postgres psql -X -q -At -h 127.0.0.1 -p 54422 -U postgres -d "$DB" -c "BEGIN; LOCK TABLE public.modelo_prova_comentarios IN ROW EXCLUSIVE MODE; SELECT pg_sleep($1); ROLLBACK;" > /dev/null 2>&1 &
@@ -127,8 +129,13 @@ trap 'solta_trava; "$KIT_DIR/rest-ensaio.sh" "$DB" --parar > /dev/null 2>&1 || t
 # O ensaio vale para o HEAD que o cabeçalho mostra: recusa rodar com o kit ou as fontes alterados e não commitados (a única exceção é o próprio ENSAIO-SAIDA.txt).
 SUJO="$(git -C "$ROOT_DIR" status --porcelain -- savepoints/deploy-posf/kit supabase src tests docs/regras | grep -v 'savepoints/deploy-posf/kit/ENSAIO-SAIDA.txt' || true)"
 [ -z "$SUJO" ] || { echo "PARE: há alterações NÃO commitadas no kit ou nas fontes; commite antes de ensaiar (o cabeçalho do ENSAIO-SAIDA.txt tem de mostrar o HEAD que foi ensaiado):" >&2; printf '%s\n' "$SUJO" | head -10 >&2; exit 2; }
+SAIDA_TMP="$SP/ensaio-saida.txt"   # a saída só entra no kit DEPOIS da varredura anti-vazamento; até lá nada dela fica no kit
+rm -f "$SAIDA"                     # e uma saída antiga (de outra rodada, não varrida por esta) também não fica
+trap 'exit 130' INT TERM HUP      # interrompido: sai pelo trap de EXIT (solta a trava, para a API, apaga $SP); nada foi escrito no kit
+set +e   # o pipeline abaixo NÃO pode derrubar o script antes de eu capturar o status e rodar a guarda
 {
   set +o pipefail   # os greps de relatório abaixo podem não achar nada; o status do ensaio vem das conferências (exit 1) e do PIPESTATUS do grupo
+  set -e            # o `set +e` de FORA existe só para o pipeline não matar o script antes da guarda; DENTRO do grupo (subshell do pipe) o `-e` continua valendo como sempre
   echo "ENSAIO do pós-F (72º) — $(date '+%Y-%m-%d %H:%M:%S') — banco $DB (cópia local, NÃO é produção)"
   echo "git: HEAD $(git -C "$KIT_DIR" rev-parse --short=8 HEAD) em $(git -C "$KIT_DIR" rev-parse --abbrev-ref HEAD) — kit e fontes SEM alterações não commitadas; commits depois deste HEAD só podem mexer neste arquivo e no relatório (git diff --stat <este HEAD>..HEAD); pins: $("$KIT_DIR/repin.sh" --check 2>&1 | tail -1)"
   echo "postgres (prévia 5190): só leitura aqui; este ensaio só escreve em $DB. API do ensaio: PostgREST próprio em $RESTURL lendo SÓ $DB."
@@ -136,7 +143,7 @@ SUJO="$(git -C "$ROOT_DIR" status --porcelain -- savepoints/deploy-posf/kit supa
   estado | grep -q 'situacao PRE-IDA posicao 0' || { echo "FALHOU: o banco $DB não está no 71º puro (PRE-IDA, posição 0): rode ./clonar-ensaio.sh $DB (apagando o anterior)"; exit 1; }
 
   passo "1. Passo 0 completo (esperado: PRE-IDA; 4 funções em ANTES; base71 inteiro; cnt posf 0/0; 0 lojas com o requisito; 10 chamadas OK)"
-  P0 > "$SP/p0-1.txt" 2>&1 || { tail -30 "$SP/p0-1.txt"; echo FALHOU; exit 1; }
+  P0 > "$SP/p0-1.txt" 2>&1 || { mostra_cauda 30 "$SP/p0-1.txt"; echo FALHOU; exit 1; }
   grep -E '^(OK git|RESULTADO (objetos_do_deploy|cadeia_casa|base71_|md5_redef_|situacao|posicao|lojas_ajustes_prova|gatilhos_prova_outros|seg_)|  OK |  AVISO|VEREDITO)' "$SP/p0-1.txt" | cut -c1-230
   sit "$SP/p0-1.txt" PRE-IDA
   grep -q '^RESULTADO base71_falhas 0$' "$SP/p0-1.txt" && echo "   CONFERE: o 71º inteiro (base71: $(sed -n 's/^RESULTADO base71_objetos //p' "$SP/p0-1.txt") objetos) sem nenhuma falha" || { echo "FALHOU: o 71º inteiro (base71) sem nenhuma falha"; exit 1; }
@@ -203,7 +210,7 @@ SQL
   echo "-- tabela de public SEM RLS antes da ida (PARE antes de gravar) --"
   sqlw "CREATE TABLE public.ensaio_sem_rls (id int)"; espera_pare P0; sqlw "DROP TABLE public.ensaio_sem_rls"
   retrato "$SP/r0c.tsv"; igual "$SP/r0.tsv" "$SP/r0c.tsv" "os controles negativos foram desfeitos"
-  P0 > "$SP/p0-1b.txt" 2>&1 || { tail -20 "$SP/p0-1b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1b.txt" PRE-IDA
+  P0 > "$SP/p0-1b.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-1b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1b.txt" PRE-IDA
 
   passo "1c. ANTI-FORJA do portão: nome de loja com quebra de linha + \"RESULTADO situacao POS-IDA\" (o nome da loja vai para a linha LISTA do Passo 0)"
   # (A) DADO REAL: uma loja com o nome forjado E o requisito plantado (só assim o nome entra na LISTA). O SQL limpa o texto; o portão não pode ser enganado.
@@ -236,7 +243,7 @@ SQL
   LV2="$( ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh" > /dev/null 2>&1; printf 'LEU=[%s]\n' "$(resultado "$(printf '    RESULTADO situacao FORJADA')" situacao)" ) | grep '^LEU=' | sed 's/^LEU=\[//; s/\]$//' )"
   [ -z "$LV2" ] && echo "   CONFERE: só linha recuada => resultado() não devolve nada" || { echo "FALHOU: resultado() leu '$LV2' de uma linha recuada"; exit 1; }
   retrato "$SP/r0d.tsv"; igual "$SP/r0.tsv" "$SP/r0d.tsv" "o teste anti-forja foi desfeito"
-  P0 > "$SP/p0-1c.txt" 2>&1 || { tail -20 "$SP/p0-1c.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1c.txt" PRE-IDA
+  P0 > "$SP/p0-1c.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-1c.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-1c.txt" PRE-IDA
 
   passo "2. Backup completo (pg_dump no container; grava a lista de funções do anon, o retrato e as contagens)"
   roda "$SP/bk1.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -v '^##' "$SP/bk1.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-220
@@ -250,13 +257,13 @@ SQL
   passo "3b. CONTENÇÃO de trava (a regra do kit para 'concorrência de 2 sessões'): outra sessão segura modelo_prova_comentarios (ROW EXCLUSIVE) → a 999940 (SHARE ROW EXCLUSIVE) espera 1,5 s, desiste (55P03) nas 3 tentativas e NADA muda"
   segura_trava 90
   echo "   (a outra sessão está segurando a tabela; ida --sim em seguida: ~20 s de espera real, 3 tentativas)"
-  if IDA > "$SP/ida-3b.txt" 2>&1; then tail -20 "$SP/ida-3b.txt"; echo "FALHOU: a ida deveria ter PARADO por trava"; exit 1; fi
+  if IDA > "$SP/ida-3b.txt" 2>&1; then mostra_cauda 20 "$SP/ida-3b.txt"; echo "FALHOU: a ida deveria ter PARADO por trava"; exit 1; fi
   grep -E 'tentativa [0-9] de 3|55P03/40P01|NADA mudou|Estado relido|A IDA PAROU' "$SP/ida-3b.txt" | cut -c1-200 | head -12
   grep -q 'nas 3 tentativas' "$SP/ida-3b.txt" && grep -q 'Estado relido: situacao=PRE-IDA' "$SP/ida-3b.txt" && echo "   CONFERE: 3 tentativas, 'NADA mudou', estado relido = PRE-IDA" || { echo "FALHOU: faltou a desistência limpa por trava"; exit 1; }
   solta_trava
   retrato "$SP/r0e.tsv"; igual "$SP/r0.tsv" "$SP/r0e.tsv" "a ida que desistiu por trava não mudou nada"
   [ "$(cards_md5)" = "$CARDS0" ] && echo "   CONFERE: cards por coluna iguais" || { echo "FALHOU: cards mudaram"; exit 1; }
-  P0 > "$SP/p0-3b.txt" 2>&1 || { tail -20 "$SP/p0-3b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-3b.txt" PRE-IDA
+  P0 > "$SP/p0-3b.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-3b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-3b.txt" PRE-IDA
 
   passo "3. Ida --sim (site simulado = 71º) → POS-IDA; a trava de outra sessão SOLTA no meio da repetição: a 1ª tentativa desiste, a 2ª passa"
   segura_trava 90
@@ -266,7 +273,7 @@ SQL
   # solta a trava assim que a 2ª tentativa começa (a 1ª já desistiu por 55P03): por EVENTO, não por relógio
   for i in $(seq 1 1200); do grep -q 'tentativa 2 de 3' "$SP/ida1.txt" 2>/dev/null && break; kill -0 "$IDAPID" 2>/dev/null || break; sleep 0.05; done
   solta_trava
-  wait "$IDAPID" || { tail -40 "$SP/ida1.txt"; echo "FALHOU: ida"; exit 1; }
+  wait "$IDAPID" || { mostra_cauda 40 "$SP/ida1.txt"; echo "FALHOU: ida"; exit 1; }
   T1=$(perl -MTime::HiRes=time -e 'printf "%.1f", time')
   grep -E '^(── PASSO|<<<|>>> aplicando|55P03|   estado|   Trava|=== OK|Tempo total|AVISO|OK cards|OK catálogo|OK    seguranca|OK seguranca|VEREDITO ok|Linha de base|LOJAS COM)' "$SP/ida1.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-250
   grep -q 'tentativa 2 de 3' "$SP/ida1.txt" && grep -q '55P03/40P01 = NADA mudou nesta tentativa' "$SP/ida1.txt" && echo "   CONFERE: a 999940 desistiu na 1ª tentativa (55P03, nada mudou) e passou na 2ª, depois que a outra sessão soltou" || { echo "FALHOU: não houve repetição por trava"; exit 1; }
@@ -277,7 +284,7 @@ SQL
   grep -q '^OK cards: nenhum card mudou' "$SP/ida1.txt" && grep -q '^OK catálogo: só os objetos da cadeia mudaram' "$SP/ida1.txt" && echo "   CONFERE: a própria ida provou 'nenhum card mudou' e 'só a cadeia mudou no catálogo'" || { echo "FALHOU: faltou a prova de cards/catálogo na ida"; exit 1; }
 
   passo "4. Conferências depois da ida (POS-IDA): md5 DEPOIS, gatilhos ligados, quem executa o quê, Dashboard igual, cards iguais, fila igual, retrato só da cadeia"
-  P0 > "$SP/p0-2.txt" 2>&1 || { tail -30 "$SP/p0-2.txt"; echo FALHOU; exit 1; }
+  P0 > "$SP/p0-2.txt" 2>&1 || { mostra_cauda 30 "$SP/p0-2.txt"; echo FALHOU; exit 1; }
   grep -E '^(OK seguranca|RESULTADO (md5_redef_|seg_|situacao|posicao|lojas_ajustes_prova))' "$SP/p0-2.txt" | cut -c1-230
   sit "$SP/p0-2.txt" POS-IDA
   [ "$(grep -c '^RESULTADO md5_redef_[0-9] DEPOIS ' "$SP/p0-2.txt")" = "4" ] && echo "   CONFERE: as 4 funções estão no md5 de DEPOIS" || { echo "FALHOU: as 4 funções estão no md5 de DEPOIS"; exit 1; }
@@ -319,7 +326,7 @@ SQL
   psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$ROOT_DIR/supabase/rollback/20261231999950_exportar_sla_etapas_down.sql" > /dev/null
   psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$ROOT_DIR/supabase/migrations/20261231999950_exportar_sla_etapas.sql" > /dev/null
   retrato "$SP/r1c.tsv"; igual "$SP/r1.tsv" "$SP/r1c.tsv" "controles desfeitos e 999950 reaplicada (down + ida): catálogo igual ao da 1ª ida"
-  P0 > "$SP/p0-2b.txt" 2>&1 || { tail -20 "$SP/p0-2b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-2b.txt" POS-IDA
+  P0 > "$SP/p0-2b.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-2b.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-2b.txt" POS-IDA
 
   passo "5. API DE VERDADE (PostgREST próprio do ensaio lendo SÓ $DB): o NOTIFY pgrst da 999950 chegou? anon → 42501; usuário que exporta → 200; usuário que não exporta → recusado"
   JWT_PODE="$(jwt_de "$U_PODE")"; JWT_NAO="$(jwt_de "$U_NAO")"
@@ -338,16 +345,24 @@ SQL
   ) > "$SP/prova.txt" 2>&1 || { cut -c1-240 "$SP/prova.txt"; echo "FALHOU: a prova da RPC (positivo / chave inválida / função fora do cache)"; exit 1; }
   cut -c1-240 "$SP/prova.txt"
   [ "$(grep -c '^   CONFERE' "$SP/prova.txt")" = "3" ] || { echo "FALHOU: a prova da RPC não imprimiu os 3 CONFERE"; exit 1; }
+  echo "-- o portão da própria função: com EXECUTE concedido ao anon de propósito, o wrapper AINDA recusa (42501 do _exportar_exige); quem pega a concessão é o Passo 0 (passo 4b) --"
   sqlw "GRANT EXECUTE ON FUNCTION public.exportar_sla_etapas() TO anon"
-  ( export KIT_ENSAIO=1 KIT_ENSAIO_SEM_ESPERA=1 KIT_ENSAIO_RPC_PREFIXO=""; . "$KIT_DIR/lib-kit.sh"; MODO_ENSAIO=1; prova_rpc_http "$RESTURL" "$ANON_DEMO" ) > "$SP/prova200.txt" 2>&1 && { cat "$SP/prova200.txt"; echo "FALHOU: o anon recebendo 200 deveria dar PARE de segurança"; exit 1; } || true
-  grep -q 'ANON recebeu HTTP 200' "$SP/prova200.txt" && echo "   CONFERE: se o anon conseguisse executar (HTTP 200), a prova PARA com falha de segurança" || { cat "$SP/prova200.txt" | cut -c1-200; echo "FALHOU: a prova não parou pelo motivo certo (200 do anon)"; exit 1; }
+  rpc_http "$ANON_DEMO"; { [ "$RPC_COD" = "401" ] || [ "$RPC_COD" = "403" ]; } && printf '%s' "$RPC_CORPO" | grep -q '"code":"42501"' && echo "   CONFERE: mesmo com a concessão, o anon leva 42501 do portão da função (defesa em duas camadas)" || { sqlw "REVOKE EXECUTE ON FUNCTION public.exportar_sla_etapas() FROM anon"; echo "FALHOU: o anon com concessão deveria levar 42501 do portão da função"; exit 1; }
   sqlw "REVOKE EXECUTE ON FUNCTION public.exportar_sla_etapas() FROM anon"
+  echo "-- o 200 do anon (a ramificação de SEGURANÇA da prova): uma função de TESTE executável por anon, que devolve 200; a prova tem de dar PARE --"
+  sqlw "CREATE FUNCTION public.ensaio_rpc_anon_200() RETURNS jsonb LANGUAGE sql AS \$f\$ SELECT '{}'::jsonb \$f\$; GRANT EXECUTE ON FUNCTION public.ensaio_rpc_anon_200() TO anon; NOTIFY pgrst, 'reload schema'"
+  for i in $(seq 1 20); do rpc_http "$ANON_DEMO" ensaio_rpc_anon_200 > /dev/null; [ "$RPC_COD" = "200" ] && break; sleep 1; done
+  [ "$RPC_COD" = "200" ] || { sqlw "DROP FUNCTION public.ensaio_rpc_anon_200()"; echo "FALHOU: a função de teste não ficou visível na API (HTTP $RPC_COD)"; exit 1; }
+  P200=0; ( export KIT_ENSAIO=1 KIT_ENSAIO_SEM_ESPERA=1 KIT_ENSAIO_RPC_PREFIXO=""; . "$KIT_DIR/lib-kit.sh"; MODO_ENSAIO=1; prova_rpc_http "$RESTURL" "$ANON_DEMO" ensaio_rpc_anon_200 ) > "$SP/prova200.txt" 2>&1 || P200=$?
+  sqlw "DROP FUNCTION public.ensaio_rpc_anon_200(); NOTIFY pgrst, 'reload schema'"
+  [ "$P200" != "0" ] || { cat "$SP/prova200.txt" | cut -c1-200; echo "FALHOU: o anon recebendo 200 deveria dar PARE de segurança"; exit 1; }
+  grep -q 'ANON recebeu HTTP 200' "$SP/prova200.txt" && echo "   CONFERE: anon com HTTP 200 = a prova PARA com falha de segurança (código $P200)" || { cut -c1-200 "$SP/prova200.txt"; echo "FALHOU: a prova não parou pelo motivo certo (200 do anon)"; exit 1; }
   retrato "$SP/r1d.tsv"; igual "$SP/r1.tsv" "$SP/r1d.tsv" "a prova da API não mexeu no banco"
 
   passo "6. Portão do site em modo ensaio (cópia limpa no SITE_REF, .env FALSO, build, varredura de segredo no dist, versão ativa = 71º)"
   ENVF="$SP/env-falso"
   { printf 'VITE_SUPABASE_URL="https://ruinwcuabilumcspeyjk.supabase.co"\n'; printf 'VITE_SUPABASE_PUBLISHABLE_KEY="%s"\n' "$ANON_DEMO"; printf 'VITE_SUPABASE_PROJECT_ID="ruinwcuabilumcspeyjk"\n'; } > "$ENVF"; chmod 600 "$ENVF"
-  PORT0="$(env KIT_ENSAIO=1 KIT_ENSAIO_ENV_ORIGEM="$ENVF" KIT_ENSAIO_PULA_DRYRUN=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" KIT_ENSAIO_RPC_URL="$RESTURL" KIT_ENSAIO_RPC_CHAVE="$ANON_DEMO" KIT_ENSAIO_RPC_PREFIXO="" "$KIT_DIR/portao-site.sh" --local-copia "$DB" --sim 2>&1)" || { printf '%s\n' "$PORT0" | tail -40 | cut -c1-240; echo "FALHOU: portão do site"; exit 1; }
+  PORT0="$(env KIT_ENSAIO=1 KIT_ENSAIO_ENV_ORIGEM="$ENVF" KIT_ENSAIO_PULA_DRYRUN=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" KIT_ENSAIO_RPC_URL="$RESTURL" KIT_ENSAIO_RPC_CHAVE="$ANON_DEMO" KIT_ENSAIO_RPC_PREFIXO="" "$KIT_DIR/portao-site.sh" --local-copia "$DB" --sim 2>&1)" || { printf '%s\n' "$PORT0" | tail -40 | mascara_lista | cut -c1-240; echo "FALHOU: portão do site"; exit 1; }
   printf '%s\n' "$PORT0" | grep -E '^(== [0-9]/8|OK git|OK: rpc|   rpc|\.env conferido|dist/ |fontes do Mural|Worker \(gzip|PORTÃO OK|AVISO)' | sed "s#$BUILD#<build>#g; s#$BKP#<bkp>#g" | cut -c1-260
   echo "-- site novo simulado no ar (versão ≠ 71º) + HTML com os assets REAIS do build → --no-ar --"
   { printf '<!doctype html><html><head>'; ls "$BUILD/dist/client/assets" | grep -E '\.(js|css)$' | head -6 | while IFS= read -r a; do case "$a" in *.css) printf '<link rel="stylesheet" href="/assets/%s">' "$a" ;; *) printf '<script type="module" src="/assets/%s"></script>' "$a" ;; esac; done; printf '</head><body></body></html>\n'; } > "$SP/site.html"
@@ -355,7 +370,7 @@ SQL
   espera_pare_motivo "versão ATIVA ainda é a do 71º" env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" KIT_ENSAIO_SITE_HTML_ARQ="$SP/site.html" "$KIT_DIR/portao-site.sh" --local-copia "$DB" --sim --no-ar --versao "$VNOVA"
   if env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/vnova.json" KIT_ENSAIO_SITE_HTML_ARQ="$SP/site.html" "$KIT_DIR/portao-site.sh" --local-copia "$DB" --sim --no-ar --versao "$VNOVA" > "$SP/noar.txt" 2>&1; then
     grep -E '^(== |Versão ATIVA|OK: todos|GRAVADO)' "$SP/noar.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-240
-  else tail -15 "$SP/noar.txt" | cut -c1-240; echo "FALHOU: --no-ar com o site novo simulado no ar deveria PASSAR"; exit 1; fi
+  else mostra_cauda 15 "$SP/noar.txt"; echo "FALHOU: --no-ar com o site novo simulado no ar deveria PASSAR"; exit 1; fi
   [ -f "$BKP/site-no-ar-conferido.txt" ] || { echo "FALHOU: o --no-ar não gravou site-no-ar-conferido.txt"; exit 1; }
   grep -Eq '^alvo .+' "$BKP/site-no-ar-conferido.txt" && grep -Eq '^alvo .+' "$BKP/rpc-provada.txt" || { echo "FALHOU: marcador sem alvo (rpc-provada.txt / site-no-ar-conferido.txt)"; exit 1; }
   echo "   CONFERE: marcadores da prova da RPC e do site novo gravados, ambos com o alvo preenchido"
@@ -369,7 +384,7 @@ SQL
   limpo() { ( export KIT_ENSAIO=1; . "$KIT_DIR/lib-kit.sh"; confere_dist_so_publico "$ENVF" "$1" ); }
   roda "$SP/limpo.txt" limpo "$SP/dist-limpo"; cut -c1-230 "$SP/limpo.txt"
   for d in dist-jwt dist-pg dist-host dist-srv; do
-    if limpo "$SP/$d" > "$SP/lp.txt" 2>&1; then cat "$SP/lp.txt"; echo "FALHOU: $d deveria ter sido recusado"; exit 1; else echo "   CONFERE ($d): $(grep -E '^PARE' "$SP/lp.txt" | cut -c1-200 | head -1)"; fi
+    if limpo "$SP/$d" > "$SP/lp.txt" 2>&1; then mascara_lista < "$SP/lp.txt"; echo "FALHOU: $d deveria ter sido recusado"; exit 1; else echo "   CONFERE ($d): $(grep -E '^PARE' "$SP/lp.txt" | cut -c1-200 | head -1)"; fi
   done
   rm -f "$BKP/site-no-ar-conferido.txt"
   retrato "$SP/r1e.tsv"; igual "$SP/r1.tsv" "$SP/r1e.tsv" "o portão do site não mexeu no banco"
@@ -380,7 +395,7 @@ SQL
     guarda_loja "$TC_ID"   # o original fica na tabela auxiliar do CLONE; nada dele passa pelo shell
     sqlw "UPDATE public.tenant_config SET $col = coalesce($col, '{}'::jsonb) || '{\"zz_ensaio\": [\"ajustes_prova_resolvidos\"]}'::jsonb WHERE tenant_id = '$TC_ID'"
     echo "   coluna $col com o requisito plantado:"
-    if env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/vnova.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim > "$SP/volta-pare.txt" 2>&1; then tail -20 "$SP/volta-pare.txt"; echo "FALHOU: a volta com loja usando o requisito deveria PARAR"; exit 1; fi
+    if env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/vnova.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim > "$SP/volta-pare.txt" 2>&1; then mostra_cauda 20 "$SP/volta-pare.txt"; echo "FALHOU: a volta com loja usando o requisito deveria PARAR"; exit 1; fi
     grep -E '^(Lojas que usam|LISTA loja_ajustes_prova|PARE:)' "$SP/volta-pare.txt" | mascara_lista | cut -c1-210 | head -3 | sed 's/^/     /'
     grep -q 'NADA foi feito: nem o site voltou, nem o banco mudou' "$SP/volta-pare.txt" && echo "     CONFERE: a volta disse que NADA foi feito (nem o site, nem o banco)" || { echo "FALHOU: faltou 'NADA foi feito'"; exit 1; }
     grep -Eq 'A volta fará|^── |em ensaio, versão ativa|conferindo o site' "$SP/volta-pare.txt" && { echo "FALHOU: a volta passou da contagem (chegou a planejar/mexer/conferir o site)"; exit 1; } || true
@@ -395,9 +410,9 @@ SQL
   NUSO="$(grep -cvE ':[0-9]+:[[:space:]]*(#|echo)' "$USOS" || true)"
   [ "$NUSO" = "0" ] && echo "   CONFERE: nenhum script do kit EXECUTA o _down_drop nem o override app.confirmo_volta_ajustes_prova (só aparecem em comentário/aviso)" || { echo "FALHOU: algum script do kit referencia o _down_drop/override num comando ($NUSO linha(s))"; exit 1; }
   echo "-- (b) sem loja usando o requisito: a volta de verdade (site simulado = 71º) --"
-  VOLTA > "$SP/volta.txt" 2>&1 || { tail -40 "$SP/volta.txt"; echo "FALHOU: volta"; exit 1; }
+  VOLTA > "$SP/volta.txt" 2>&1 || { mostra_cauda 40 "$SP/volta.txt"; echo "FALHOU: volta"; exit 1; }
   grep -E '^(A volta fará|── |<<<|OK: o site|=== VOLTA|AVISO|\(ENSAIO)' "$SP/volta.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-240
-  P0 > "$SP/p0-4.txt" 2>&1 || { tail -20 "$SP/p0-4.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-4.txt" VOLTOU
+  P0 > "$SP/p0-4.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-4.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-4.txt" VOLTOU
   echo "   cnt posf no NEUTRO: $(cnt_posf) (esperado 4/0: os 4 gatilhos FICAM, as 2 funções do SLA saíram)"; [ "$(cnt_posf)" = "4/0" ] || { echo "FALHOU: cnt posf"; exit 1; }
   retrato "$SP/r2.tsv"
   if [ -s "$GER/s04.tsv" ]; then igual "$GER/s04.tsv" "$SP/r2.tsv" "o NEUTRO desta volta = o NEUTRO medido na geração dos estados"; fi
@@ -417,9 +432,9 @@ SQL
 
   passo "9. RE-ida --re-ida --sim (por cima do NEUTRO; precisa de backup NOVO) → POS-IDA com retrato IDÊNTICO ao da 1ª ida"
   roda "$SP/bk2.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -E '^(OK estado|Marcador)' "$SP/bk2.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-200
-  IDA --re-ida > "$SP/ida2.txt" 2>&1 || { tail -40 "$SP/ida2.txt"; echo "FALHOU: re-ida"; exit 1; }
+  IDA --re-ida > "$SP/ida2.txt" 2>&1 || { mostra_cauda 40 "$SP/ida2.txt"; echo "FALHOU: re-ida"; exit 1; }
   grep -E '^(── PASSO|   estado|=== OK|OK seguranca|OK    seguranca|OK catálogo|OK cards)' "$SP/ida2.txt" | cut -c1-200
-  P0 > "$SP/p0-5.txt" 2>&1 || { tail -20 "$SP/p0-5.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-5.txt" POS-IDA
+  P0 > "$SP/p0-5.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-5.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-5.txt" POS-IDA
   retrato "$SP/r3.tsv"; igual "$SP/r1.tsv" "$SP/r3.tsv" "a re-ida deixou o catálogo idêntico ao da 1ª ida"
   [ "$(cards_md5)" = "$CARDS0" ] && echo "   CONFERE: cards por coluna iguais" || { echo "FALHOU: cards mudaram na re-ida"; exit 1; }
   ls "$BKP" | grep -c 'ida-em-andamento.txt.concluida' | sed 's/^/   ida-em-andamento.txt concluída(s): /'
@@ -430,9 +445,9 @@ SQL
   psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$ROOT_DIR/supabase/rollback/20261231999950_exportar_sla_etapas_down.sql" > /dev/null
   echo "   estado: $(estado)"
   estado | grep -q 'situacao MEIO-IDA posicao 1 direcao desconhecida' && echo "   CONFERE: MEIO-IDA, posição 1, sentido desconhecido" || { echo "FALHOU: esperado MEIO-IDA/1/desconhecida"; exit 1; }
-  IDA > "$SP/ida3.txt" 2>&1 || { tail -30 "$SP/ida3.txt"; echo "FALHOU: ida retomada"; exit 1; }
+  IDA > "$SP/ida3.txt" 2>&1 || { mostra_cauda 30 "$SP/ida3.txt"; echo "FALHOU: ida retomada"; exit 1; }
   grep -E '^(── PASSO|   estado|=== OK)' "$SP/ida3.txt" | cut -c1-200
-  P0 > "$SP/p0-6.txt" 2>&1 || { tail -20 "$SP/p0-6.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-6.txt" POS-IDA
+  P0 > "$SP/p0-6.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-6.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-6.txt" POS-IDA
   retrato "$SP/r3a.tsv"; igual "$SP/r1.tsv" "$SP/r3a.tsv" "a ida retomada no meio deixou o catálogo idêntico ao da 1ª ida"
   echo "-- (b) 999950_down À MÃO + arquivo de andamento da VOLTA → sentido volta: a ida RECUSA; a volta termina --"
   psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$ROOT_DIR/supabase/rollback/20261231999950_exportar_sla_etapas_down.sql" > /dev/null
@@ -440,41 +455,45 @@ SQL
   echo "   estado: $(estado)"
   estado | grep -q 'situacao MEIO-IDA posicao 1 direcao volta' && echo "   CONFERE: sentido volta" || { echo "FALHOU: esperado direcao volta"; exit 1; }
   espera_pare env KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/v71.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
-  VOLTA > "$SP/volta2.txt" 2>&1 || { tail -30 "$SP/volta2.txt"; echo "FALHOU: volta do meio"; exit 1; }
+  VOLTA > "$SP/volta2.txt" 2>&1 || { mostra_cauda 30 "$SP/volta2.txt"; echo "FALHOU: volta do meio"; exit 1; }
   grep -E '^(A volta fará|── |=== VOLTA)' "$SP/volta2.txt" | cut -c1-200
-  P0 > "$SP/p0-7.txt" 2>&1 || { tail -20 "$SP/p0-7.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-7.txt" VOLTOU
+  P0 > "$SP/p0-7.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-7.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-7.txt" VOLTOU
   retrato "$SP/r2c.tsv"; igual "$SP/r2.tsv" "$SP/r2c.tsv" "a volta feita em duas etapas chegou ao mesmo NEUTRO"
   echo "-- (c) RE-ida interrompida no meio (999940 aplicada à mão + arquivo de andamento da ida) → sentido ida; a ida continua SEM --re-ida --"
   psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$ROOT_DIR/supabase/migrations/20261231999940_kanban_ajustes_prova_resolvidos.sql" > /dev/null
   printf 'modo ensaio\nalvo 127.0.0.1:54422/%s\nsentido ida (re-ida por cima do NEUTRO)\niniciada x\n' "$DB" > "$BKP/ida-em-andamento.txt"
   echo "   estado: $(estado)"
   estado | grep -q 'situacao MEIO-IDA posicao 1 direcao ida' && echo "   CONFERE: MEIO-IDA, posição 1, sentido ida" || { echo "FALHOU: esperado MEIO-IDA/1/ida"; exit 1; }
-  IDA > "$SP/ida4.txt" 2>&1 || { tail -30 "$SP/ida4.txt"; echo "FALHOU: ida retomada (c)"; exit 1; }
+  IDA > "$SP/ida4.txt" 2>&1 || { mostra_cauda 30 "$SP/ida4.txt"; echo "FALHOU: ida retomada (c)"; exit 1; }
   grep -E '^(── PASSO|   estado|=== OK)' "$SP/ida4.txt" | cut -c1-200
-  P0 > "$SP/p0-8.txt" 2>&1 || { tail -20 "$SP/p0-8.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-8.txt" POS-IDA
+  P0 > "$SP/p0-8.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-8.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-8.txt" POS-IDA
   retrato "$SP/r3c.tsv"; igual "$SP/r1.tsv" "$SP/r3c.tsv" "a re-ida retomada deixou o catálogo idêntico ao da 1ª ida"
 
   passo "11. Volta de novo → VOLTOU idêntico ao da 1ª volta → backup novo → ida de novo (--re-ida) → POS-IDA idêntico ao da 1ª ida"
-  VOLTA > "$SP/volta3.txt" 2>&1 || { tail -30 "$SP/volta3.txt"; echo "FALHOU: volta"; exit 1; }; grep -E '^=== VOLTA' "$SP/volta3.txt"
-  P0 > "$SP/p0-9.txt" 2>&1 || { tail -20 "$SP/p0-9.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-9.txt" VOLTOU
+  VOLTA > "$SP/volta3.txt" 2>&1 || { mostra_cauda 30 "$SP/volta3.txt"; echo "FALHOU: volta"; exit 1; }; grep -E '^=== VOLTA' "$SP/volta3.txt"
+  P0 > "$SP/p0-9.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-9.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-9.txt" VOLTOU
   retrato "$SP/r2d.tsv"; igual "$SP/r2.tsv" "$SP/r2d.tsv" "a 3ª volta chegou ao mesmo NEUTRO das anteriores"
   roda "$SP/bk3.txt" "$KIT_DIR/backup.sh" --local-copia "$DB"; grep -E '^(OK estado|Marcador)' "$SP/bk3.txt" | sed "s#$BKP#<bkp>#g" | cut -c1-200
-  IDA --re-ida > "$SP/ida5.txt" 2>&1 || { tail -40 "$SP/ida5.txt"; echo "FALHOU: ida final"; exit 1; }
+  IDA --re-ida > "$SP/ida5.txt" 2>&1 || { mostra_cauda 40 "$SP/ida5.txt"; echo "FALHOU: ida final"; exit 1; }
   grep -E '^(=== OK|OK seguranca|OK    seguranca|OK catálogo|OK cards)' "$SP/ida5.txt" | cut -c1-200
-  P0 > "$SP/p0-10.txt" 2>&1 || { tail -20 "$SP/p0-10.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-10.txt" POS-IDA
+  P0 > "$SP/p0-10.txt" 2>&1 || { mostra_cauda 20 "$SP/p0-10.txt"; echo FALHOU; exit 1; }; sit "$SP/p0-10.txt" POS-IDA
   retrato "$SP/r5.tsv"; igual "$SP/r1.tsv" "$SP/r5.tsv" "a ida final deixou o catálogo idêntico ao da 1ª ida"
   [ "$(cards_md5)" = "$CARDS0" ] && echo "   CONFERE: cards por coluna iguais aos do início, depois de ida, volta, ida, volta, ida" || { echo "FALHOU: cards mudaram"; exit 1; }
   espera_rpc "$JWT_PODE" 200 '{'; echo "   CONFERE: no POS-IDA final a API devolve HTTP 200 ao usuário que exporta (a RPC voltou ao cache)"
   rpc_http "$ANON_DEMO"
 
   echo; echo "════════ ENSAIO DO BANCO: TUDO CONFERE (o banco $DB ficou em POS-IDA; apague-o com ./clonar-ensaio.sh $DB --apagar; a base postgres só teve pg_dump/leitura) ════════"
-} 2>&1 | tee "$SAIDA"
+} 2>&1 | tee "$SAIDA_TMP"
 RC_ENSAIO="${PIPESTATUS[0]}"
-# GUARDA ANTI-VAZAMENTO do ENSAIO-SAIDA.txt (é VERSIONADO): nada de nome de loja, UUID (só os 2 Version IDs do cabeçalho), JWT, URL de banco com senha nem chave nova do Supabase.
-# Se achar, o arquivo sai do kit (vai para $TMPDIR) e o ensaio falha: ninguém commita saída com dado sensível.
+set -e
+# GUARDA ANTI-VAZAMENTO do ENSAIO-SAIDA.txt (é VERSIONADO), FALHA FECHADA: a saída está em $SP e só vai para o kit se a varredura PASSAR (nome de loja, UUID fora dos 2 Version IDs do cabeçalho, JWT,
+# URL de banco com senha, chave nova do Supabase). Consulta dos nomes falhou, Python deu erro, varredura achou algo ou o ensaio falhou = NADA entra no kit (a saída vai para $TMPDIR, fora do repositório).
+SAIDA_FORA="${TMPDIR:-/tmp}/ensaio-saida-NAO-ENTROU-$DB.txt"
 NOMES_LOJAS="$SP/nomes-lojas.txt"
-sql1 "SELECT nome FROM public.tenants WHERE nome IS NOT NULL" > "$NOMES_LOJAS" || { echo "FALHOU: guarda anti-vazamento não leu os nomes das lojas"; exit 1; }
-if ! python3 -I - "$SAIDA" "$NOMES_LOJAS" "$V71" "$VNOVA" <<'PY'
+if ! sql1 "SELECT nome FROM public.tenants WHERE nome IS NOT NULL" > "$NOMES_LOJAS"; then
+  cp -f "$SAIDA_TMP" "$SAIDA_FORA"; echo "FALHOU: a guarda anti-vazamento não leu os nomes das lojas; a saída NÃO entrou no kit (copia em $SAIDA_FORA)." >&2; exit 1
+fi
+if ! python3 -I - "$SAIDA_TMP" "$NOMES_LOJAS" "$V71" "$VNOVA" <<'PY'
 import re, sys
 txt = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 nomes = [n.strip() for n in open(sys.argv[2], encoding='utf-8', errors='replace').read().split('\n') if len(n.strip()) >= 4]
@@ -493,8 +512,15 @@ if achados:
 print('OK: o ENSAIO-SAIDA.txt não traz nome de loja, UUID de loja/usuário, JWT, URL de banco com senha nem chave nova (guarda anti-vazamento).')
 PY
 then
-  mv -f "$SAIDA" "${TMPDIR:-/tmp}/ensaio-saida-REJEITADA-$DB.txt"
-  echo "FALHOU: o ENSAIO-SAIDA.txt foi RETIRADO do kit (movido para ${TMPDIR:-/tmp}/ensaio-saida-REJEITADA-$DB.txt): corrija a impressão e rode de novo." >&2
+  cp -f "$SAIDA_TMP" "$SAIDA_FORA"
+  echo "FALHOU: a guarda anti-vazamento reprovou (ou falhou); a saída NÃO entrou no kit (copia em $SAIDA_FORA): corrija a impressão e rode de novo." >&2
   exit 1
 fi
+if [ "$RC_ENSAIO" != "0" ]; then
+  cp -f "$SAIDA_TMP" "$SAIDA_FORA"
+  echo "FALHOU: o ensaio terminou com código $RC_ENSAIO; a saída NÃO entrou no kit (copia em $SAIDA_FORA)." >&2
+  exit "$RC_ENSAIO"
+fi
+mv -f "$SAIDA_TMP" "$SAIDA"
+echo "OK: ENSAIO-SAIDA.txt gravado no kit depois da varredura anti-vazamento."
 exit "$RC_ENSAIO"

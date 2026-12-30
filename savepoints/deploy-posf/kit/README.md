@@ -111,13 +111,14 @@ Base descartável **só para o ensaio**, nome `ensaio<algo>` (regex `^ensaio[a-z
    `_down_drop` apagaria esses gatilhos; o kit nunca o roda) → `gerar-estados.sh --preparar` (volta LIFO só com `_down`): a base fica no **71º de verdade**. `--apagar` remove só a base do ensaio.
 2. `./ensaio.sh ensaio_posf` — sobe um **PostgREST próprio** (`rest-ensaio.sh`; container `posf-rest-<db>`, porta 54398, lê SÓ a base do ensaio) e roda os passos: **1** Passo 0 (+1b controles negativos, 1c anti-forja) ·
    **2** backup · **3a** ida com o site ≠ 71º → PARE · **3b** contenção (outra sessão segura `modelo_prova_comentarios`: 55P03 nas 3 tentativas, nada muda) · **3** ida (a trava solta quando a 2ª tentativa começa: ela passa) ·
-   **4** conferências (md5 DEPOIS, gatilhos, ACL, Dashboard igual, cards iguais) + **4b** negativos em POS-IDA · **5** API de verdade (NOTIFY pgrst: `PGRST202` → `42501` anon → **200** usuário que exporta → recusado quem não exporta) ·
+   **4** conferências (md5 DEPOIS, gatilhos, ACL, Dashboard igual, cards iguais) + **4b** negativos em POS-IDA · **5** API de verdade (NOTIFY pgrst: `PGRST202` → `42501` anon → **200** usuário que exporta → recusado quem não exporta; o 200 do anon, ramo de segurança da prova, usa uma função de teste executável por anon, porque o wrapper recusa o anon mesmo com concessão) ·
    **6** portão do site em modo ensaio (cópia limpa, build, varredura de segredo com vazamentos plantados, `--no-ar`) · **7** volta com loja usando o requisito (nas 4 colunas) = PARE sem tocar em nada; depois a volta de verdade ·
    **8** ida sem `--re-ida` recusada · **9** RE-ida = retrato idêntico ao da 1ª ida · **10** sentido no MEIO (ida interrompida continua; volta interrompida termina; re-ida interrompida continua) ·
    **11** volta → ida de novo → POS-IDA idêntico. Cada controle negativo é desfeito e o catálogo tem de voltar idêntico. O ensaio recusa rodar com o kit/fontes alterados e não commitados.
    - **Dados de loja plantados** (requisito, nome forjado) são guardados numa tabela auxiliar do **próprio clone** (`ensaio_aux`) e restaurados por `UPDATE … FROM` com conferência no SQL; o valor original nunca passa pelo shell nem é interpolado em SQL.
-   - **O `ENSAIO-SAIDA.txt` é versionado**: o ensaio não imprime corpo de resposta da API (só o código HTTP e o código de erro), mascara a lista de lojas e, no fim, uma **guarda anti-vazamento** recusa (e retira do kit) uma saída com nome de loja,
-     UUID fora dos 2 Version IDs do cabeçalho, JWT, URL de banco com senha ou chave nova do Supabase.
+   - **O `ENSAIO-SAIDA.txt` é versionado**: o ensaio não imprime corpo de resposta da API (só o código HTTP e o código de erro) e mascara a lista de lojas (inclusive nos despejos de falha). A saída é escrita em área temporária e **só
+     entra no kit depois de uma guarda anti-vazamento passar E o ensaio terminar com 0** (nome de loja, UUID fora dos 2 Version IDs do cabeçalho, JWT, URL de banco com senha, chave nova do Supabase). Consulta que falha,
+     Python com erro, varredura reprovada, ensaio com falha ou script interrompido = nada entra no kit (a cópia vai para `$TMPDIR`); o `ENSAIO-SAIDA.txt` antigo é apagado antes de começar.
    - Nenhum teste fica atrás de `| cut`/`| head`/`| tee`: os subshells gravam em arquivo e o status é conferido (o grupo roda com `pipefail` desligado de propósito, por causa dos `grep` de relatório).
 3. Ao fim: `./rest-ensaio.sh ensaio_posf --parar`, `./clonar-ensaio.sh ensaio_posf --apagar` e `git worktree remove --force` na cópia de build do ensaio.
 
