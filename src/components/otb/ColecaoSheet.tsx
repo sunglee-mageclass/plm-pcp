@@ -109,7 +109,7 @@ function CategoriaDistribuicaoDialog({
                   {cats.map((c) => (
                     <div key={c.id} className="flex items-center justify-between gap-2">
                       <span className="text-sm">{c.nome}</span>
-                      <div className="w-24"><NumberInput integer placeholder="0" value={map[c.id] ? String(map[c.id]) : ""} onChange={(e) => setQtd(c.id, Number(e.target.value) || 0)} /></div>
+                      <div className="w-24"><NumberInput integer placeholder="ex. 0" value={map[c.id] ? String(map[c.id]) : ""} onChange={(e) => setQtd(c.id, Number(e.target.value) || 0)} /></div>
                     </div>
                   ))}
                 </div>
@@ -174,7 +174,7 @@ function LancamentosEditor({
             <span className="w-28 text-sm font-medium">Lançamento {nomeLancamento(lancs, n)}</span>
             <Input className="h-8 w-32" placeholder="Texto" value={m.texto} onChange={(e) => setMeta({ texto: e.target.value })} />
             <div className="w-36"><DateField value={m.data} onChange={(e) => setMeta({ data: e.target.value })} /></div>
-            <div className="w-24"><NumberInput integer placeholder="0" value={weeks[s] == null ? "" : String(weeks[s])} onChange={(e) => onChange({ ...value, weeks: { ...weeks, [s]: e.target.value === "" ? null : Number(e.target.value) } })} /></div>
+            <div className="w-24"><NumberInput integer placeholder="ex. 0" value={weeks[s] == null ? "" : String(weeks[s])} onChange={(e) => onChange({ ...value, weeks: { ...weeks, [s]: e.target.value === "" ? null : Number(e.target.value) } })} /></div>
             {total > 0 && (
               <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setDlgWeek(s)}>
                 <Tags className="h-3.5 w-3.5 mr-1" />
