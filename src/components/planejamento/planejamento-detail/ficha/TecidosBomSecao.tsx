@@ -19,6 +19,8 @@ import { semAcento } from "@/lib/busca";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { artigoLabel } from "@/lib/artigo-label";
+import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import { Plus, Trash2, AlertTriangle, Check, Link2, ChevronsUpDown } from "lucide-react";
 import { Field } from "@/components/desenvolvimento/modelo-detail/shared";
 import { useModoOcRolo } from "@/hooks/useModoOcRolo";
@@ -439,7 +441,7 @@ function TecidoBlockEditor({
         </div>
         <Field label="Consumo">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <NumberInput type="number" step="0.001" placeholder="0,000" readOnly={consumoTravadoPeloCad} className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}${consumoTravadoPeloCad ? " bg-muted" : ""}`} value={block.consumo || ""} onChange={(e) => { if (consumoTravadoPeloCad) return; onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
+            <NumberInput type="number" step="0.001" placeholder="ex. 0,000" readOnly={consumoTravadoPeloCad} className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}${consumoTravadoPeloCad ? " bg-muted" : ""}`} value={block.consumo || ""} onChange={(e) => { if (consumoTravadoPeloCad) return; onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
             {consumoTravadoPeloCad && (
               <InfoHover ariaLabel="Consumo definido no CAD">O consumo é definido no CAD — altere lá (seção CAD).</InfoHover>
             )}
@@ -453,7 +455,7 @@ function TecidoBlockEditor({
           </div>
         </Field>
         <Field label="% Loss">
-          <NumberInput type="number" step="0.01" placeholder="0,00" value={block.loss_percent || ""} onChange={(e) => onChangeBlock({ loss_percent: Number(e.target.value) || 0 })} />
+          <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={block.loss_percent || ""} onChange={(e) => onChangeBlock({ loss_percent: Number(e.target.value) || 0 })} />
         </Field>
         <Field label="Custo Previsto">
           <Input readOnly className="bg-muted/50 text-right tabular-nums cursor-default" placeholder="R$ —" value={block.custo_previsto ? `R$ ${fmtNum(block.custo_previsto)}` : ""} />
@@ -894,7 +896,7 @@ function ArtigoComEstoqueSelect({ label, value, onChange, artigos, estoque, disa
             disabled={disabled}
             className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-left text-sm shadow-sm ring-offset-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11"
           >
-            <span className={`line-clamp-1 ${sel ? "" : "text-muted-foreground"}`}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
+            <span className={cn("line-clamp-1", !sel && CLASSE_PLACEHOLDER)}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </button>
         </PopoverTrigger>
