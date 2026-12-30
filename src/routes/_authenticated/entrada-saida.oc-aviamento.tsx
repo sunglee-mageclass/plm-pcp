@@ -1324,7 +1324,7 @@ export function OcDialog({
                           <SelectContent>
                             {aviamentos.map((a) => (
                               <SelectItem key={a.id} value={a.id}>
-                                {a.codigo_nome} — {fmtMoney(Number(a.preco ?? 0))}
+                                {a.codigo_nome} — {fmtMoney(a.preco)}
                               </SelectItem>
                             ))}
                           </SelectContent>
