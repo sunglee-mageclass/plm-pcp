@@ -23,7 +23,7 @@ function montar(extra: Record<string, unknown>) {
       onChangeBlock, onChangeVariante: vi.fn(), onChangeOcLinks: vi.fn(), ...extra,
     } as any)));
   });
-  const input = () => container.querySelector('input[placeholder="0,000"]') as HTMLInputElement;
+  const input = () => container.querySelector('input[placeholder="ex. 0,000"]') as HTMLInputElement;
   return { container, onChangeBlock, input, unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
 }
 
