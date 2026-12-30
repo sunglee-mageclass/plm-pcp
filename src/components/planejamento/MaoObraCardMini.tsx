@@ -88,7 +88,7 @@ export function MaoObraCardMini({
             {podeVerCustos && (
               <div className="w-24">
                 {podeEditarValor
-                  ? <MoneyInput value={l.valor || ""} onChange={(e) => { const v = e.target.value; setValorAt(idx, v === "" ? null : Number(v)); }} placeholder="0,00" className="h-7 text-xs" />
+                  ? <MoneyInput value={l.valor || ""} onChange={(e) => { const v = e.target.value; setValorAt(idx, v === "" ? null : Number(v)); }} placeholder="ex. 0,00" className="h-7 text-xs" />
                   : <span className="block text-right text-xs tabular-nums" data-testid="mo-valor-leitura">{brl(Number(l.valor) || 0)}</span>}
               </div>
             )}
