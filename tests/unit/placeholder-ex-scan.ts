@@ -39,7 +39,7 @@ const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 // ───────────────────────── mini-léxico (strings, templates, chaves) ─────────────────────────
 
 /** `src[i]` é `"` ou `'`: devolve o índice DEPOIS da aspa que fecha (ou da quebra de linha, se a string não fecha). */
-function fimDaString(src: string, i: number): number {
+export function fimDaString(src: string, i: number): number {
   const q = src[i];
   let k = i + 1;
   while (k < src.length && src[k] !== q && src[k] !== "\n") {
@@ -50,7 +50,7 @@ function fimDaString(src: string, i: number): number {
 }
 
 /** `src[i]` é "`": devolve o índice DEPOIS da crase que fecha. O conteúdo de `${…}` é opaco (só se pula). */
-function fimDoTemplate(src: string, i: number): number {
+export function fimDoTemplate(src: string, i: number): number {
   let k = i + 1;
   while (k < src.length) {
     const c = src[k];
@@ -63,7 +63,7 @@ function fimDoTemplate(src: string, i: number): number {
 }
 
 /** `i` aponta logo DEPOIS de um "{": devolve o índice do "}" que o fecha (pulando strings e templates). */
-function fimDaChave(src: string, i: number): number {
+export function fimDaChave(src: string, i: number): number {
   let prof = 0;
   let k = i;
   while (k < src.length) {
@@ -78,7 +78,7 @@ function fimDaChave(src: string, i: number): number {
 }
 
 // Troca por espaço o que é comentário (de linha e de bloco), mantendo o tamanho e as quebras de linha: os números de linha não mudam.
-function mascararComentarios(src: string): string {
+export function mascararComentarios(src: string): string {
   const out = src.split("");
   let i = 0;
   while (i < src.length) {
