@@ -346,8 +346,8 @@ describe("(e) fechado: só a grade trava; consumo e aviamentos seguem editáveis
     await abrirSheet();
     await abrirSecao("tecidos");
     await abrirSecao("aviamentos");
-    await aguardar(() => !!document.querySelector('[data-secao="tecidos"] input[placeholder="0,000"]'), "consumo do Tecido 1");
-    const consumo = document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="0,000"]')!;
+    await aguardar(() => !!document.querySelector('[data-secao="tecidos"] input[placeholder="ex. 0,000"]'), "consumo do Tecido 1");
+    const consumo = document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="ex. 0,000"]')!;
     expect(travado(consumo)).toBe(false);
     const add = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-secao="aviamentos"] button')).find((b) => (b.textContent ?? "").includes("Adicionar aviamento"));
     expect(add, "botão + Adicionar aviamento").toBeDefined();
@@ -601,7 +601,7 @@ function servidorQueRecusaGradeAlheia() {
   };
 }
 const inputsProporcao = () => Array.from(document.querySelectorAll<HTMLInputElement>('[data-secao="grade"] input[placeholder="0"]'));
-const consumoTecido1 = () => document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="0,000"]')!;
+const consumoTecido1 = () => document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="ex. 0,000"]')!;
 const perfilEditor = () => { PERFIL.editar.add(PLANEJAMENTO); PERFIL.editar.add(DESENVOLVIMENTO); PERFIL.editar.add(CHAVE_FECHAR_LACRADO); };
 
 describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () => {
