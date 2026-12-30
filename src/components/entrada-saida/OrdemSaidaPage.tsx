@@ -593,7 +593,7 @@ export function OrdemSaidaPage({ tipo }: { tipo: Tipo }) {
                       <Input
                         className="w-20"
                         inputMode="decimal"
-                        placeholder={tipo === "tecido" ? "0,00" : "0"}
+                        placeholder={tipo === "tecido" ? "ex. 0,00" : "ex. 0"}
                         value={it.reserva}
                         onChange={(e) => setFItens((prev) => prev.map((x, i) => i === idx ? { ...x, reserva: e.target.value } : x))}
                       />
@@ -671,7 +671,7 @@ export function OrdemSaidaPage({ tipo }: { tipo: Tipo }) {
                       <Input
                         className={excedeSaldo(it) ? "w-24 border-destructive" : "w-24"}
                         inputMode="decimal"
-                        placeholder={tipo === "tecido" ? "0,00" : "0"}
+                        placeholder={tipo === "tecido" ? "ex. 0,00" : "ex. 0"}
                         value={utilizado[it.id] ?? ""}
                         onChange={(e) => setUtilizado((prev) => ({ ...prev, [it.id]: e.target.value }))}
                       />
