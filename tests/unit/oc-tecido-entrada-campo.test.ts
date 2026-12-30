@@ -127,7 +127,7 @@ describe("EntradaField — rótulo, placeholder e informação", () => {
     await montarCampo();
     const rotulo = Array.from(document.querySelectorAll("label")).find((l) => l.textContent?.trim() === "Entrada");
     expect(rotulo).toBeTruthy();
-    expect(input().getAttribute("placeholder")).toBe("Ex.: entrada de Novembro, coleção Resort 27, R1");
+    expect(input().getAttribute("placeholder")).toBe("ex. entrada de Novembro, coleção Resort 27, R1");
     // o rótulo aponta para o campo (clicar no rótulo foca o campo)
     expect(rotulo!.getAttribute("for")).toBe(input().id);
     expect(input().id).not.toBe("");
