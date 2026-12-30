@@ -16,7 +16,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, semJwt, um, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { POSF_940, aplicaPosf, posfGatilhos, posfViva, zeraTravas } from "./posf-helpers";
+import { sem999600 } from "./obrig-helpers";
+import { LOSSG_SUCESSORAS, voltaSucessorasSePreciso } from "./lossg-helpers";
+import { POSF_940, POSF_FILA, aplicaDownPosf, aplicaPosf, posfGatilhos, posfViva, voltaPosfSePreciso, zeraTravas } from "./posf-helpers";
 import { CONDICAO_KEYS, CONDICOES, REVENDA_COND_NA } from "@/lib/kanban-condicoes";
 
 const RODA = hasDb && ehBancoLocal();
@@ -27,6 +29,20 @@ const { sigCore: SIG_CORE, sigMapa: SIG_MAPA } = POSF_940;
 
 const md5Fn = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
+
+/** O `_down` da 999940 como o roteiro do freio manda (com o override, e o devolvendo): não depende de alguma loja da cópia já usar o requisito. Os testes da GUARDA aplicam o arquivo direto. */
+const desfaz940 = (c: Client): Promise<void> => aplicaDownPosf(c, POSF_FILA[0]);
+
+/** Tira a chave dos requisitos de TODAS as lojas da cópia, nesta txn (os testes da guarda partem de "ninguém usa" e põem a chave só onde querem). */
+const semChaveEmNenhumaLoja = (c: Client): Promise<unknown> =>
+  semJwt(c, () =>
+    c.query(
+      `UPDATE public.tenant_config
+          SET kanban_requisitos = '{}'::jsonb, revenda_kanban_requisitos = '{}'::jsonb, kanban_requisitos_excecoes = '{}'::jsonb
+        WHERE kanban_requisitos::text LIKE '%"ajustes_prova_resolvidos"%' OR revenda_kanban_requisitos::text LIKE '%"ajustes_prova_resolvidos"%'
+           OR kanban_requisitos_excecoes::text LIKE '%"ajustes_prova_resolvidos"%'`,
+    ),
+  );
 
 /** A 999940 viva nesta txn (se a cópia ainda não a tem, aplica DENTRO da txn). */
 async function preparo(c: Client): Promise<void> {
@@ -434,8 +450,8 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       expect((await erro(c, () => aplicarArquivo(c, POSF_940.downDrop)))?.msg).toMatch(/posf9994_dd: rode 20261231999940_kanban_ajustes_prova_resolvidos_down antes/);
       expect(await posfGatilhos(c), "a recusa não apagou gatilho").toBe(4);
       // _down (2×): os 2 md5 ANTES; os gatilhos ficam
-      await aplicarArquivo(c, POSF_940.down);
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
+      await desfaz940(c);
       expect(await md5Fn(c, SIG_CORE)).toBe(core.antes);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.antes);
       expect(await posfGatilhos(c), "o _down não toca gatilho").toBe(4);
@@ -476,7 +492,7 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       // volta o mapa ao DEPOIS, desfaz só o core (estado misto) e confere que a ida completa o resto
       await c.query(defMapa);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
       await c.query(defMapa); // mapa de novo no DEPOIS, core no ANTES
       expect(await md5Fn(c, SIG_CORE)).toBe(core.antes);
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
@@ -491,7 +507,7 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
       expect(await md5Fn(c, SIG_MAPA)).toBe(mapa.depois);
       expect(await posfViva(c), "a ida completou o resto: viva de novo").toBe(true);
       // o outro estado misto (avaliador no DEPOIS, mapa no ANTES) tambem e erro claro
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
       await c.query(defAv);
       await expect(posfViva(c)).rejects.toThrow(/ESTADO MISTO nesta txn \(no DEPOIS: public\._avaliar_condicoes_kanban_core/);
       expect(await md5Fn(c, SIG_CORE)).toBe(core.depois);
@@ -509,7 +525,7 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
     // outra função com o nome do gatilho (função criada no próprio teste, na txn): a ida recusa e o _down_drop também (nada é apagado)
     await withTx(async (c) => {
       await preparo(c);
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
       await c.query("CREATE FUNCTION public._posf_gatilho_outro() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; END $f$");
       await c.query("DROP TRIGGER trg_kanban_fila_del ON public.modelo_prova_comentarios");
       await c.query("CREATE TRIGGER trg_kanban_fila_del AFTER DELETE ON public.modelo_prova_comentarios REFERENCING OLD TABLE AS antigas FOR EACH STATEMENT EXECUTE FUNCTION public._posf_gatilho_outro()");
@@ -531,6 +547,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
     await withTx(async (c) => {
       await preparo(c);
       await quadro(c); // zera as 3 colunas da Loja Teste (a chave de `kanban_requisitos` só entra abaixo)
+      await semChaveEmNenhumaLoja(c); // e as das outras lojas da cópia (a guarda olha TODAS)
       const vivo = await estado(c);
       for (const col of COLUNAS) {
         await poeChave(c, col, { etapa_b: [KEY] });
@@ -551,6 +568,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
     await withTx(async (c) => {
       await preparo(c);
       await quadro(c);
+      await semChaveEmNenhumaLoja(c);
       const { core, mapa } = POSF_940.md5;
       await poeChave(c, "kanban_requisitos", { etapa_a: ["data_aprovacao"], etapa_b: [KEY] });
       for (const v of ["", "nao", "SIM", "true"]) {
@@ -585,10 +603,48 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
     });
   });
 
+  it("os helpers de volta LIFO (sem999600, voltaSucessorasSePreciso) desfazem a 999940 mesmo com lojas usando o requisito, e devolvem o override ao que era", async () => {
+    const ovr = async (c: Client): Promise<string> => (await um<{ v: string }>(c, "SELECT coalesce(current_setting('app.confirmo_volta_ajustes_prova', true), '') AS v")).v;
+    const usandoOrequisito = async (c: Client): Promise<void> => {
+      await quadro(c);
+      await semChaveEmNenhumaLoja(c);
+      await poeChave(c, "kanban_requisitos", { etapa_a: ["data_aprovacao"], etapa_b: [KEY] });
+      const outro = await um<{ id: string }>(c, "SELECT tenant_id AS id FROM public.tenant_config WHERE tenant_id <> $1 ORDER BY tenant_id LIMIT 1", [T]);
+      await semJwt(c, () => c.query("UPDATE public.tenant_config SET revenda_kanban_requisitos = $2::jsonb WHERE tenant_id = $1", [outro.id, JSON.stringify({ etapa_b: [KEY] })]));
+    };
+    await withTx(async (c) => {
+      await preparo(c);
+      await usandoOrequisito(c);
+      expect((await erro(c, () => aplicarArquivo(c, POSF_940.down)))?.msg, "o arquivo cru recusa").toMatch(/posf9994_down: ajustes_prova_resolvidos em uso em/);
+      await sem999600(c); // LIFO: a 999940 sai primeiro, depois a 999600 (as 2 so aceitam o texto da propria epoca)
+      expect(await posfViva(c), "a 999940 saiu").toBe(false);
+      expect(await ovr(c), "o override voltou ao que era").toBe("");
+      expect((await um<{ v: boolean }>(c, "SELECT to_regprocedure('public._obrig_cond_ref_sku(uuid)') IS NULL AS v")).v, "a 999600 saiu").toBe(true);
+    });
+    await withTx(async (c) => {
+      await preparo(c);
+      await usandoOrequisito(c);
+      await voltaSucessorasSePreciso(c); // a lista padrao inclui a 999600: a 999940 sai antes
+      expect(await posfViva(c)).toBe(false);
+      expect(await ovr(c)).toBe("");
+    });
+  });
+
+  it("voltaSucessorasSePreciso com lista que NAO inclui a 999600 deixa a 999940 como esta (so desfaz quando a volta toca a 999600)", async () => {
+    await withTx(async (c) => {
+      await preparo(c);
+      await voltaSucessorasSePreciso(c, LOSSG_SUCESSORAS.filter((x) => x.id === "995700" || x.id === "999730"));
+      expect(await posfViva(c), "a lista filtrada nao mexe na 999940").toBe(true);
+      await voltaSucessorasSePreciso(c, LOSSG_SUCESSORAS.filter((x) => x.id === "999600"));
+      expect(await posfViva(c), "a lista com a 999600 desfaz a 999940 antes").toBe(false);
+    });
+  });
+
   it("outra loja (outro tenant) que cita a chave também faz o _down recusar, e a mensagem diz qual", async () => {
     await withTx(async (c) => {
       await preparo(c);
       await quadro(c);
+      await semChaveEmNenhumaLoja(c);
       const outro = await um<{ id: string }>(c, "SELECT tenant_id AS id FROM public.tenant_config WHERE tenant_id <> $1 ORDER BY tenant_id LIMIT 1", [T]);
       expect(outro, "a cópia local tem mais de uma loja").toBeTruthy();
       await semJwt(c, () => c.query("UPDATE public.tenant_config SET kanban_requisitos = $2::jsonb WHERE tenant_id = $1", [outro.id, JSON.stringify({ etapa_b: [KEY] })]));
@@ -618,6 +674,8 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — auditoria de `modelo_prova_come
         [POSF_940.tabela, POSF_940.gatilhoAuditoria],
       );
       expect(t).toEqual({ tgtype: 29, fn: "fn_audit()", ativo: "O", args: 0 });
+      // a área da Auditoria (filtro "Planejamento") vem da tabela: nenhuma função nova decide isso
+      expect((await um<{ a: string }>(c, "SELECT public._auditoria_area($1) AS a", ["modelo_prova_comentarios"])).a).toBe("planejamento");
       // os 2 padrões vizinhos (mural_*) têm a MESMA forma: o gatilho novo não inventa
       const vizinho = await um<{ tgtype: number }>(c, "SELECT t.tgtype::int AS tgtype FROM pg_trigger t WHERE t.tgname = 'audit_modelos' AND NOT t.tgisinternal");
       expect(vizinho.tgtype).toBe(29);
@@ -654,7 +712,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — auditoria de `modelo_prova_come
     await withTx(async (c) => {
       await preparo(c);
       const m = await card(c, { enviado: true, status: "entrada" });
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
       const f1 = await rpc<string>(c, "SELECT public.prova_comentar($1, 'depois do _down', NULL) AS v", [m]);
       expect((await linhas(c, f1)).map((x) => x.acao), "o _down não toca o gatilho de auditoria").toEqual(["criar"]);
       await aplicarArquivo(c, POSF_940.downDrop);
@@ -671,7 +729,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — auditoria de `modelo_prova_come
     });
     await withTx(async (c) => {
       await preparo(c);
-      await aplicarArquivo(c, POSF_940.down);
+      await desfaz940(c);
       await c.query("CREATE FUNCTION public._posf_audit_outro() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; END $f$");
       await c.query(`DROP TRIGGER ${POSF_940.gatilhoAuditoria} ON public.modelo_prova_comentarios`);
       await c.query(`CREATE TRIGGER ${POSF_940.gatilhoAuditoria} AFTER INSERT OR DELETE OR UPDATE ON public.modelo_prova_comentarios FOR EACH ROW EXECUTE FUNCTION public._posf_audit_outro()`);

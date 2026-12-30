@@ -30,6 +30,8 @@ export interface PosfEntrada {
   md5Depois: string;
   /** as OUTRAS funções que a migration redefine (assinatura → md5 do DEPOIS): viva = a sentinela E todas elas no DEPOIS; algumas sim e outras não = estado misto (erro) */
   outras?: Readonly<Record<string, string>>;
+  /** GUC que o `_down` da migration exige (valor `sim`) quando alguma loja usa o requisito: o roteiro do freio o confirma; os helpers de volta o põem só em volta do `_down` (nesta txn) e o devolvem ao que era */
+  confirmaDown?: string;
 }
 
 const SIG_CORE = "public._avaliar_condicoes_kanban_core(uuid,uuid[])";
@@ -58,7 +60,7 @@ export const MAPA_999940 = POSF_940.md5.mapa.depois;
 
 /** ORDEM DE APLICAÇÃO. A Task 4 acrescenta a 999950 aqui, NO FIM. */
 export const POSF_FILA: readonly PosfEntrada[] = [
-  { id: "999940", mig: POSF_940.mig, down: POSF_940.down, sentinela: SIG_CORE, md5Depois: POSF_940.md5.core.depois, outras: { [SIG_MAPA]: POSF_940.md5.mapa.depois } },
+  { id: "999940", mig: POSF_940.mig, down: POSF_940.down, sentinela: SIG_CORE, md5Depois: POSF_940.md5.core.depois, outras: { [SIG_MAPA]: POSF_940.md5.mapa.depois }, confirmaDown: "app.confirmo_volta_ajustes_prova" },
 ];
 
 const md5De = async (c: Client, sig: string): Promise<string | null> =>
@@ -120,11 +122,23 @@ export async function voltaPosfSePreciso(c: Client): Promise<void> {
   for (const e of [...POSF_FILA].reverse()) {
     if (!existsSync(ROOT + e.down)) continue;
     if (!(await posfEntradaViva(c, e))) continue;
-    exigeBancoLocal();
-    try {
-      await aplicarArquivo(c, e.down);
-    } finally {
-      await zeraTravas(c);
-    }
+    await aplicaDownPosf(c, e);
+  }
+}
+
+/**
+ * Aplica o `_down` da entrada NESTA txn como o roteiro do freio manda: com o GUC de confirmação (`confirmaDown`, se a entrada tem) só em volta do arquivo, devolvido ao valor de antes no fim.
+ * Sem isto, uma loja da cópia que passe a usar o requisito (a prévia do dono) derrubaria toda suíte que desfaz a 999940 no LIFO (a guarda do `_down` recusa com a chave em uso).
+ */
+export async function aplicaDownPosf(c: Client, e: PosfEntrada): Promise<void> {
+  exigeBancoLocal();
+  const g = e.confirmaDown;
+  const ant = g ? (((await c.query("SELECT current_setting($1, true) AS v", [g])).rows[0]?.v as string | null | undefined) ?? "") : "";
+  if (g) await c.query("SELECT set_config($1, 'sim', true)", [g]);
+  try {
+    await aplicarArquivo(c, e.down);
+  } finally {
+    if (g) await c.query("SELECT set_config($1, $2, true)", [g, ant]);
+    await zeraTravas(c);
   }
 }

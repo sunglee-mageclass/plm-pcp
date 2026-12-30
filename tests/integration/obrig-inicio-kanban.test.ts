@@ -17,6 +17,7 @@ import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_FILA, T, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, obrigViva, prepararLoja, salvarNucleo, sem999600 } from "./obrig-helpers";
 import { aplicaCqPcp, voltaCqPcpSePreciso } from "./cq-pcp-helpers";
+import { voltaPosfSePreciso } from "./posf-helpers"; // pos-F (999940): por cima da 999600 no avaliador do kanban e no mapa; a ida da 999600 so aceita o texto da propria epoca
 import { desfazSegB802SePreciso } from "./seg-b-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -288,6 +289,7 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
 
   it("freio_solta_ate_o_fim_com_999900: da fila VIVA (999500, 999600, 999700 e 999900), 994000_down → 994000 → 998600 → 999500 → 999600 passa inteiro, SEM desfazer nada; salvar_config_loja segue 7bfbf743 (texto inteiro) e as 4 chaves cq_pcp_* continuam salvando", async () => {
     await withTx(async (c) => {
+      await voltaPosfSePreciso(c); // pos-F (999940) fica por cima da 999600: soltar o freio exige desfaze-la ANTES (e reaplica-la no fim; aqui vale o rollback da txn). No-op sem ela viva.
       const def999900 = await sclDa999900(c);
       const sigs = [...CHAVES.map((k) => SIG[k]), "public._obrig_catalogo()", "public._obrig_unidades()", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._avaliar_condicoes_kanban_core(uuid,uuid[])", "public._obrig_cond_ref_sku(uuid)"];
       const viva = Object.fromEntries(await Promise.all(sigs.map(async (sg) => [sg, await md5Vivo(c, sg)])));
