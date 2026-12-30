@@ -67,7 +67,7 @@ export function TecidoGroup({
               </Button>
             </div>
             <div className="relative">
-              <NumberInput type="number" step="0.01" placeholder="0,00" className="pl-7"
+              <NumberInput type="number" step="0.01" placeholder="ex. 0,00" className="pl-7"
                 value={precoTecido ?? undefined}
                 onChange={(e) => setPrecoTecido(e.target.value === "" ? null : Number(e.target.value))} />
               <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
@@ -134,7 +134,7 @@ export function TecidoGroup({
                       <div className="flex-1 sm:flex-none sm:w-32">
                         <span className="mb-0.5 block text-[11px] text-muted-foreground sm:hidden">Qtd{sufixo ? ` (${sufixo})` : ""}</span>
                         <div className="relative">
-                          <NumberInput type="number" step="0.01" placeholder="0" className={cn("max-sm:h-11", sufixo && "pr-10")}
+                          <NumberInput type="number" step="0.01" placeholder="ex. 0" className={cn("max-sm:h-11", sufixo && "pr-10")}
                             value={i.quantidade_pedida || undefined}
                             data-colab-path={`qtd:${i.variante_tecido_id}`}
                             onChange={(e) => setQtd(i.tempId, "quantidade_pedida", Number(e.target.value))} />
@@ -149,7 +149,7 @@ export function TecidoGroup({
                       <div className="flex-1 sm:flex-none sm:w-28">
                         <span className="mb-0.5 block text-[11px] text-muted-foreground sm:hidden">Preço (un.)</span>
                         <div className="relative">
-                          <NumberInput type="number" step="0.01" placeholder="0,00" className="pl-7 max-sm:h-11"
+                          <NumberInput type="number" step="0.01" placeholder="ex. 0,00" className="pl-7 max-sm:h-11"
                             value={i.preco ?? undefined}
                             data-colab-path={`preco:${i.variante_tecido_id}`}
                             onChange={(e) => setPreco(i.tempId, e.target.value === "" ? null : Number(e.target.value))} />
