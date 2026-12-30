@@ -370,14 +370,14 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               <span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary" title="Consumo do CAD (fonte mais adiantada — vence o BOM do Desenvolvimento)">CAD</span>
             )}
             <span className="text-muted-foreground">consumo</span>
-            <NumberInput disabled={readOnly} blankZero placeholder="0" className="h-7 w-16 text-right max-md:h-11 max-md:text-base" value={material.consumo} data-colab-path={`pt-consumo:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, consumo: Number(e.target.value) || 0 })} />
+            <NumberInput disabled={readOnly} blankZero placeholder="ex. 0" className="h-7 w-16 text-right max-md:h-11 max-md:text-base" value={material.consumo} data-colab-path={`pt-consumo:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, consumo: Number(e.target.value) || 0 })} />
             <span className="text-muted-foreground">m/pç</span>
           </div>
           {/* LOSS do tecido (17/dez; 2ª linha própria e editável também com card, dono 18/dez): a perda % do material conta no consumo (consumo × (1 + loss/100)) em toda a necessidade de compra.
               MESMA regra do consumo: só trava com `readOnly` (card lançado / na Explosão / custo fechado); no Salvar vai para o card (modelo_tecidos.loss_percent) e, se MUDOU e o CAD já está preenchido, também para a "% Loss CAD" (20261231375000). 0..100, vazio = 0 (`clampLoss`). */}
           <div className="flex basis-full items-center justify-end gap-1 whitespace-nowrap text-xs">
             <span className="text-muted-foreground">% Loss</span>
-            <NumberInput disabled={readOnly} blankZero placeholder="0" aria-label="% Loss" className="h-7 w-16 text-right max-md:h-11 max-md:text-base" value={material.loss_percent} data-colab-path={`pt-loss:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, loss_percent: clampLoss(e.target.value) })} />
+            <NumberInput disabled={readOnly} blankZero placeholder="ex. 0" aria-label="% Loss" className="h-7 w-16 text-right max-md:h-11 max-md:text-base" value={material.loss_percent} data-colab-path={`pt-loss:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, loss_percent: clampLoss(e.target.value) })} />
             {/* ocupa a largura do "m/pç" da linha de cima: os 2 campos ficam alinhados */}
             <span aria-hidden className="invisible">m/pç</span>
           </div>
