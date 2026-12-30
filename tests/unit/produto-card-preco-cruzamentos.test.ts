@@ -75,7 +75,7 @@ function produtoBase(over: Record<string, unknown> = {}) {
   };
 }
 
-async function montarCard(perm: Perm, estadoIntegracao: unknown = null) {
+async function montarCard(perm: Perm, estadoIntegracao: unknown = null, produtoOver: Record<string, unknown> = {}) {
   vi.resetModules();
   vi.doMock("@/integrations/supabase/client", stubSupabase);
   vi.doMock("@tanstack/react-router", async (importOriginal) => {
@@ -93,7 +93,7 @@ async function montarCard(perm: Perm, estadoIntegracao: unknown = null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const m = montar(createElement(QueryClientProvider, { client: qc },
     createElement(ProdutoCard, {
-      produto: produtoBase(), onChange: () => {}, open: true, onToggleOpen: () => {},
+      produto: produtoBase(produtoOver), onChange: () => {}, open: true, onToggleOpen: () => {},
       grupos: [{ id: "g1", nome: "Camisas" }], categorias: [], subcats1: [], subcats2: [], categoriasTecido: [], materiaisAviamento: [],
       cores: [], coresApelido: [], empresas: [], tamanhos: ["P", "M", "G"], colecaoNome: null,
       linhasMarkup: {}, onSalvarProduto: async () => {}, onCardCriado: () => {}, onOcVinculada: () => {},
@@ -107,6 +107,44 @@ async function montarCard(perm: Perm, estadoIntegracao: unknown = null) {
 }
 const todas: Perm = { verVarejo: true, verAtacado: true, editaVarejo: true, editaAtacado: true };
 const pill = (c: HTMLElement) => [...c.querySelectorAll("span")].find((s) => /Varejo .*Atacado .*custo\/pç/.test(s.textContent ?? ""))?.textContent ?? "";
+
+// Placeholders claros (T4): na pílula, preço que NUNCA foi preenchido (nulo) sai "—"; zero GRAVADO continua "R$ 0,00"; o custo/pç é calculado e
+// continua "R$ 0,00" quando dá 0. O "—" de quem não tem permissão para ver continua o mesmo texto (os testes abaixo e `zero-vazio-traco.test.ts`).
+describe("ProdutoCard (PA) — pílula: preço vazio '—', zero gravado 'R$ 0,00' (T4 placeholders claros)", () => {
+  const SEM_ATACADO = { preco_atacado_fixo: null, markup_atacado: null, modeloPrecoAtacado: null };
+  const SEM_VAREJO = { preco_varejo_fixo: null, markup_varejo: null, modeloPrecoVenda: null };
+  it("atacado nunca preenchido (como a calça Beth): 'Atacado —' com quem pode ver, e NUNCA 'Atacado R$ 0,00'; o varejo segue", async () => {
+    const m = await montarCard(todas, null, SEM_ATACADO);
+    const t = pill(m.container);
+    expect(t).toMatch(/Varejo R\$\s?100,00/); expect(t).toContain("Atacado —"); expect(t).not.toMatch(/Atacado R\$/);
+    m.unmount();
+  });
+  it("varejo nunca preenchido: 'Varejo —' com quem pode ver; o atacado segue", async () => {
+    const m = await montarCard(todas, null, SEM_VAREJO);
+    const t = pill(m.container);
+    expect(t).toContain("Varejo —"); expect(t).not.toMatch(/Varejo R\$/); expect(t).toMatch(/Atacado R\$\s?60,00/);
+    m.unmount();
+  });
+  it("zero GRAVADO (preço fixo 0) continua 'R$ 0,00' nos dois canais", async () => {
+    const m = await montarCard(todas, null, { preco_atacado_fixo: 0, preco_varejo_fixo: 0 });
+    const t = pill(m.container);
+    expect(t).toMatch(/Varejo R\$\s?0,00/); expect(t).toMatch(/Atacado R\$\s?0,00/);
+    m.unmount();
+  });
+  it("custo/pç é calculado: continua 'R$ 0,00' quando o custo dá 0 (não vira '—')", async () => {
+    const m = await montarCard(todas, null, { valor_unitario: 0, insumos_total: 0 });
+    expect(pill(m.container)).toMatch(/custo\/pç R\$\s?0,00/);
+    m.unmount();
+  });
+  it("sem permissão de atacado o '—' é o de sempre (mesmo texto), com preço gravado ou não", async () => {
+    for (const over of [{}, SEM_ATACADO]) {
+      const m = await montarCard({ ...todas, verAtacado: false }, null, over);
+      const t = pill(m.container);
+      expect(t).toContain("Atacado —"); expect(t).not.toMatch(/60,00/);
+      m.unmount();
+    }
+  });
+});
 
 describe("ProdutoCard (PA) — varejo × atacado separados (VER)", () => {
   it("vê os DOIS: título com os dois valores", async () => {
