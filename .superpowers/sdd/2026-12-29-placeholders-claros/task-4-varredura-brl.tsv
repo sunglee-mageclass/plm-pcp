@@ -1,0 +1,296 @@
+arquivo	linha	funcao	tipo_do_argumento_na_varredura	tipo_ts	chamada	decisao
+src/components/cadastro/markup/MarkupProdutos.tsx	86	brl	num	number	brl(custo)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/cadastro/markup/MarkupProdutos.tsx	89	brl	num	number	brl(s.base)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/cadastro/markup/MarkupProdutos.tsx	91	brl	num	number	brl(m.preco)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/desenvolvimento/ModeloDetailPanel.tsx	1680	brl	num	number	brl(totals.peca)	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/financeiro/ComprovantePagamentoPrint.tsx	38	brl	COERCE	number	brl(Number(parcela.valor))	FICA (item 3): impresso
+src/components/home/HomeLogado.tsx	189	brl	ANY	any	brl(atrasadasTotal)	FICA (item 3): KPI da Home
+src/components/home/HomeLogado.tsx	203	brl	ANY	any	brl(pagar7Total)	FICA (item 3): KPI da Home
+src/components/oc-p-acabado/doc-modelo.ts	51	fmtMoney	num	number	fmtMoney(tt.unitReal)	FICA (item 3): impresso/documento da OC
+src/components/oc-p-acabado/doc-modelo.ts	51	fmtMoney	num	number	fmtMoney(tt.total)	FICA (item 3): impresso/documento da OC
+src/components/oc-p-acabado/doc-modelo.ts	66	fmtMoney	num	number	fmtMoney(totaisDaOc(o.itens).total)	FICA (item 3): impresso/documento da OC
+src/components/oc-p-acabado/OcPaCabecalho.tsx	121	fmtMoney	num	number	fmtMoney(x.bruto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	122	fmtMoney	num	number	fmtMoney(x.desconto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	123	fmtMoney	num	number	fmtMoney(x.total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	137	fmtMoney	num	number	fmtMoney(t.bruto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	138	fmtMoney	num	number	fmtMoney(t.desconto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	139	fmtMoney	num	number	fmtMoney(t.total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaCabecalho.tsx	148	fmtMoney	num	number	fmtMoney(t.total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaDialog.tsx	513	fmtMoney	num	number	fmtMoney(antes)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaDialog.tsx	513	fmtMoney	num	number	fmtMoney(depois)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaDialog.tsx	571	fmtMoney	num	number	fmtMoney(totaisDoItem(it).total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaDialog.tsx	599	fmtMoney	num	number	fmtMoney(totais.total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaItem.tsx	301	fmtMoney	num	number	fmtMoney(bruto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaItem.tsx	302	fmtMoney	num	number	fmtMoney(desconto)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaItem.tsx	303	fmtMoney	num	number	fmtMoney(total)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/OcPaItem.tsx	304	fmtMoney	num	number	fmtMoney(unitReal)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Acabado
+src/components/oc-p-acabado/ProdutoAcabadoPicker.tsx	172	fmtMoney	num	number	fmtMoney(cadeiaValores(p.qtd_total, p.valor_unitario, p.desconto_pct).totalDesc)	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/oc-p-importado/doc-modelo.ts	63	fmtMoeda	num	number	fmtMoeda(tt.unitReal, moedaDoItem(it, "valor_unitario", ocMoedas))	FICA (item 3): impresso/documento da OC
+src/components/oc-p-importado/doc-modelo.ts	63	fmtMoeda	num	number	fmtMoeda(tt.total, moedaDoItem(it, "valor_unitario", ocMoedas))	FICA (item 3): impresso/documento da OC
+src/components/oc-p-importado/doc-modelo.ts	72	fmtMoeda	COERCE	number	fmtMoeda(Number(o.landedUnitarioOc), "BRL")	FICA (item 3): impresso/documento da OC
+src/components/oc-p-importado/doc-modelo.ts	80	fmtMoeda	num	number	fmtMoeda(totaisDaOc(o.itens).total, moedaTotal)	FICA (item 3): impresso/documento da OC
+src/components/oc-p-importado/OcImpCabecalho.tsx	295	fmtMoeda	num	number	fmtMoeda(x.total, moedaDoItem(it, "valor_unitario", ocMoedas))	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpCabecalho.tsx	296	fmtMoeda	num	number	fmtMoeda(it.custo_unitario_landed_real, "BRL")	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpCabecalho.tsx	310	fmtMoeda	num	number	fmtMoeda(t.total, moeda)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpCabecalho.tsx	311	fmtMoeda	num	number	fmtMoeda(landedUnitarioOc, "BRL")	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpCabecalho.tsx	320	fmtMoeda	num	number	fmtMoeda(t.total, moeda)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpCabecalho.tsx	321	fmtMoeda	num	number	fmtMoeda(landedUnitarioOc, "BRL")	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpDialog.tsx	536	fmtMoeda	num	number	fmtMoeda(antes, moedaTotal)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpDialog.tsx	536	fmtMoeda	num	number	fmtMoeda(depois, moedaTotal)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpDialog.tsx	607	fmtMoeda	num	number	fmtMoeda(totaisDoItem(it).total, moedaDoItem(it, "valor_unitario", ocMoedas))	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpDialog.tsx	638	fmtMoeda	num	number	fmtMoeda(totais.total, moedaTotal)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	319	fmtMoeda	num	number	fmtMoeda(valorProdutoM2, moedaM2)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	320	fmtMoeda	num	number	fmtMoeda(valorTransp, moedaTransp)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	321	fmtMoeda	num	number	fmtMoeda(bruto, moedaValor)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	322	fmtMoeda	num	number	fmtMoeda(desconto, moedaValor)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	323	fmtMoeda	num	number	fmtMoeda(total, moedaValor)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	324	fmtMoeda	num	number	fmtMoeda(unitReal, moedaValor)	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/OcImpItem.tsx	333	fmtMoeda	num	number	fmtMoeda(item.custo_unitario_landed_real, "BRL")	FICA (item 4, D2 / soma de OC): resumo do item e total da OC de Importado
+src/components/oc-p-importado/ProdutoImportadoPicker.tsx	222	fmtMoeda	num	number	fmtMoeda(p.valor_unitario_m1, p.moeda_compra)	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/oc-tecido/OcTecidoCalculos.tsx	277	fmtMoney	num	number	fmtMoney(valorPrev(i))	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/OcTecidoCalculos.tsx	278	fmtMoney	num	number	fmtMoney(valorReal(i))	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/OcTecidoCalculos.tsx	297	fmtMoney	num	number	fmtMoney(totalPrevisto)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/OcTecidoCalculos.tsx	298	fmtMoney	num	number	fmtMoney(totalReal)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/OcTecidoForm.tsx	337	fmtMoney	num	number	fmtMoney(totalPrevisto)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/OcTecidoList.tsx	143	fmtMoney	COERCE	number	fmtMoney(o.valor_previsto_total ?? 0)	FICA (item 3): valor previsto da OC (soma); OC sem itens = R$ 0,00
+src/components/oc-tecido/OcTecidoList.tsx	180	fmtMoney	COERCE	number	fmtMoney(o.valor_previsto_total ?? 0)	FICA (item 3): valor previsto da OC (soma); OC sem itens = R$ 0,00
+src/components/oc-tecido/OcTecidoList.tsx	249	fmtMoney	NULO	number | null	fmtMoney(o.valor_real_total)	FICA (item 3): total real da OC; o fmtMoney de oc-tecido/shared já dá '—' para nulo
+src/components/oc-tecido/OcTecidoList.tsx	295	fmtMoney	NULO	number | null	fmtMoney(o.valor_real_total)	FICA (item 3): total real da OC; o fmtMoney de oc-tecido/shared já dá '—' para nulo
+src/components/oc-tecido/shared.ts	194	brl	num	number	brl(v)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/oc-tecido/TecidoGroup.tsx	160	fmtMoney	num	number	fmtMoney(subtotal)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/components/otb/ColecaoPVSheet.tsx	654	brl	num	number	brl(d.poder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	654	brl	num	number	brl(meta)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	669	brl	num	number	brl(d.custo)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	670	brl	num	number	brl(d.poder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	671	brl	num	number	brl(d.desconto)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	672	brl	num	number	brl(d.pvFinal)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	718	brl	num	number	brl(poderSub)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoPVSheet.tsx	771	brl	num	number	brl(pod)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoSheet.tsx	908	brl	COERCE	number	brl(poderPorSub[s.nome.trim()] || 0)	FICA (item 3): poder de venda CALCULADO; o '—' desta tela é de permissão
+src/components/otb/ColecaoSheet.tsx	942	brl	num	number	brl(orc)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoSheet.tsx	943	brl	num	number	brl(resumo.previsto)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoSheet.tsx	944	brl	num	number	brl(resumo.real)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoSheet.tsx	945	brl	num	number	brl(resumo.poder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/ColecaoSheet.tsx	946	brl	num	number	brl(saldo)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/PadraoMixSheet.tsx	238	brl	num	number	brl(l.min / mk)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/otb/PadraoMixSheet.tsx	238	brl	num	number	brl(l.max / mk)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/components/plan-tecido/CustoSection.tsx	66	brl	num	number	brl(det.tecido)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	67	brl	num	number	brl(det.forro)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	68	brl	num	number	brl(det.entretela)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	69	brl	num	number	brl(det.aviamento)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	70	brl	num	number	brl(maoObra)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	75	brl	num	number	brl(pc.efetivo)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	119	brl	num	number	brl(custoTecido)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	120	brl	num	number	brl(custoForro)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	123	brl	num	number	brl(maoObra)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	146	brl	num	number	brl(custoTotal)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	148	brl	num	number	brl(pi.sugerido)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/CustoSection.tsx	151	brl	num	number	brl(pi.sugerido)	FICA: cálculo (soma) do Plan. Tecido; zero = vazio nos campos de custo adicional (D2)
+src/components/plan-tecido/FazerPedidoWizard.tsx	303	brl	num	number	brl(rs)	FICA: valor CALCULADO do pedido
+src/components/plan-tecido/FazerPedidoWizard.tsx	329	brl	num	number	brl(somaGeral.rs)	FICA: valor CALCULADO do pedido
+src/components/plan-tecido/ResumoPanel.tsx	419	brl	num	number	brl(pv)	FICA: valor CALCULADO (Plan. Tecido)
+src/components/planejamento/MaoObraCardMini.tsx	92	brl	COERCE	number	brl(Number(l.valor) || 0)	FICA (item 4, D2): mão de obra 0 = null
+src/components/planejamento/MaoObraCardMini.tsx	121	brl	num	number	brl(total)	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/planejamento/MaoObraEditor.tsx	144	brl	COERCE	number	brl(Number(l.valor) || 0)	FICA (item 4, D2): mão de obra 0 = null
+src/components/planejamento/MaoObraEditor.tsx	200	brl	num	number	brl(somaAprovadaVigente(linhas, linhasBase))	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/planejamento/MoListaSection.tsx	57	brl	num	number	brl(l.valor)	FICA: já dá '—' para nulo (l.valor != null)
+src/components/planejamento/MoListaSection.tsx	105	brl	num	number	brl(total)	FICA (item 4, D2): total da mão de obra (0 = null)
+src/components/planejamento/MoListaSection.tsx	110	brl	num	number	brl(total)	FICA (item 4, D2): total da mão de obra (0 = null)
+src/components/planejamento/planejamento-detail/campos.tsx	82	brl	num	number	brl(a.preco_por_metro)	FICA: já protegido por preco_por_metro != null
+src/components/planejamento/planejamento-detail/campos.tsx	111	brl	num	number	brl(a.preco_por_metro)	FICA: já protegido por preco_por_metro != null
+src/components/planejamento/planejamento-detail/ficha/selos-secoes.ts	163	brl	num	number	brl(e.preco.efetivo)	FICA: preço efetivo CALCULADO
+src/components/planejamento/planejamento-detail/ficha/TecidosBomSecao.tsx	879	brl	num	number	brl(sel.preco_por_metro)	FICA: já protegido por preco_por_metro != null
+src/components/planejamento/planejamento-detail/ficha/TecidosBomSecao.tsx	926	brl	num	number	brl(a.preco_por_metro)	FICA: já protegido por preco_por_metro != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	290	brl	num	number	brl(exibidoAnterior)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	321	brl	num	number	brl(precoSug)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	327	brl	num	number	brl(draftPrecoVenda)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	327	brl	num	number	brl(precoSug)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	330	brl	num	number	brl(precoSug)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	372	brl	num	number	brl(draftPrecoAtacado)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	389	brl	num	number	brl(mo.moMax)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	412	brl	num	number	brl(materiaisBase)	FICA (item 4, D2): materiais do preço no Planejamento (campo zero = vazio)
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	423	brl	num	number	brl(materiaisBase)	FICA (item 4, D2): materiais do preço no Planejamento (campo zero = vazio)
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	470	brl	num	number	brl(valor)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	533	brl	num	number	brl(custosAdicionaisSoma)	FICA (item 4, D2): soma de custos adicionais (campo zero = vazio)
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	545	brl	num	number	brl(maoObraDev)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	563	brl	num	number	brl(custoTotal)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	565	brl	num	number	brl(custoPrevisto)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx	619	brl	num	number	brl(s.base)	FICA: já protegido por '> 0 ? brl : "—"' ou != null
+src/components/planejamento/planejamento-detail/RevendaSetores.tsx	113	brl	num	number	brl(piRevenda.custo)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/planejamento/planejamento-detail/RevendaSetores.tsx	115	brl	num	number	brl(piRevenda.preco)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/planejamento/planejamento-detail/RevendaSetores.tsx	116	brl	num	number	brl(piRevenda.sugerido)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/planejamento/planejamento-detail/RevendaSetores.tsx	160	brl	num	number	brl(exibidoAnterior)	FICA: já protegido por '> 0 ? brl : "—"'
+src/components/planejamento/ProdutoRelacionadoSetor.tsx	288	brl	num	number	brl(preco.soma)	FICA: soma CALCULADA
+src/components/produto-acabado/ProdutoCard.tsx	1023	fmtMoney	num	number	fmtMoney(bruto)	FICA (item 4, D2): resumo 'Bruto' do PA (valor unitário = campo zero = vazio)
+src/components/produto-acabado/ProdutoCard.tsx	1024	fmtMoney	num	number	fmtMoney(totalDesc)	FICA (item 4, D2): 'Total c/ desconto' do PA
+src/components/produto-acabado/ProdutoCard.tsx	1025	fmtMoney	num	number	fmtMoney(unitReal)	FICA (item 4, D2): 'V. unit. real' do PA
+src/components/produto-acabado/ProdutoCard.tsx	1060	fmtMoney	num	number	fmtMoney(base)	FICA (item 4, D2): 'Custo total da peça' / custo/pç do PA (calculado)
+src/components/produto-acabado/ProdutoCard.tsx	1069	fmtMoney	num	number	fmtMoney(unitReal)	FICA (item 4, D2): 'V. unit. real' do PA
+src/components/produto-acabado/ProdutoCard.tsx	1070	fmtMoney	num	number	fmtMoney(produto.insumos_total)	FICA (item 4, D2): 'Σ insumos' do PA
+src/components/produto-acabado/ProdutoCard.tsx	1071	fmtMoney	num	number	fmtMoney(base)	FICA (item 4, D2): 'Custo total da peça' / custo/pç do PA (calculado)
+src/components/produto-acabado/ResumoRevendaPanel.tsx	97	fmtMoney	num	number	fmtMoney(poderVenda)	FICA (R7 ii/iii): poder de venda e custo previsto são SOMAS (reduce), não nulos
+src/components/produto-acabado/ResumoRevendaPanel.tsx	107	fmtMoney	num	number	fmtMoney(custoPrevisto)	FICA (R7 ii/iii): poder de venda e custo previsto são SOMAS (reduce), não nulos
+src/components/produto-acabado/shared.ts	672	brl	COERCE	number	brl(Number(v) || 0)	FICA (item 3): definição do fmtMoney de produto-acabado (R7: não muda)
+src/components/produto-importado/ProdutoImportadoCard.tsx	357	fmtMoeda	num	number	fmtMoeda(valorProdutoM2, moedaExibicaoM2)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	358	fmtMoeda	num	number	fmtMoeda(valorTranspM2, moedaExibicaoM2)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	360	fmtMoeda	num	number	fmtMoeda(precos.varejo, "BRL")	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	884	fmtMoeda	num	number	fmtMoeda(consumo, draft.moeda_compra)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	884	fmtMoeda	num	number	fmtMoeda(total, draft.moeda_compra)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	960	fmtMoeda	num	number	fmtMoeda(valorProdutoM2, moedaExibicaoM2)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	987	fmtMoeda	num	number	fmtMoeda(valorTranspM2, moedaExibicaoM2)	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	1059	fmtMoeda	num	number	fmtMoeda(resultado.totalBrl, "BRL")	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ProdutoImportadoCard.tsx	1154	fmtMoeda	num	number	fmtMoeda(resultado.unitarioBrl, "BRL")	FICA (item 4, D2) ou pílula '> 0': resumo do PI (valor unitário/cotação/peso/transporte = campos zero = vazio); fmtMoeda coage nulo para 0 (lib/moeda.ts, fora do pedido)
+src/components/produto-importado/ResumoImportadoPanel.tsx	109	fmtMoeda	num	number	fmtMoeda(poderVenda, "BRL")	FICA: soma/poder de venda calculado (resumo de painel)
+src/components/produto-importado/ResumoImportadoPanel.tsx	119	fmtMoeda	num	number	fmtMoeda(custoCompra, "BRL")	FICA: soma/poder de venda calculado (resumo de painel)
+src/components/shared/OcVinculadaProduto.tsx	212	brl	num	number	brl(oc.valor_unitario_real)	FICA: argumento tipo number (soma, cálculo ou coluna não nula)
+src/components/shared/OcVinculadaProduto.tsx	293	brl	COERCE	number	brl(o.valor_total_desconto ?? 0)	FICA (item 3): valor de OC = soma dos itens
+src/components/shared/PedidoOcLoteWizard.tsx	225	brl	num	number	brl(totais.total)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	243	brl	num	number	brl(totais.total)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	287	brl	num	number	brl(totais.total)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	317	brl	num	number	brl(t.total)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	330	brl	num	number	brl(totalDoProduto(p, familia))	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	457	brl	num	number	brl(p.valorUnitario)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	459	brl	num	number	brl(totalDoProduto(p, familia))	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/PedidoOcLoteWizard.tsx	469	brl	num	number	brl(totais.total)	FICA: total/valor do pedido em lote (soma; valorUnitario é campo digitado do pedido)
+src/components/shared/ResumoVenda.tsx	24	brl	num	number	brl(poder)	FICA: '—' de permissão; não importa brlOuTraco (teste c)
+src/components/shared/ResumoVendaDuplo.tsx	40	brl	num	number	brl(poderVarejo)	FICA: '—' de permissão; não importa brlOuTraco (teste c)
+src/components/shared/ResumoVendaDuplo.tsx	48	brl	num	number	brl(poderAtacado)	FICA: '—' de permissão; não importa brlOuTraco (teste c)
+src/lib/format.ts	37	brl	num	number	brl(v)	FICA: a própria definição de brlAbrev/KPI
+src/lib/format.ts	55	brl	num	number	brl(v)	FICA: a própria definição de brlAbrev/KPI
+src/lib/integracao/log.ts	40	brl	COERCE	number	brl(Number(v))	FICA (item 3): log de auditoria da Integração (não é etiqueta de campo)
+src/lib/integracao/produtos.ts	417	brl	num	number	brl(n)	FICA (item 3): exportação/Integração
+src/lib/relatorio/formatar.ts	33	brl	num	number	brl(v)	FICA (item 3): relatório/exportação
+src/lib/tecido-grade/celulas.ts	127	brl	COERCE	number	brl(Number(v.preco) / Number(v.rendimento))	FICA (item 3): valor CALCULADO (preço ÷ rendimento)
+src/routes/_authenticated/cadastro.aviamentos.tsx	142	brl	COERCE	number	brl(Number(n))	FICA: já dá '—' para nulo (n != null)
+src/routes/_authenticated/cadastro.aviamentos.tsx	750	fmtBRL	NULO	number | null	fmtBRL(aviamento.preco)	FICA: já dá '—' para nulo (n != null)
+src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx	856	brl	COERCE	number	brl(Number(precoMetro))	FICA: já protegido por != null / '(sem preço)' / 'Sem preço'; histórico de preço é valor gravado
+src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx	886	brl	COERCE	number	brl(Number(h.preco))	FICA: já protegido por != null / '(sem preço)' / 'Sem preço'; histórico de preço é valor gravado
+src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx	1388	brl	COERCE	number	brl(Number(v))	FICA: já protegido por != null / '(sem preço)' / 'Sem preço'; histórico de preço é valor gravado
+src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx	1481	brl	COERCE	number	brl(Number(variante.preco))	FICA: já protegido por != null / '(sem preço)' / 'Sem preço'; histórico de preço é valor gravado
+src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx	1622	brl	COERCE	number	brl(Number(h.preco))	FICA: já protegido por != null / '(sem preço)' / 'Sem preço'; histórico de preço é valor gravado
+src/routes/_authenticated/cadastro.tecidos.index.tsx	592	brl	COERCE	number	brl(Number(artigo.preco))	FICA: já dá '—' para nulo (artigo.preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1678	brl	num	number	brl(preco)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1738	brl	num	number	brl(preco)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1742	brl	num	number	brl(precoVenda)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1742	brl	num	number	brl(preco)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1803	brl	num	number	brl(custoMat)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1821	brl	num	number	brl(maoObra)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/criacao.planejamento.tsx	1826	brl	num	number	brl(custo)	FICA: já dá '—' para nulo (preco != null)
+src/routes/_authenticated/dashboard.tsx	387	brl	num	number	brl(pendente)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	387	brl	num	number	brl(vencendo30)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	388	brl	num	number	brl(estoqueParado)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	389	brl	num	number	brl(investido)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	394	brl	num	number	brl(pago)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	394	brl	num	number	brl(pago + pendente)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	437	brl	num	number	brl(pendente)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	438	brl	num	number	brl(estoqueParado)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	439	brl	num	number	brl(investido)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	489	brl	ANY	any	brl(r.previsto)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	490	brl	ANY	any	brl(r.real)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	640	brl	num	number	brl(tot.pvPlan)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	640	brl	num	number	brl(tot.pvReal)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	642	brl	num	number	brl(tot.lucroPlan)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	642	brl	num	number	brl(tot.lucroReal)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	643	brl	num	number	brl(tot.ticket)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	701	brl	num	number	brl(tot.pvPlan)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	703	brl	num	number	brl(tot.lucroPlan)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/dashboard.tsx	704	brl	num	number	brl(tot.ticket)	FICA (item 3): dashboard/KPI
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	163	brl	num	number	brl(v)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	241	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	241	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	256	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	395	fmtMoney	COERCE	number	fmtMoney(itemsByOC[o.id]?.previsto ?? 0)	FICA (item 3): previsto/real da OC (soma dos itens)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	424	fmtMoney	COERCE	number	fmtMoney(itemsByOC[o.id]?.previsto ?? 0)	FICA (item 3): previsto/real da OC (soma dos itens)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	482	fmtMoney	COERCE	number	fmtMoney(itemsByOC[o.id]?.real ?? 0)	FICA (item 3): previsto/real da OC (soma dos itens)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	511	fmtMoney	COERCE	number	fmtMoney(itemsByOC[o.id]?.real ?? 0)	FICA (item 3): previsto/real da OC (soma dos itens)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	835	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	836	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	857	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	1327	fmtMoney	NULO	number | null	fmtMoney(a.preco)	MUDOU (item 2): era Number(a.preco ?? 0); agora fmtMoney(a.preco) (local: null -> "—"); aviamento sem preço na lista de escolha
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	1407	fmtMoney	num	number	fmtMoney(valorPrev(i))	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	1408	fmtMoney	num	number	fmtMoney(valorReal(i))	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	1435	fmtMoney	num	number	fmtMoney(totalPrev)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-aviamento.tsx	1436	fmtMoney	num	number	fmtMoney(totalReal)	FICA (item 3): totais da OC de Aviamento (fmtMoney local já dá '—' para nulo)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	229	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	229	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	244	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	310	fmtMoney	ANY	any	fmtMoney((totals as any)[o.id]?.previsto ?? 0)	FICA (item 3, soma de OC): ?? 0 de total; o fmtMoney local mudou só no ramo nulo (sem efeito visível: todos os 8 chamadores passam número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	311	fmtMoney	ANY	any	fmtMoney((totals as any)[o.id]?.real ?? 0)	FICA (item 3, soma de OC): ?? 0 de total; o fmtMoney local mudou só no ramo nulo (sem efeito visível: todos os 8 chamadores passam número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	340	fmtMoney	ANY	any	fmtMoney((totals as any)[o.id]?.[tab === "encomendado" ? "previsto" : "real"] ?? 0)	FICA (item 3, soma de OC): ?? 0 de total; o fmtMoney local mudou só no ramo nulo (sem efeito visível: todos os 8 chamadores passam número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	502	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	503	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	525	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): totais/preço da OC de Insumo (todos numéricos; o impresso usa o ramo do número)
+src/routes/_authenticated/entrada-saida.oc-p-acabado.tsx	327	fmtMoney	NULO	number | null	fmtMoney(o.valor_total_desconto)	FICA (item 3): valor de OC (mesma coluna do OcVinculadaProduto:293); inconsistência anotada no relatório
+src/routes/_authenticated/entrada-saida.oc-p-acabado.tsx	359	fmtMoney	NULO	number | null	fmtMoney(o.valor_total_desconto)	FICA (item 3): valor de OC (mesma coluna do OcVinculadaProduto:293); inconsistência anotada no relatório
+src/routes/_authenticated/entrada-saida.oc-p-importado.tsx	300	fmtMoeda	NULO	number | null	fmtMoeda(o.valor_total_desconto, o.moeda_compra)	FICA (item 3): valor de OC (idem); fmtMoeda coage nulo para 0
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	187	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	187	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	204	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	661	fmtMoney	num	number	fmtMoney(r.valor)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	666	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	676	fmtMoney	num	number	fmtMoney(pagoTotal)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	1161	fmtMoney	num	number	fmtMoney(preco)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	1162	fmtMoney	num	number	fmtMoney(sub)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/entrada-saida.oc-tecido.tsx	1184	fmtMoney	num	number	fmtMoney(total)	FICA (item 3): soma de OC/itens de tecido; fmtMoney local de oc-tecido já dá '—' para nulo
+src/routes/_authenticated/expedicao.cq.$modeloId.tsx	1958	brl	num	number	brl(bruto)	FICA: bruto/líquido CALCULADOS da parcela do CQ
+src/routes/_authenticated/expedicao.cq.$modeloId.tsx	1969	brl	num	number	brl(liquido)	FICA: bruto/líquido CALCULADOS da parcela do CQ
+src/routes/_authenticated/expedicao.lancamentos.tsx	679	brl	num	number	brl(preco)	FICA: já protegido por preco != null; custo real é soma
+src/routes/_authenticated/expedicao.lancamentos.tsx	681	brl	num	number	brl(preco * card.gradeTotal)	FICA: já protegido por preco != null; custo real é soma
+src/routes/_authenticated/expedicao.lancamentos.tsx	707	brl	num	number	brl(preco)	FICA: já protegido por preco != null; custo real é soma
+src/routes/_authenticated/expedicao.lancamentos.tsx	709	brl	num	number	brl(preco * card.gradeTotal)	FICA: já protegido por preco != null; custo real é soma
+src/routes/_authenticated/expedicao.lancamentos.tsx	713	brl	num	number	brl(custoRealTotal)	FICA: já protegido por preco != null; custo real é soma
+src/routes/_authenticated/financeiro.tsx	746	brl	num	number	brl(total)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	764	brl	COERCE	number	brl(Number(p.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	969	brl	COERCE	number	brl(Number(parcela.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1213	brl	COERCE	number	brl(Number(v))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1240	brl	num	number	brl(total)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1259	brl	COERCE	number	brl(Number(p.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1534	brl	COERCE	number	brl(Number(p.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1595	brl	COERCE	number	brl(filtered.reduce((s, p) => s + Number(p.valor || 0), 0))	FICA (item 3): total/rodapé de lista (financeiro, R7)
+src/routes/_authenticated/financeiro.tsx	1596	brl	COERCE	number	brl(filtered.filter((p) => effectiveStatus(p, hoje) === "vencido").reduce((s, p) => s + Number(p.valor || 0), 0))	FICA (item 3): total/rodapé de lista (financeiro, R7)
+src/routes/_authenticated/financeiro.tsx	1597	brl	COERCE	number	brl(filtered.filter((p) => effectiveStatus(p, hoje) === "pago").reduce((s, p) => s + Number(p.valor || 0), 0))	FICA (item 3): total/rodapé de lista (financeiro, R7)
+src/routes/_authenticated/financeiro.tsx	1612	brl	COERCE	number	brl(Number(p.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1617	brl	COERCE	number	brl(filtered.reduce((s, p) => s + Number(p.valor || 0), 0))	FICA (item 3): total/rodapé de lista (financeiro, R7)
+src/routes/_authenticated/financeiro.tsx	1840	brl	COERCE	number	brl(Number(r.valor_parcela))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1895	brl	num	number	brl(totaisSrv.pago)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1897	brl	num	number	brl(totaisSrv.aPagar)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1953	brl	num	number	brl(totaisSrv.aPagar)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1954	brl	num	number	brl(totaisSrv.pago)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1975	brl	COERCE	number	brl(Number(r.custo_bruto))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1976	brl	COERCE	number	brl(Number(r.desconto))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1977	brl	COERCE	number	brl(Number(r.multa))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1978	brl	COERCE	number	brl(Number(r.custo_liquido))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1979	brl	COERCE	number	brl(Number(r.valor_parcela))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	1984	brl	num	number	brl(totaisSrv.total)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2026	brl	COERCE	number	brl(Number(row.custo_bruto))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2027	brl	COERCE	number	brl(Number(row.desconto))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2028	brl	COERCE	number	brl(Number(row.multa))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2029	brl	COERCE	number	brl(Number(row.custo_liquido))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2033	brl	COERCE	number	brl(Number(row.valor_parcela))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2542	brl	num	number	brl(totalAPagar + totalVencido)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2562	brl	num	number	brl(totalPago)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2579	brl	COERCE	number	brl(Number(p.valor))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2589	brl	num	number	brl(totalAPagar)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2591	brl	num	number	brl(totalPago)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2593	brl	num	number	brl(totalVencido)	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/financeiro.tsx	2612	brl	COERCE	number	brl(Number(v))	FICA (item 3): módulo financeiro (R7: financeiro.tsx fora do escopo; valores de parcela sempre gravados)
+src/routes/_authenticated/otb.index.tsx	243	brl	num	number	brl(v)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	255	brl	num	number	brl(pvMeta)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	269	brl	num	number	brl(orc as number)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	278	brl	num	number	brl(Math.abs(sobra as number))	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	278	brl	num	number	brl(sobra as number)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	290	brl	num	number	brl(pvPoder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	290	brl	num	number	brl(pvMeta)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	303	brl	num	number	brl(st.poder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/otb.index.tsx	306	brl	num	number	brl(st.poder)	FICA: OTB/Poder de venda = valor CALCULADO ou KPI
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1745	brl	COERCE	number	brl(Number(materiaisPorPeca) || 0)	FICA (item 3): dica (title)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1745	brl	num	number	brl(servicoPorPeca)	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1745	brl	num	number	brl(custosAdicionaisPeca)	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1747	brl	num	number	brl(custoRealPeca)	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1750	brl	num	number	brl(custosAdicionaisPeca)	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1762	brl	COERCE	number	brl(Number(l.valor))	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1764	brl	num	number	brl(moTotalAprovado)	FICA: já dá '—' para nulo (l.valor != null)
+src/routes/_authenticated/pcp.servicos.$modeloId.tsx	1775	brl	COERCE	number	brl(Number(l.valor))	FICA: já dá '—' para nulo (l.valor != null)
+src/components/produto-acabado/ProdutoCard.tsx	1060	brlOuTraco	NULO	number | null	brlOuTraco(pillVarejo)	MUDOU (item 1): era fmtMoney(pillVarejo); fonte number|null (cadeia termina em modeloPrecoVenda null) — vazio sai "—", 0 gravado segue R$ 0,00
+src/components/produto-acabado/ProdutoCard.tsx	1060	brlOuTraco	NULO	number | null	brlOuTraco(pillAtacado)	MUDOU (item 1): era fmtMoney(pillAtacado); fonte number|null (cadeia termina em modeloPrecoAtacado null, hidratado de modelos.preco_atacado numeric NULL) — vazio sai "—", 0 gravado segue R$ 0,00
+src/routes/_authenticated/entrada-saida.oc-insumo.tsx	128	fmtMoney	local	number | null | undefined	const fmtMoney = (v) => v == null ? "—" : `R$ ${fmtNum(Number(v ?? 0))}`	MUDOU (item 2, só o ramo nulo): sem efeito visível hoje (os 8 chamadores — 228, 243, 309, 310, 339, 501, 502, 524 — passam número); o ramo do número é idêntico caractere por caractere (o impresso usa esse ramo)
