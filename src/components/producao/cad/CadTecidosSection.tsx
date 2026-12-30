@@ -83,7 +83,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                 <Input value={fmtNum(t.consumo_cad)} readOnly className="bg-muted" />
               ) : (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <NumberInput type="number" step="0.01" placeholder="0,00" className="min-w-0 flex-1" value={t.consumo_cad || ""}
+                  <NumberInput type="number" step="0.01" placeholder="ex. 0,00" className="min-w-0 flex-1" value={t.consumo_cad || ""}
                     onChange={(e) => updateTec(i, { consumo_cad: Math.max(0, Number(e.target.value)) })} />
                   {sug && (
                     <ConsumoSugestao
@@ -102,7 +102,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
               {readOnly ? (
                 <Input value={fmtNum(t.loss_percent_cad)} readOnly className="bg-muted" />
               ) : (
-                <NumberInput type="number" step="0.01" placeholder="0,00" value={t.loss_percent_cad || ""}
+                <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={t.loss_percent_cad || ""}
                   onChange={(e) => updateTec(i, { loss_percent_cad: Math.max(0, Number(e.target.value)) })} />
               )}
             </Field>
@@ -113,7 +113,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
               {ro ? (
                 <Input readOnly className="bg-muted" value={fmtNum(t.tamanho_folha)} />
               ) : (
-                <NumberInput type="number" step="0.01" placeholder="0,00" value={t.tamanho_folha || ""}
+                <NumberInput type="number" step="0.01" placeholder="ex. 0,00" value={t.tamanho_folha || ""}
                   onChange={(e) => updateTec(i, { tamanho_folha: Math.max(0, Number(e.target.value)) })} />
               )}
             </Field>
@@ -145,7 +145,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                         {ro ? (
                           <Input readOnly className="bg-muted max-md:w-24" value={fmtNum(v.quantidade_folhas)} />
                         ) : (
-                          <NumberInput type="number" className="max-md:w-24" placeholder="0" value={v.quantidade_folhas || ""}
+                          <NumberInput type="number" className="max-md:w-24" placeholder="ex. 0" value={v.quantidade_folhas || ""}
                             onChange={(e) => updateVar(i, j, { quantidade_folhas: Math.max(0, Number(e.target.value)) })} />
                         )}
                       </td>
@@ -153,7 +153,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                         {ro ? (
                           <Input readOnly className="bg-muted max-md:w-24" value={fmtNum(v.metragem_planejada)} />
                         ) : (
-                          <NumberInput type="number" step="0.01" className="max-md:w-24" placeholder="0,00" value={v.metragem_planejada || ""}
+                          <NumberInput type="number" step="0.01" className="max-md:w-24" placeholder="ex. 0,00" value={v.metragem_planejada || ""}
                             onChange={(e) => updateVar(i, j, { metragem_planejada: Math.max(0, Number(e.target.value)) })} />
                         )}
                       </td>
@@ -162,7 +162,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                           {separarReadOnly ? (
                             <Input readOnly className="bg-muted max-md:w-24" value={fmtNum(v.metragem_enviada)} />
                           ) : (
-                            <NumberInput type="number" step="0.01" className="max-md:w-24" placeholder="0,00" value={v.metragem_enviada || ""}
+                            <NumberInput type="number" step="0.01" className="max-md:w-24" placeholder="ex. 0,00" value={v.metragem_enviada || ""}
                               onChange={(e) => updateVar(i, j, { metragem_enviada: Math.max(0, Number(e.target.value)) })} />
                           )}
                         </td>
