@@ -109,7 +109,7 @@ const CONFIG_COR_BASE: AttributeTabConfig = {
   extraText: {
     field: "sigla_sku",
     label: "Sigla SKU",
-    placeholder: "Ex.: AM",
+    placeholder: "ex. AM",
     maxLength: 10,
     unicoNaLoja: true,
     origemCodigoSku: "cores",
