@@ -124,7 +124,8 @@ const blocksToItens = (bs: Block[]): ItemFlat[] =>
       })),
   );
 
-const fmtMoney = (v: number | null | undefined) => `R$ ${fmtNum(Number(v ?? 0))}`;
+// Só o ramo do NULO mudou ("—"; placeholders claros, T4): o ramo do número é o de sempre, porque esta mesma função monta a OC impressa.
+const fmtMoney = (v: number | null | undefined) => (v == null ? "—" : `R$ ${fmtNum(Number(v ?? 0))}`);
 const fmtDate = (v: string | null | undefined) => (v ? format(parseISO(v), "dd/MM/yyyy") : "—");
 const fmtTam = (t: string, formato: string) => {
   const [num, sig] = t.split("|");
