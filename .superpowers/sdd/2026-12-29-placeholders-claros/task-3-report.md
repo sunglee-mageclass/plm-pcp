@@ -6,7 +6,9 @@ Worktree `placeholders`, branch `placeholders/integra`, BASE `3a5d89bc`. Executo
 
 DONE_WITH_CONCERNS. Tudo do escopo trocado, testado e commitado. As preocupações (abaixo) são decisões que o coordenador precisa ver; nenhuma bloqueia.
 
-## Commits (23, todos `--only`, um por arquivo; o do planejamento é o último)
+## Commits (23, todos `--only`; um por arquivo, exceto `2cb3dc2e` que leva 3 testes `_fix_hidratacao`; o do planejamento é o último da tarefa de código)
+
+Os commits da T3 estão intercalados com ~60 da T2 no mesmo branch: `3a5d89bc..HEAD` NÃO isola a T3. Para revisar, use os hashes da tabela ou `git log --oneline 3a5d89bc..HEAD | grep "T3"` (o `T3 (M4)` casa por `T3 `).
 
 | Commit | O quê |
 |---|---|
@@ -37,7 +39,7 @@ DONE_WITH_CONCERNS. Tudo do escopo trocado, testado e commitado. As preocupaçõ
 ## O que mudou (números)
 
 - Scanner sobre `src/routes + src/hooks + src/lib` (sem `lib/manual`) ANTES: 53 achados (50 EXEMPLO/JA_TEM_EX do TSV + 3 alternativas MISTO). DEPOIS: 1 achado, liberado pela exceção D1.
-- 55 linhas trocadas em `src/routes`: 52 achados do scanner (53 menos o do Direcionamento, que é D1; dos 52, 51 em 17 arquivos e 1 no `criacao.planejamento.tsx`, commit isolado) + 3 textos livres que o scanner não pega (`identidade.tsx` ×2, `cadastro.servico.tsx` e-mail ×1). Conferência por script: TODOS os 54 pares `-`/`+` de `git diff -U0 -- src/routes` (sem o planejamento) diferem SÓ pelo prefixo (`Ex:`/`Ex.:`/nada → `ex. `); 0 divergentes. O do planejamento é `"0,00"` → `"ex. 0,00"`, 1 par.
+- 55 linhas trocadas em `src/routes`: 52 achados do scanner (53 menos o do Direcionamento, que é D1; dos 52, 51 em 16 arquivos e 1 no `criacao.planejamento.tsx`, commit isolado) + 3 textos livres que o scanner não pega (`identidade.tsx` ×2, `cadastro.servico.tsx` e-mail ×1). Conferência por script: TODOS os 54 pares `-`/`+` de `git diff -U0 -- src/routes` (sem o planejamento) diferem SÓ pelo prefixo (`Ex:`/`Ex.:`/nada → `ex. `); 0 divergentes. O do planejamento é `"0,00"` → `"ex. 0,00"`, 1 par.
 - `src/hooks` e `src/lib`: nenhuma troca. `lib/ncm.ts:13` ("8 números, ex.: 61091000") e `hooks/useNumeroPedidoAuto.ts` ("T-… (escolha fornecedor e tecido)") são instrução (R4/R3) e ficam; o teste novo fixa os dois.
 - Ficaram como estão (estado/instrução): "Automático" (`cadastro.atributos.tsx:97`, `cadastro.servico.tsx` criação), `placeholder={mod.label}`/`{p.label}`/`{FIELD_LABEL_DEFAULTS[k] ?? k}` (DADO_REAL), `placeholder={resetTarget?.nome ?? ""}`.
 
@@ -51,7 +53,7 @@ Não-D1 conferidos pela classe de largura (todos trocados): CQ "Campos Gerais" (
 
 ## R3b nos exemplos que não são zero
 
-Conferidos no código: "30/60/90" ×3 (vazio → `parts.length || 1` = 1 parcela; não vira 30/60/90), CNPJ ×3, CEP, telefone, e-mail, "ex. 01" do Código SKU na EDIÇÃO (vazio grava vazio; ao criar continua "Automático…"), "ex. AM" (sigla opcional). Nenhum cai no mesmo valor com o campo vazio: continuam exemplo.
+Conferidos no código: "30/60/90" ×3 (vazio → `parts.length || 1` = 1 parcela; não vira 30/60/90), CNPJ ×3, CEP, telefone, e-mail, "ex. 01" do Código SKU na EDIÇÃO (leitura do save: `cadastro.servico.tsx:1402` grava `normalizarSigla(form.sigla_sku)` = `null` se vazio, e o gatilho `fn_*sigla_sku` da migration `20261231920000_codigos_sku_auto_2chars_unicidade.sql` só gera automático em `TG_OP = 'INSERT' AND NEW.sigla_sku IS NULL`; ao criar continua "Automático…"), "ex. AM" (sigla opcional). Nenhum cai no mesmo valor com o campo vazio: continuam exemplo.
 
 **EXCEÇÃO ao quadro: `identidade.tsx`** — ver Preocupação 1.
 
@@ -69,7 +71,9 @@ Conferidos no código: "30/60/90" ×3 (vazio → `parts.length || 1` = 1 parcela
 
 ## Manual
 
-`grep` em `src/lib/manual/conteudo/*.ts` dos textos trocados: o Manual só cita exemplos como PROSA ("ex.: Linho 100% premium", "ex.: 30/60/90"), nunca o texto do placeholder entre aspas; nada a atualizar. Ocorrências em `outros.ts`/`criacao.ts`: nenhuma de placeholder. Nota nova em `cadastro.ts`: verbete `campo-vazio` ("Campo vazio: o exemplo em cinza") no `como-usar` de Atributos; 2 parágrafos (exemplo cinza claro/itálico com "ex."; valor que não existe aparece como "—", "R$ 0,00" só quando é zero de verdade). Sem contagem fixa de campos em teste de Manual.
+Busca (passo 5, Tarefas 2 e 3): tirei do TSV os 43 `texto_atual` únicos de EXEMPLO/JA_TEM_EX (routes e components) e rodei `grep -F` de cada um em `src/lib/manual/conteudo/*.ts` (curtos, só entre aspas), sem corte, também sem o prefixo "Ex:". Achados: só PROSA com o mesmo valor ("ex.: 30/60/90" ×10 em cadastro/entrada-saida/financeiro, "Linho 100% premium", "Botão metal 12mm", "Cortador", "Etiqueta de composição", "Novidade", "Loja Física", "100% algodão", "entrada de Novembro, coleção Resort 27, R1", e `“0”` de criacao.ts:898 que é sobre a grade real, não placeholder). Nenhum cita o TEXTO do placeholder como o campo o mostra, então nada a atualizar; `outros.ts`/`criacao.ts`: nada a anotar.
+
+Nota nova em `cadastro.ts`: verbete `campo-vazio` ("Campo vazio: o exemplo em cinza") no `como-usar` de Atributos, 2 parágrafos: a dica do campo vazio aparece em cinza claro e itálico, e se for exemplo começa por "ex." (instruções como "Selecione…"/"Automático" ficam cinza, sem "ex."); onde o valor não existe a tela mostra "—", e "R$ 0,00" só quando é zero de verdade. Rodei os 24 arquivos de `tests/unit` que importam `lib/manual` ou são `manual-*.test.ts`: 563 testes verdes (sem contagem fixa de campos).
 
 ## Preocupações
 
