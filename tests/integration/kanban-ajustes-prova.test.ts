@@ -538,6 +538,13 @@ describe.skipIf(!RODA)("pós-F T1 — a migration 999940: ida, volta e guardas",
 
 describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma loja exigir a chave", () => {
   const COLUNAS = ["kanban_requisitos", "revenda_kanban_requisitos", "kanban_requisitos_excecoes", "explosao_requisitos"] as const;
+  /**
+   * O texto da recusa do `_down` (R2 da revisão final): quem o lê normalmente JÁ voltou o site, e então a chave não sai mais pela Config da Loja (o editor do 71º não a mostra e a preserva ao salvar).
+   * Por isso a frase manda deixar a 999940 viva ou tirar o requisito no site NOVO ANTES de voltar o site, e diz que o override só serve ao roteiro do freio dos obrigatórios, nunca a uma volta comum.
+   */
+  const RECUSA_DOWN_RABO =
+    "deixe a 999940 viva \\(o site 71o funciona com ela\\) ou tire o requisito no site NOVO antes de voltar o site \\(depois de voltar o site a chave nao sai mais pela Config da Loja\\); " +
+    "o override app\\.confirmo_volta_ajustes_prova so serve ao roteiro do freio dos obrigatorios, nunca a uma volta comum$";
   /** `explosao_requisitos` é uma LISTA de chaves; as outras 3 são objetos. */
   const comChave = (col: (typeof COLUNAS)[number]): unknown => (col === "explosao_requisitos" ? [KEY] : { etapa_b: [KEY] });
   const vazio = (col: (typeof COLUNAS)[number]): unknown => (col === "explosao_requisitos" ? [] : {});
@@ -556,7 +563,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
         await poeChave(c, col, comChave(col));
         const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
         expect(e?.code, col).toBe("P0001");
-        expect(e?.msg, col).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); tire o requisito na Config da Loja antes`));
+        expect(e?.msg, col).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); ${RECUSA_DOWN_RABO}`));
         expect(await estado(c), `${col}: a recusa não mudou nada`).toBe(vivo);
         await poeChave(c, col, vazio(col));
       }
@@ -617,7 +624,7 @@ describe.skipIf(!RODA)("pós-F T1 (rodada 1) — o `_down` recusa enquanto uma l
       await poeChave(c, "explosao_requisitos", ["ordem_criacao_enviada", KEY]);
       const e = await erro(c, () => aplicarArquivo(c, POSF_940.down));
       expect(e?.code).toBe("P0001");
-      expect(e?.msg).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); tire o requisito na Config da Loja antes`));
+      expect(e?.msg).toMatch(new RegExp(`^posf9994_down: ajustes_prova_resolvidos em uso em .*\\(${T}\\); ${RECUSA_DOWN_RABO}`));
       expect(await estado(c), "a recusa não mudou nada").toBe(vivo);
       await override(c, "sim");
       try {
@@ -797,5 +804,17 @@ describe.skipIf(!RODA)("pós-F T1 — arquivos", () => {
     const down = le(POSF_940.down);
     expect(down).toContain("app.confirmo_volta_ajustes_prova");
     for (const rel of [POSF_940.mig, POSF_940.down, POSF_940.downDrop]) expect(le(rel), rel).not.toMatch(/inerte/i);
+  });
+
+  it("R2 (revisão final): ida e _down dizem a ORDEM da volta comum (tirar o requisito no site NOVO ANTES de voltar o site, ou deixar a 999940 viva) e que o override nunca serve a uma volta comum", () => {
+    for (const rel of [POSF_940.mig, POSF_940.down]) {
+      const t = le(rel);
+      expect(t, rel).toMatch(/Passo 0 da volta CONTA as lojas que citam a chave nessas 4 colunas/);
+      expect(t, rel).toMatch(/ANTES de voltar o SITE, tire o requisito no site NOVO \(Config da Loja\)/);
+      expect(t, rel).toMatch(/Depois de voltar o SITE nao da mais para tirar/);
+      expect(t, rel).toMatch(/NUNCA serve para uma volta comum/);
+      // a instrucao antiga ("tire o requisito na Config da Loja antes") nao da para cumprir depois de voltar o site: nao pode voltar
+      expect(t, rel).not.toMatch(/tir(e|ar) o requisito na Config da Loja antes/);
+    }
   });
 });
