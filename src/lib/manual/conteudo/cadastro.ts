@@ -34,7 +34,7 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
         p("Use o ícone de excluir da linha. Antes de apagar, o sistema confere se o item está em uso; se estiver, ele avisa e não deixa excluir — remova os vínculos primeiro. Itens fixos do sistema (como os 12 meses, ou os serviços Corte/Oficina/PL) não podem ser excluídos, só renomeados."),
       ] },
       { campo: "campo-vazio", rotulo: "Campo vazio: o exemplo em cinza", ajuda: [
-        p("Em todo o sistema, um campo vazio mostra um exemplo em cinza claro e em itálico, sempre começando por “ex.” (por exemplo, “ex. 0,00” ou “ex. 30/60/90”). É só uma dica de como preencher: não é valor gravado, e some assim que você digita. O que você digita aparece na cor normal do texto."),
+        p("Quando um campo está vazio, a dica dele aparece em cinza claro e em itálico. Se a dica é um exemplo, ela começa por “ex.” (por exemplo, “ex. 0,00” ou “ex. 30/60/90”): é só uma ideia de como preencher, não é valor gravado, e some assim que você digita. Dicas de instrução (como “Selecione…” ou “Automático”) também ficam em cinza claro, mas sem o “ex.”. O que você digita aparece na cor normal do texto."),
         p("Onde o valor ainda não existe (por exemplo, um preço que nunca foi preenchido), a tela mostra “—”. O “R$ 0,00” aparece só quando o valor é mesmo zero."),
       ] },
       { campo: "ordem", rotulo: "A ordem de cadastrar", ajuda: [
