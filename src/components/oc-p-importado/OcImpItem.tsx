@@ -290,19 +290,19 @@ export function OcImpItem({
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Label className="w-[150px] shrink-0 text-sm">Valor unit. ({simboloMoeda(moedaValor)})</Label>
-          <NumberInput blankZero disabled={valoresTravados} className="min-w-20 flex-1" placeholder="0,00" value={item.valor_unitario_m1} data-colab-path={cp("valor_unitario_m1")}
+          <NumberInput blankZero disabled={valoresTravados} className="min-w-20 flex-1" placeholder="ex. 0,00" value={item.valor_unitario_m1} data-colab-path={cp("valor_unitario_m1")}
             onChange={(e) => patch({ valor_unitario_m1: Number(e.target.value) || 0 })} />
           <MoedaSelect compacto ariaLabel="Moeda do valor unitário" value={valorSeletor("valor_unitario")} disabled={bloqueado}
             onChange={(v) => escolherMoeda("valor_unitario", v)} />
         </div>
         <div className="flex items-center gap-3">
           <Label className="w-[150px] shrink-0 text-sm">Peso (kg)</Label>
-          <NumberInput blankZero disabled={bloqueado} className="flex-1" placeholder="0,00" value={item.peso_kg} data-colab-path={cp("peso_kg")}
+          <NumberInput blankZero disabled={bloqueado} className="flex-1" placeholder="ex. 0,00" value={item.peso_kg} data-colab-path={cp("peso_kg")}
             onChange={(e) => patch({ peso_kg: Number(e.target.value) || 0 })} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Label className="w-[150px] shrink-0 text-sm">Transporte ({simboloMoeda(moedaTransp)}/kg)</Label>
-          <NumberInput blankZero disabled={bloqueado} className="min-w-20 flex-1" placeholder="0,00" value={item.transporte_m2} data-colab-path={cp("transporte_m2")}
+          <NumberInput blankZero disabled={bloqueado} className="min-w-20 flex-1" placeholder="ex. 0,00" value={item.transporte_m2} data-colab-path={cp("transporte_m2")}
             onChange={(e) => patch({ transporte_m2: Number(e.target.value) || 0 })} />
           <MoedaSelect compacto ariaLabel="Moeda do transporte" value={valorSeletor("transporte")} disabled={bloqueado}
             onChange={(v) => escolherMoeda("transporte", v)} />
