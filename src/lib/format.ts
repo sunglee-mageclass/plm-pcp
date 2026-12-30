@@ -24,6 +24,20 @@ export function brl(n: number | string | null | undefined): string {
 }
 
 /**
+ * Moeda pt-BR, mas o VALOR VAZIO sai "—" (placeholders claros, T4): `null`, `undefined`, "" (e só espaços) e `NaN` — o que nunca foi
+ * preenchido — viram "—"; QUALQUER número, inclusive 0, sai como o `brl`. Zero gravado, zero calculado e soma de lista vazia continuam
+ * "R$ 0,00" (quem soma passa 0, não null). Para etiqueta/pílula/resumo de um campo único que pode nunca ter sido preenchido
+ * (ex.: o preço de atacado de um produto comprado). NÃO usar onde "—" já quer dizer "sem permissão" (ResumoVenda, ResumoVendaDuplo),
+ * em impresso, exportação, total de lista ou KPI. `brl` e `fmtNum` não mudam.
+ */
+export function brlOuTraco(n: number | string | null | undefined): string {
+  if (n == null) return "—";
+  if (typeof n === "string" && n.trim() === "") return "—";
+  const v = typeof n === "string" ? Number(n) : n;
+  return Number.isNaN(v) ? "—" : brl(v);
+}
+
+/**
  * Moeda pt-BR ABREVIADA para KPI-cards do mobile (ex.: "R$ 1,68mi", "R$ 985mil").
  * O valor cheio (`brl`) continua no tooltip/sheet. Milhão = 2 casas; milhar = inteiro
  * arredondado; abaixo de mil = `brl` normal. Sem `.toFixed` (usa toLocaleString).
