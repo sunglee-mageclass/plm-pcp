@@ -118,3 +118,50 @@ Varredura do resto da seção 1 (`scan-s1.mjs`: todas as linhas com 2+ campos, a
 - Vitest (`--no-file-parallelism`, caminhos literais): `ui-padroes-antidrift` (8), `planejamento-info-gerais`, `lacrado-sheet` (77 testes nos 3) + a bateria `loss-padrao-nascimento`, `consumo-bom-trava-cad`, `planejamento-leitor-navega` (render real, leitor/editor), `seg-s3d-tela`, `integracao-trava-tela`, `planejamento-dev-equipe-disabled`, `obrigatorios-produto-pi-render`: 325/326 na 1ª passada; o 1 que falhou era `planejamento-info-gerais` (procura o texto `grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4`, eu tinha posto `items-start` no meio) — corrigido reordenando as classes, depois 18/18 verde.
 - Prévia 5196 pelo molde, derrubada ao fim pelo PID; 5190/5191 intocadas; nada gravado no banco (só navegação).
 - Prints desta rodada nesta pasta: `task-1r1-tecido-{antes,depois}-{1280,1024,900,768,360}.png` (+ `depois-700/640`), `task-1r1-linha1-{antes,depois}-{1280,768,360}.png`, `task-1-desenvolvimento-*-depois-r1*.png`. Scripts em `scripts-task-1/` (`medir-t.mjs`, `medir-l1.mjs`, `scan-s1.mjs`).
+
+---
+
+# Rodada 2 (revisão: `title` do nome do tecido + varredura das outras linhas da ficha)
+
+Status: **DONE**.
+
+## 1) Nome do tecido truncado ganha `title` (inclusive com o campo travado)
+
+- `TecidosBomSecao.tsx` (`ArtigoComEstoqueSelect`): o `Popover` do seletor ficou dentro de um `div title={artigoLabel(sel)}`. O `title` **não** está no `<button>`: travado ("Enviado à Explosão…") o botão fica `disabled`, e o mesmo motivo do `LacradoBotao` (o `title` mora no `<span>` em volta do botão desabilitado) vale aqui. Sem tecido escolhido, sem `title`.
+- `modelo-detail/shared.tsx` (`FieldSelectOpt`), por paridade com o `ModeloTecidosSection`: só com `compacto`, o Select vai num `div title={nome da opção escolhida}`; sem `compacto` o DOM é o de sempre (sem `div`).
+- **Conferido no navegador** (`title.mjs`, 768 px, prévia 5196): em cada bloco a 4 caixas, `document.elementFromPoint` no centro do botão e `closest('[title]')` devolve o nome inteiro:
+  - card **travado** (Blusa Teste v5, "Enviado à Explosão"; os 7 botões `disabled`): Tecido 1 "Malha Tessa [kg]", Tecido 2/3 "251803LCN (Fiore) [metro]", Forro 1/2 "KOLONA SPANDEX (FORRO POLICREPE) [metro]", Entretela 1/2 "Entretela Fina [metro]" — 6 dos 7 truncados e todos com `title`;
+  - card **livre** (Vestido Teste, aberto pelo kanban do Desenvolvimento; botões habilitados): Tecido 1, Forro 1 e Entretela 1 truncados e com `title` correto.
+  - Ressalva: o tooltip nativo do navegador não aparece em Chromium headless; a prova é o `title` no elemento que está sob o ponteiro, que é o que o navegador usa. Não vi o balão com os olhos.
+
+## 2) Varredura das outras linhas de campos da ficha
+
+Método (`scan-ficha.mjs`): abre TODAS as seções do Sheet, pareia cada `input/textarea/select/combobox` com o seu `<label>` e, para cada grupo de rótulos com o MESMO topo (±0,6 px), compara o topo das caixas (diferença > 1 px = "um campo acima do outro"). Cobre seção 1 (todas as linhas), Datas/Modelista/Códigos, Tecidos/Forros/Entretelas, **Aviamentos**, **Insumos**, **Etiquetas**, **Grade** (PPP…GG), **CAD**, Anexos/Shooting e Lançamento: 160–170 campos pareados e 41–58 linhas com 2+ campos por passada. Modelos: `f68de1f4` (7 aviamentos, 1 insumo, etiqueta), `1cf428ba` (4 aviamentos, 2 etiquetas), `537d98e9`; e os cards "Vestido Teste" e "Winter Blusa Teste" abertos pelo kanban do Desenvolvimento.
+
+**ANTES** (`task-1r2-ficha-*_antes.json` e a saída da varredura):
+
+| Largura | Resultado |
+|---|---|
+| 1280, 1024, 900, 360 | **0 linhas com diferença > 1 px** (Aviamentos, Insumos, Etiquetas, Grade, CAD e o resto já estavam alinhados) |
+| 768 | **CAD (seção 10)**: `Consumo CAD (m)` e `Tamanho da folha (m)` 24 px mais baixos que `% Loss CAD` e `Custo CAD (R$)`, em **8 blocos** (f68de1f4) e **7 blocos** (1cf428ba). Causa: grade `md:grid-cols-4` com colunas de ~94 px; os dois rótulos quebram em 3 linhas (altura 38 px contra 14 px) |
+| 640 | **Seção 1, linha Nome/Versão/NCM**: NCM 6,5 px mais baixo. Causa: coluna de ~94 px, "NCM do Produto" quebra em 2 linhas (26 px contra 19,5 px) |
+
+**O que mudou** (mesmo padrão):
+- `producao/cad/shared.tsx` + `CadTecidosSection.tsx`: o `Field` do CAD ganha a prop opcional `compacto` (rótulo `block truncate` + `title` com o texto inteiro); usada nas 4 colunas de cada tecido. Sem a prop, nada muda (o `Field` do CAD também é usado em outras partes da Explosão/CAD, que não passam `compacto`). Vale também para a Explosão, que reusa o `CadTecidosSection`.
+- `InfoGeraisSecao.tsx`, L2 (Nome/Versão/NCM): `items-start` (a ordem `sm:grid-cols-[2fr_1fr_1fr]` foi mantida, o teste procura esse texto) e o rótulo do NCM com `truncate` + `title`.
+
+**DEPOIS** (`task-1r2-ficha-*_depois.json`): **0 linhas com diferença > 1 px** em todas as passadas:
+- `f68de1f4`: 1280, 1024, 900, 768, 640, 360;
+- `1cf428ba`: 1280, 768, 640;
+- `537d98e9`: 1280, 768, 640;
+- Dev "Vestido Teste" e "Winter Blusa Teste": 1280, 768.
+Overflow horizontal do Sheet = 0 em todas. Reconferido depois das mudanças: linha do tecido (7 blocos, 1280 e 768, dif 0) e L1 da seção 1 (205 ×4 a 1280).
+
+Prints: `task-1r2-cad-depois-768.png` (rótulos "Consumo CAD …" e "Tamanho da fol…" truncados, 4 caixas no mesmo topo), `task-1r2-l2-depois-640.png`.
+
+## Verificações da rodada
+
+- `npm run build` ok; `npx tsc --noEmit 2>&1 | grep TS2304` vazio.
+- Vitest (`--no-file-parallelism`, caminhos literais): 11 arquivos / **269 testes verdes** — `ui-padroes-antidrift`, `planejamento-info-gerais`, `planejamento-keywords-secao`, `lacrado-sheet`, `consumo-sugestao-ui`, `consumo-bom-trava-cad`, `loss-padrao-nascimento`, `ficha-tecnica-foto`, `foto-hierarquia-telas-impressoes`, `imprimiveis-pdf-irma`, `manual-loss-geral`.
+- Prévia 5196 pelo molde, derrubada ao fim pelo PID; 5190/5191 intocadas; nada gravado.
+- Não varrido: ficha de produto sem dados em aviamento/insumo (as seções vazias não têm campos), Peça Teste com tentativas e telas fora do Sheet (Plan. Tecido, OCs). Caso "Reutilizar" segue não medido.

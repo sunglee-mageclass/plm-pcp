@@ -892,57 +892,61 @@ function ArtigoComEstoqueSelect({ label, value, onChange, artigos, estoque, disa
           </InfoHover>
         )}
       </div>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            role="combobox"
-            aria-expanded={open}
-            disabled={disabled}
-            className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-left text-sm shadow-sm ring-offset-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11"
-          >
-            <span className={cn("truncate", !sel && CLASSE_PLACEHOLDER)}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
-            <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-[260px] p-0">
-          {/* Busca por NOME do tecido (e fornecedor) sem acento/caixa. O artigo nao tem coluna de codigo no cadastro. */}
-          <Command filter={(_id, search, keywords) => (semAcento((keywords ?? []).join(" ")).includes(semAcento(search.trim())) ? 1 : 0)}>
-            <CommandInput placeholder="Buscar tecido por nome ou fornecedor…" />
-            {/* Bug Radix primitives#1159: o Sheet (Dialog) instala o react-remove-scroll, que come wheel/touch e a lista
-                nao rola. overscroll-contain/touch-pan-y + stopPropagation devolvem o scroll a lista (ver MoverEtapaMenu). */}
-            <CommandList
-              className="max-h-[min(50vh,18rem)] overscroll-contain touch-pan-y"
-              onWheel={(e) => e.stopPropagation()}
-              onTouchMove={(e) => e.stopPropagation()}
+      {/* `title` com o nome INTEIRO do tecido: o botão trunca com reticências em coluna estreita. Fica num `div` em volta do Popover, não no <button>: com o
+          campo travado ("Enviado à Explosão") o botão está `disabled` e não recebe o hover (mesmo motivo do `title` no <span> de `LacradoBotao`). */}
+      <div title={sel ? artigoLabel(sel) : undefined}>
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              role="combobox"
+              aria-expanded={open}
+              disabled={disabled}
+              className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-left text-sm shadow-sm ring-offset-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:h-11"
             >
-              <CommandEmpty>Nenhum tecido encontrado.</CommandEmpty>
-              <CommandGroup>
-                <CommandItem value="__none__" keywords={["Nenhum"]} onSelect={() => escolher(null)}>
-                  — Nenhum —
-                </CommandItem>
-                {artigos.map((a) => {
-                  const e = estoque[a.id];
-                  const fornecedor = a.empresa?.nome_fantasia || a.empresa?.razao_social || "";
-                  return (
-                    <CommandItem key={a.id} value={a.id} keywords={[artigoLabel(a), fornecedor]} onSelect={() => escolher(a.id)}>
-                      <span className="flex min-w-0 flex-col">
-                        <span>{artigoLabel(a)}</span>
-                        <span className="text-xs text-muted-foreground">Preço/m: {a.preco_por_metro != null ? brl(a.preco_por_metro) : "—"}</span>
-                        {e && (
-                          <span className={`text-xs ${e.disponivel_m <= 0 ? "text-destructive" : "text-muted-foreground"}`}>
-                            Estoque: {fmtNum(e.fisico_m)} m · disp.: {fmtNum(e.disponivel_m)} m
-                          </span>
-                        )}
-                      </span>
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
+              <span className={cn("truncate", !sel && CLASSE_PLACEHOLDER)}>{sel ? artigoLabel(sel) : "Selecione…"}</span>
+              <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-[260px] p-0">
+            {/* Busca por NOME do tecido (e fornecedor) sem acento/caixa. O artigo nao tem coluna de codigo no cadastro. */}
+            <Command filter={(_id, search, keywords) => (semAcento((keywords ?? []).join(" ")).includes(semAcento(search.trim())) ? 1 : 0)}>
+              <CommandInput placeholder="Buscar tecido por nome ou fornecedor…" />
+              {/* Bug Radix primitives#1159: o Sheet (Dialog) instala o react-remove-scroll, que come wheel/touch e a lista
+                  nao rola. overscroll-contain/touch-pan-y + stopPropagation devolvem o scroll a lista (ver MoverEtapaMenu). */}
+              <CommandList
+                className="max-h-[min(50vh,18rem)] overscroll-contain touch-pan-y"
+                onWheel={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+              >
+                <CommandEmpty>Nenhum tecido encontrado.</CommandEmpty>
+                <CommandGroup>
+                  <CommandItem value="__none__" keywords={["Nenhum"]} onSelect={() => escolher(null)}>
+                    — Nenhum —
+                  </CommandItem>
+                  {artigos.map((a) => {
+                    const e = estoque[a.id];
+                    const fornecedor = a.empresa?.nome_fantasia || a.empresa?.razao_social || "";
+                    return (
+                      <CommandItem key={a.id} value={a.id} keywords={[artigoLabel(a), fornecedor]} onSelect={() => escolher(a.id)}>
+                        <span className="flex min-w-0 flex-col">
+                          <span>{artigoLabel(a)}</span>
+                          <span className="text-xs text-muted-foreground">Preço/m: {a.preco_por_metro != null ? brl(a.preco_por_metro) : "—"}</span>
+                          {e && (
+                            <span className={`text-xs ${e.disponivel_m <= 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                              Estoque: {fmtNum(e.fisico_m)} m · disp.: {fmtNum(e.disponivel_m)} m
+                            </span>
+                          )}
+                        </span>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+      </div>
     </div>
   );
 }

@@ -7,10 +7,14 @@ import { caminhoImagemIrma, ehPdfPath } from "@/lib/pdf-para-imagem";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import type { FonteFoto } from "@/lib/foto-principal";
 
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * `compacto` (opt-in; só a linha de 4 campos do CAD por tecido): rótulo SEMPRE em 1 linha (`block truncate` + `title` com o texto inteiro). Em Sheet estreito
+ * (~768 px) "Consumo CAD (m)" e "Tamanho da folha (m)" quebravam em 3 linhas e as caixas dessas colunas desciam 24 px em relação às vizinhas. Sem a prop, nada muda.
+ */
+export function Field({ label, children, compacto }: { label: string; children: React.ReactNode; compacto?: boolean }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <Label className={compacto ? "block truncate text-xs" : "text-xs"} title={compacto ? label : undefined}>{label}</Label>
       {children}
     </div>
   );

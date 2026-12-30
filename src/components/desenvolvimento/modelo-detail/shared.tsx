@@ -32,15 +32,20 @@ export function FieldSelectOpt({ label, value, onChange, options, compacto }: {
   /** Ver `Field`. */
   compacto?: boolean;
 }) {
+  const select = (
+    <Select value={value ?? ""} onValueChange={(v) => onChange(v === "__none__" ? null : v)}>
+      <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__none__">— Nenhum —</SelectItem>
+        {options.map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+  // `compacto`: o valor escolhido pode aparecer cortado na coluna estreita — o `title` com o nome inteiro mora num `div` em volta do Select
+  // (não no gatilho, que desabilitado não recebe hover). Sem `compacto` o DOM é o de sempre (sem o `div`).
   return (
     <Field label={label} compacto={compacto}>
-      <Select value={value ?? ""} onValueChange={(v) => onChange(v === "__none__" ? null : v)}>
-        <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="__none__">— Nenhum —</SelectItem>
-          {options.map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
-        </SelectContent>
-      </Select>
+      {compacto ? <div title={options.find((o) => o.id === value)?.nome}>{select}</div> : select}
     </Field>
   );
 }

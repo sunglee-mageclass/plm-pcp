@@ -204,8 +204,9 @@ export function InfoGeraisSecao({
             {/* L2 (decisão do dono 25/set): Nome do Modelo 50% · Versão 25% · NCM do Produto 25%. Versão editável (versão≥2 =
                 repetição — badge ↻ vN; clamp mínimo 1, coluna NOT NULL). NCM = SÓ números, exatamente 8 (dono, 11/12/2026) — sem tabela
                 oficial nem sugestão; vazio grava NULL. O filtro vale só para o que a pessoa DIGITA/COLA: um NCM que veio do servidor
-                (ex.: "6104.4300" antigo, travado pela Integração) aparece e é salvo como está. */}
-            <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr] gap-3">
+                (ex.: "6104.4300" antigo, travado pela Integração) aparece e é salvo como está.
+                Alinhamento: `items-start` + rótulo do NCM em 1 linha (`truncate`+`title`) — em Sheet estreito (~640 px) "NCM do Produto" quebrava em 2 linhas e a caixa descia 6,5 px. */}
+            <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr] items-start gap-3">
               <fieldset disabled={compartilhadoBloqueado || trava.has("nome")} className="contents">
                 <FieldText
                   label="Nome do Modelo"
@@ -229,7 +230,7 @@ export function InfoGeraisSecao({
                 </div>
                 <fieldset disabled={trava.has("ncm")} className="contents">
                 <div className="grid gap-1">
-                  <Label htmlFor="ncm-produto">NCM do Produto</Label>
+                  <Label htmlFor="ncm-produto" className="truncate" title="NCM do Produto">NCM do Produto</Label>
                   {/* P8 (fix1) — SEM `maxLength`: cortava o texto COLADO antes de `filtrarNcm` rodar (ex.: "NCM: 6204.43.00"
                       virava "NCM: 620" — o prefixo "NCM: " já consumia os caracteres). `filtrarNcm` já limita a 8 números. */}
                   <Input

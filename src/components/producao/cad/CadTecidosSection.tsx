@@ -78,7 +78,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
           </div>
           {t.artigo_id && <EtiquetaLavagemArtigoView artigoId={t.artigo_id} size="sm" />}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Field label="Consumo CAD (m)">
+            <Field label="Consumo CAD (m)" compacto>
               {readOnly ? (
                 <Input value={fmtNum(t.consumo_cad)} readOnly className="bg-muted" />
               ) : (
@@ -98,7 +98,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                 </div>
               )}
             </Field>
-            <Field label="% Loss CAD">
+            <Field label="% Loss CAD" compacto>
               {readOnly ? (
                 <Input value={fmtNum(t.loss_percent_cad)} readOnly className="bg-muted" />
               ) : (
@@ -106,10 +106,10 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
                   onChange={(e) => updateTec(i, { loss_percent_cad: Math.max(0, Number(e.target.value)) })} />
               )}
             </Field>
-            <Field label="Custo CAD (R$)">
+            <Field label="Custo CAD (R$)" compacto>
               <Input value={fmtNum(t.custo_cad)} readOnly className="bg-muted" />
             </Field>
-            <Field label="Tamanho da folha (m)">
+            <Field label="Tamanho da folha (m)" compacto>
               {ro ? (
                 <Input readOnly className="bg-muted" value={fmtNum(t.tamanho_folha)} />
               ) : (
