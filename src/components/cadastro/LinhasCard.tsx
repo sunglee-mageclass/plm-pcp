@@ -230,7 +230,7 @@ export function LinhasCard({ onChanged, readOnly }: { onChanged?: () => void; re
             <div className="space-y-3">
               <div className="grid gap-1">
                 <Label>Nome</Label>
-                <Input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="ex.: Básica" autoFocus />
+                <Input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="ex. Básica" autoFocus />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <MkField label="Mínimo" value={novoMin} onChange={setNovoMin} invalido={novoInval.min} />
@@ -336,7 +336,7 @@ function MkField({ label, value, onChange, invalido }: { label: string; value: s
       <Label className={"text-xs" + (invalido ? " text-destructive" : "")}>{label}</Label>
       <div className="relative">
         <NumberInput
-          blankZero placeholder="ex.: 2,5" value={value} onChange={(e) => onChange(e.target.value)}
+          blankZero placeholder="ex. 2,5" value={value} onChange={(e) => onChange(e.target.value)}
           aria-invalid={invalido}
           className={"pr-6 text-right" + (invalido ? " border-destructive text-destructive focus-visible:ring-destructive" : "")}
         />

@@ -199,7 +199,7 @@ export function OcTecidoForm({
               const parts = v.split(/[\/,-\s]+/).filter((p) => p.trim() !== "" && !isNaN(Number(p)));
               const qtd = parts.length > 0 ? Math.max(1, Math.min(6, parts.length)) : 1;
               setDraft((d) => ({ ...d, prazo_pagamento: v, quantidade_prazos: qtd }));
-            }} placeholder="Ex: 30/60/90"
+            }} placeholder="ex. 30/60/90"
               data-colab-path={cPrazo["data-colab-path"]}
               className={cPrazo.className}
             />

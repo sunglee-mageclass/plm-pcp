@@ -230,7 +230,7 @@ export function FazerPedidoWizard({
               <div>
                 <div className="text-[10px] text-muted-foreground">Prazo de pagamento (ex.: 30/60/90)</div>
                 <input className="h-9 w-full rounded border bg-background px-2 text-sm max-md:h-11 max-md:text-base" value={resp.prazo}
-                  onChange={(e) => setResp({ prazo: e.target.value })} placeholder="30/60/90" />
+                  onChange={(e) => setResp({ prazo: e.target.value })} placeholder="ex. 30/60/90" />
                 <div className="mt-0.5 text-[10px] text-muted-foreground">{nParcelas(resp.prazo)} parcela(s) de pagamento</div>
               </div>
               <div className="col-span-2">
@@ -252,7 +252,7 @@ export function FazerPedidoWizard({
             <div>
               <div className="text-[10px] text-muted-foreground">Observações de entrega</div>
               <textarea className="min-h-[48px] w-full rounded border bg-background px-2 py-1 text-sm max-md:text-base" value={resp.obs}
-                onChange={(e) => setResp({ obs: e.target.value })} placeholder="Ex.: entregar na portaria, horário, etc." />
+                onChange={(e) => setResp({ obs: e.target.value })} placeholder="ex. entregar na portaria, horário, etc." />
             </div>
 
             {/* itens (pré-preenchidos) + qtd editável */}
@@ -286,7 +286,7 @@ export function FazerPedidoWizard({
                       <td className="p-1.5 text-right whitespace-nowrap">{mkg(it.estoque_m)}</td>
                       <td className="p-1.5 text-right whitespace-nowrap text-red-600">{mkg(it.deficit_m)}</td>
                       <td className="p-1.5 text-right">
-                        <NumberInput blankZero placeholder="0" className="h-7 w-20 text-right max-md:h-11 max-md:text-base" value={resp.qtd[keyItem(it)] ?? 0}
+                        <NumberInput blankZero placeholder="ex. 0" className="h-7 w-20 text-right max-md:h-11 max-md:text-base" value={resp.qtd[keyItem(it)] ?? 0}
                           onChange={(e) => setQtd(keyItem(it), Number(e.target.value) || 0)}
                           title={emKg ? "Déficit arredondado p/ cima em lotes de 5 kg" : "Déficit arredondado p/ cima em lotes de 10 m"} />
                       </td>

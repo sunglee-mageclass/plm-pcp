@@ -660,7 +660,7 @@ function CreateTecidoModal({
                 autoFocus
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
-                placeholder="Ex: Linho 100% premium"
+                placeholder="ex. Linho 100% premium"
               />
             </div>
             <div className="space-y-1.5">

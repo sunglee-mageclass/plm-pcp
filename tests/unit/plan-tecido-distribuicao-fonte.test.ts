@@ -431,14 +431,14 @@ describe("Plan. Tecido — dialog Distribuir por loja (números centralizados, p
   });
 
   it("o NumberInput de todo campo editável (proporção, Base, célula por tamanho) tem text-center", () => {
-    const idx = tab.indexOf("<NumberInput integer blankZero placeholder=\"0\"");
+    const idx = tab.indexOf("<NumberInput integer blankZero placeholder=\"ex. 0\"");
     expect(idx).toBeGreaterThan(-1);
     const trecho = tab.slice(idx, idx + 300);
     expect(trecho).toMatch(/className=\{`mx-auto h-8 w-14 border-0 bg-transparent px-1 text-center shadow-none/);
   });
 
   it("a CAIXA do campo fica no centro da célula (mx-auto): o <Input> base é `flex` (bloco), o text-center do <td> não a move", () => {
-    const idx = tab.indexOf("<NumberInput integer blankZero placeholder=\"0\"");
+    const idx = tab.indexOf("<NumberInput integer blankZero placeholder=\"ex. 0\"");
     expect(tab.slice(idx, idx + 300)).toContain("mx-auto");
   });
 

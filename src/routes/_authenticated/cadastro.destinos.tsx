@@ -197,7 +197,7 @@ function DestinosPage() {
                 autoFocus
                 value={formNome}
                 onChange={(e) => setFormNome(e.target.value)}
-                placeholder="Ex: Novidade"
+                placeholder="ex. Novidade"
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveMut.mutate(); } }}
                 disabled={readOnly}
               />

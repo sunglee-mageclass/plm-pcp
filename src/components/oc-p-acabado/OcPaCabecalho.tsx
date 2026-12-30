@@ -70,7 +70,7 @@ export function OcPaCabecalho({
         <div className="grid gap-1">
           <Label>Prazo de pagamento</Label>
           <Input
-            placeholder="Ex: 30/60/90" value={draft.prazo_pagamento} disabled={disabled}
+            placeholder="ex. 30/60/90" value={draft.prazo_pagamento} disabled={disabled}
             onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, prazo_pagamento: v, parcelas_entrega: contarParcelasPrazo(v) })); }}
           />
         </div>

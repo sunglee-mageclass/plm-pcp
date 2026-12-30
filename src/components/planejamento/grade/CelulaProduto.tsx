@@ -130,7 +130,7 @@ export function CelulaProduto({
         aria-label={ariaLabel}
         data-controle="money"
         disabled={desabilitado}
-        placeholder={placeholder ?? "0,00"}
+        placeholder={placeholder ?? "ex. 0,00"}
         title={title}
         {...gradeProps}
         {...marcas}

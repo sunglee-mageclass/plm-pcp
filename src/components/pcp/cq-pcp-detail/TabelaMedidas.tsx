@@ -126,7 +126,7 @@ export function TabelaMedidas({
                             value={l.celulas[t] ?? ""}
                             onChange={(e) => onCelula(l.chave, t, e.target.value)}
                             onBlur={() => onCelulaSair(l.chave, t)}
-                            placeholder="0,0"
+                            placeholder="ex. 0,0"
                             aria-label={`${l.rotulo} — ${rotuloTam(t)}`}
                             aria-invalid={invalida || undefined}
                             aria-describedby={invalida ? ID_AVISO_CELULA_INVALIDA : undefined}

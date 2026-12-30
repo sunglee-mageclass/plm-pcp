@@ -7,6 +7,8 @@ import { semAcento } from "@/lib/busca";
 import { ocSearchValue, type OcBuscavel } from "@/lib/plan-tecido/oc-busca";
 import { OcHoverInfo } from "@/components/plan-tecido/OcPreview";
 import { OcOrigemBadge } from "@/components/plan-tecido/OcOrigemBadge";
+import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 /** `owned` = OC comprada pelo Fazer pedido DESTA coleção (plan_tecido_ocs) → selo "comprado"; senão
  *  "existente" (undefined = origem desconhecida → sem selo de OC). */
@@ -48,7 +50,7 @@ export function OcRoloCombobox({
             disabled={disabled || semOpcoes}
             className="h-8 w-full justify-between px-2 text-xs font-normal text-muted-foreground max-md:h-11"
           >
-            <span className="truncate">{semOpcoes ? emptyMessage : placeholder}</span>
+            <span className={cn("truncate", !semOpcoes && CLASSE_PLACEHOLDER)}>{semOpcoes ? emptyMessage : placeholder}</span>
             <ChevronsUpDown className="ml-1 h-3.5 w-3.5 shrink-0 opacity-50" />
           </Button>
         )}

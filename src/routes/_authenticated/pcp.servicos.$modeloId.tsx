@@ -1351,7 +1351,7 @@ export function TerceirizadosDetail({
               <NumberInput
                 type="number"
                 step="0.01"
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 value={b.preco_metro_unidade || ""}
                 onChange={(e) => updateBloco(idx, { preco_metro_unidade: Number(e.target.value) })}
                 data-colab-path={`bloco:${b.id ?? b._key}:preco_metro_unidade`}
@@ -1362,7 +1362,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Qtd Enviada{b.detalhado ? " (Σ grade)" : ""}</Label>
             <NumberInput
               type="number"
-              placeholder="0,00"
+              placeholder="ex. 0,00"
               disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "enviada") : (b.quantidade_enviada || "")}
               onChange={(e) => updateBloco(idx, { quantidade_enviada: Number(e.target.value) })}
@@ -1411,7 +1411,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Qtd Recebida{b.detalhado ? " (Σ grade)" : ""}</Label>
             <NumberInput
               type="number"
-              placeholder="0,00"
+              placeholder="ex. 0,00"
               disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "recebida") : (b.quantidade_recebida || "")}
               onChange={(e) => updateBloco(idx, { quantidade_recebida: Number(e.target.value) })}
@@ -1422,7 +1422,7 @@ export function TerceirizadosDetail({
             <Label className="text-xs">Qtd Defeito{b.detalhado ? " (Σ grade)" : ""}</Label>
             <NumberInput
               type="number"
-              placeholder="0,00"
+              placeholder="ex. 0,00"
               disabled={b.detalhado || travado}
               value={b.detalhado ? somaGrade(b.grade_detalhe, "defeito") : (b.quantidade_defeito || "")}
               onChange={(e) => updateBloco(idx, { quantidade_defeito: Number(e.target.value) })}
@@ -1453,7 +1453,7 @@ export function TerceirizadosDetail({
               <NumberInput
                 type="number"
                 step="0.01"
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 value={b.desconto_total || ""}
                 onChange={(e) => updateBloco(idx, { desconto_total: Number(e.target.value) })}
                 data-colab-path={`bloco:${b.id ?? b._key}:desconto_total`}
@@ -1466,7 +1466,7 @@ export function TerceirizadosDetail({
               <NumberInput
                 type="number"
                 step="0.01"
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 value={b.multa_total || ""}
                 onChange={(e) => updateBloco(idx, { multa_total: Number(e.target.value) })}
                 data-colab-path={`bloco:${b.id ?? b._key}:multa_total`}

@@ -417,7 +417,7 @@ function PaginaOc({
           {semData && <p className="mt-0.5 text-xs text-destructive" role="alert" data-testid="pedido-oc-lote-erro-data">Preencha a data de entrega</p>}
         </Campo>
         <Campo rotulo="Prazo de pagamento (ex.: 30/60/90)">
-          <Input value={c.prazo} onChange={(e) => onCabecalho({ prazo: e.target.value })} placeholder="30/60/90" className="max-md:h-11 max-md:text-base" />
+          <Input value={c.prazo} onChange={(e) => onCabecalho({ prazo: e.target.value })} placeholder="ex. 30/60/90" className="max-md:h-11 max-md:text-base" />
         </Campo>
         <Campo rotulo="Parcelas a pagar (derivado)">
           <div className="flex h-9 items-center rounded border bg-muted/40 px-2 text-sm max-md:h-11" data-testid="pedido-oc-lote-parcelas">{textoParcelas(c.prazo)}</div>

@@ -54,10 +54,10 @@ function MotivosOrigemInfo({ opcoes }: { opcoes: OpcaoOrigem[] }) {
 // L6 (ruling 2 + R4): MoneyInput limita as casas NA DIGITAÇÃO (3 no peso, 2 nas medidas) e emite "" quando vazio (NULL = vazio
 // com placeholder — ui-padroes §D); o NumberInput viraria "0" (0 é medida válida) e não limita casas.
 const MEDIDAS = [
-  { key: "peso_kg", label: "Peso (kg)", casas: 3, placeholder: "0,000" },
-  { key: "comprimento_cm", label: "Comprimento (cm)", casas: 2, placeholder: "0,00" },
-  { key: "largura_cm", label: "Largura (cm)", casas: 2, placeholder: "0,00" },
-  { key: "altura_cm", label: "Altura (cm)", casas: 2, placeholder: "0,00" },
+  { key: "peso_kg", label: "Peso (kg)", casas: 3, placeholder: "ex. 0,000" },
+  { key: "comprimento_cm", label: "Comprimento (cm)", casas: 2, placeholder: "ex. 0,00" },
+  { key: "largura_cm", label: "Largura (cm)", casas: 2, placeholder: "ex. 0,00" },
+  { key: "altura_cm", label: "Altura (cm)", casas: 2, placeholder: "ex. 0,00" },
 ] as const;
 type ChaveMedida = (typeof MEDIDAS)[number]["key"];
 const comMedida = (d: Draft, k: ChaveMedida, v: number | null): Draft => {

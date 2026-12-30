@@ -33,6 +33,11 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
       { campo: "excluir", rotulo: "Excluir", ajuda: [
         p("Use o ícone de excluir da linha. Antes de apagar, o sistema confere se o item está em uso; se estiver, ele avisa e não deixa excluir — remova os vínculos primeiro. Itens fixos do sistema (como os 12 meses, ou os serviços Corte/Oficina/PL) não podem ser excluídos, só renomeados."),
       ] },
+      { campo: "campo-vazio", rotulo: "Campo vazio: o exemplo em cinza", ajuda: [
+        p("Quando um campo está vazio, a dica dele aparece em cinza claro e em itálico. Se a dica é um exemplo, ela começa por “ex.” (por exemplo, “ex. 0,00” ou “ex. 30/60/90”): é só uma ideia de como preencher, não é valor gravado, e some assim que você digita. Dicas de instrução (como “Selecione…” ou “Automático”) também ficam em cinza claro, mas sem o “ex.”. O que você digita aparece na cor normal do texto."),
+        p("Onde o valor ainda não existe, a tela mostra “—”. Isso vale para o preço de varejo e de atacado na pílula do card de Produto Acabado (por exemplo, um atacado que nunca foi preenchido). Na lista de escolha da OC de Aviamento, o aviamento sem preço geral mostra “sem preço” (ou “preço por cor”, quando só as cores têm preço), nunca “—”. O “R$ 0,00” aparece quando o valor gravado é zero, nas somas e totais (uma OC sem itens soma R$ 0,00) e nos campos que guardam 0 quando ficam em branco, na leitura da linha e no total da mão de obra: o campo em branco mostra “ex. 0,00” em cinza, mas o resumo ao lado mostra o 0 que está gravado."),
+        p("Na pílula de preço do card, o “—” pode ter dois sentidos: o preço ainda não foi preenchido, ou você não tem permissão para ver aquele preço."),
+      ] },
       { campo: "ordem", rotulo: "A ordem de cadastrar", ajuda: [
         p("Algumas listas dependem de outras — cadastre de cima para baixo: primeiro o Grupo, depois a Categoria (que pertence a um grupo), depois a Subcategoria (que pertence a uma categoria). O mesmo vale para a Cor base antes da Cor apelido. A lista mostra o “pai” antes do item (ex.: Grupo › Categoria) para você se situar."),
       ] },

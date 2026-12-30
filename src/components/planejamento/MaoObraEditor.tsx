@@ -137,10 +137,10 @@ export function MaoObraEditor({
               <div className="w-32">
                 {/* `l.valor || ""` (não `??`): 0 e vazio são o MESMO valor de negócio aqui —
                     linha recém-adicionada (`valor: null`) OU já persistida com 0 nascem/permanecem
-                    com o campo VAZIO + placeholder "0,00". `moLinhasEqual` espelha essa equivalência
+                    com o campo VAZIO + placeholder "ex. 0,00". `moLinhasEqual` espelha essa equivalência
                     na comparação de dirty. */}
                 {editaValor
-                  ? <MoneyInput value={l.valor || ""} onChange={(e) => { const v = e.target.value; setValorAt(idx, v === "" ? null : Number(v)); }} placeholder="0,00" data-colab-path={`mo:${linhaId ?? `nova-${idx}`}`} />
+                  ? <MoneyInput value={l.valor || ""} onChange={(e) => { const v = e.target.value; setValorAt(idx, v === "" ? null : Number(v)); }} placeholder="ex. 0,00" data-colab-path={`mo:${linhaId ?? `nova-${idx}`}`} />
                   : <span className="block text-right text-sm tabular-nums" data-testid="mo-valor-leitura">{brl(Number(l.valor) || 0)}</span>}
               </div>
             )}

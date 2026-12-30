@@ -9,6 +9,8 @@ import { ChevronRight, X, Clock, Home } from "lucide-react";
 import { useArtigosTecido, type ArtigoTec } from "@/lib/plan-tecido/useArtigosTecido";
 import { fmtMetros, type OcSituacaoResumo } from "@/lib/plan-tecido/calc";
 import { OcAplicadaPicker } from "./OcAplicadaPicker";
+import { cn } from "@/lib/utils";
+import { CLASSE_OPCOES_NORMAIS, CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 type PaletaRow = { artigo_id: string; papel: string };
 
@@ -93,7 +95,7 @@ export function PaletaColecao({ colecaoId, emUso = [], ocs }: { colecaoId: strin
           ))}
         </div>
         <div className="flex items-center gap-1">
-          <select className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs" value={val}
+          <select className={cn("min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs", !val && CLASSE_PLACEHOLDER, !val && CLASSE_OPCOES_NORMAIS)} value={val}
             onChange={(e) => { setVal(""); add(e.target.value, papel); }}>
             <option value="">Adicionar {papel}…</option>
             {opcoes.filter((a) => !jaTem.has(a.id)).map((a) => (

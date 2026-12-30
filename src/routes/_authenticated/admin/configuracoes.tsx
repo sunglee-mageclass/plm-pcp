@@ -1399,7 +1399,7 @@ function ConfiguracoesLojaPage() {
         // `setCfg({ ...cfg, ... })` aqui usaria o `cfg` stale (de antes da limpeza) e
         // sobrescreveria a limpeza (regressão real, pega em QA interativo).
         onChange={(items) => setCfg((c) => ({ ...c, status_kanban: items }))}
-        placeholder="Ex: Em Modelagem"
+        placeholder="ex. Em Modelagem"
         topo={
           <KanbanAutomaticoBloco
             ligado={(data?.cfg as any)?.kanban_automatico === true}
@@ -1967,7 +1967,7 @@ function ConfiguracoesLojaPage() {
             <Textarea
               id="cfg-keywords"
               rows={4}
-              placeholder="Ex.: moda feminina, vestidos de festa, linho…"
+              placeholder="ex. moda feminina, vestidos de festa, linho…"
               value={cfg.keywords}
               onChange={(e) => setCfg((c) => ({ ...c, keywords: e.target.value }))}
             />

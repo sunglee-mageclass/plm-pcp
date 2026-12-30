@@ -596,7 +596,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
           <div className="space-y-1">
             <Label htmlFor="papel-nome" className="text-sm">Nome do papel</Label>
             <input id="papel-nome" className="w-full rounded-md border px-3 py-2 text-sm"
-              value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Vendedor, Estoquista" />
+              value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex. Vendedor, Estoquista" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="papel-desc" className="text-sm">Descrição (opcional)</Label>

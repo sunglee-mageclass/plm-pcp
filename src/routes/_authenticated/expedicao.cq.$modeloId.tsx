@@ -1667,19 +1667,19 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
         <div className="grid gap-4 md:grid-cols-3">
           <div>
             <Label className="text-xs">Peças Incompletas</Label>
-            <NumberInput integer blankZero placeholder="0" value={form.pecas_incompletas}
+            <NumberInput integer blankZero placeholder="ex. 0" value={form.pecas_incompletas}
               onChange={(e) => setFormTracked((f) => ({ ...f, pecas_incompletas: Number(e.target.value) }))}
               data-colab-path="pecas_incompletas" />
           </div>
           <div>
             <Label className="text-xs">Peças Faltantes</Label>
-            <NumberInput integer blankZero placeholder="0" value={form.pecas_faltantes}
+            <NumberInput integer blankZero placeholder="ex. 0" value={form.pecas_faltantes}
               onChange={(e) => setFormTracked((f) => ({ ...f, pecas_faltantes: Number(e.target.value) }))}
               data-colab-path="pecas_faltantes" />
           </div>
           <div>
             <Label className="text-xs">Peças sem Etiqueta</Label>
-            <NumberInput integer blankZero placeholder="0" value={form.pecas_sem_etiqueta}
+            <NumberInput integer blankZero placeholder="ex. 0" value={form.pecas_sem_etiqueta}
               onChange={(e) => setFormTracked((f) => ({ ...f, pecas_sem_etiqueta: Number(e.target.value) }))}
               data-colab-path="pecas_sem_etiqueta" />
           </div>
@@ -1959,11 +1959,11 @@ export function OficinaServicoDialog({ cadId, open, onClose }: { cadId: string; 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Desconto total</Label>
-                <MoneyInput key={`d${descKey}`} value={desc || ""} placeholder="0,00" onChange={(e) => { touchedRef.current.desc = true; setDesc(Number(e.target.value)); }} />
+                <MoneyInput key={`d${descKey}`} value={desc || ""} placeholder="ex. 0,00" onChange={(e) => { touchedRef.current.desc = true; setDesc(Number(e.target.value)); }} />
               </div>
               <div>
                 <Label className="text-xs">Multa total</Label>
-                <MoneyInput key={`m${multaKey}`} value={multa || ""} placeholder="0,00" onChange={(e) => { touchedRef.current.multa = true; setMulta(Number(e.target.value)); }} />
+                <MoneyInput key={`m${multaKey}`} value={multa || ""} placeholder="ex. 0,00" onChange={(e) => { touchedRef.current.multa = true; setMulta(Number(e.target.value)); }} />
               </div>
             </div>
             <div className="rounded-md bg-muted/40 px-3 py-2"><span className="text-muted-foreground">Custo líquido:</span> <b>{brl(liquido)}</b></div>

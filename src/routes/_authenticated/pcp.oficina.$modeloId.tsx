@@ -467,7 +467,7 @@ function OficinaDetailPage() {
             )}
             <div>
               <Label className="text-xs">Preço por Peça</Label>
-              <NumberInput blankZero placeholder="0,00" value={form.preco_por_peca}
+              <NumberInput blankZero placeholder="ex. 0,00" value={form.preco_por_peca}
                 onChange={(e) => setForm((f) => ({ ...f, preco_por_peca: Number(e.target.value) }))} />
             </div>
             <div>
@@ -477,17 +477,17 @@ function OficinaDetailPage() {
 
             <div>
               <Label className="text-xs">Qtd Enviada</Label>
-              <NumberInput integer blankZero placeholder="0" value={form.quantidade_enviada}
+              <NumberInput integer blankZero placeholder="ex. 0" value={form.quantidade_enviada}
                 onChange={(e) => setForm((f) => ({ ...f, quantidade_enviada: Number(e.target.value) }))} />
             </div>
             <div>
               <Label className="text-xs">Qtd Recebida</Label>
-              <NumberInput integer blankZero placeholder="0" value={form.quantidade_recebida}
+              <NumberInput integer blankZero placeholder="ex. 0" value={form.quantidade_recebida}
                 onChange={(e) => setForm((f) => ({ ...f, quantidade_recebida: Number(e.target.value) }))} />
             </div>
             <div>
               <Label className="text-xs">Qtd Defeito</Label>
-              <NumberInput integer blankZero placeholder="0" value={form.quantidade_defeito}
+              <NumberInput integer blankZero placeholder="ex. 0" value={form.quantidade_defeito}
                 onChange={(e) => setForm((f) => ({ ...f, quantidade_defeito: Number(e.target.value) }))} />
             </div>
 

@@ -9,6 +9,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Check, ChevronsUpDown, ArrowLeft } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import { useModeloParaCopia } from "./useModeloParaCopia";
 import { construirCopia, gradeAplicavel, type Selecao, type ItemTecido, type ResultadoCopia, type ModeloParaCopia } from "./importar-copia";
 import { TIPOS, TIPO_LABEL, type TecidoBlock } from "@/components/desenvolvimento/modelo-detail/types";
@@ -84,7 +86,7 @@ export function ImportarDadosDialog({ open, onOpenChange, modeloDestinoId, desti
               <PopoverTrigger asChild>
                 <Button type="button" variant="outline" role="combobox" aria-expanded={origemOpen}
                   className="w-full justify-between font-normal">
-                  <span className="truncate">{origemSel ? origemLabel(origemSel) : "Selecione um modelo…"}</span>
+                  <span className={cn("truncate", !origemSel && CLASSE_PLACEHOLDER)}>{origemSel ? origemLabel(origemSel) : "Selecione um modelo…"}</span>
                   <ChevronsUpDown className="h-4 w-4 opacity-50 shrink-0" />
                 </Button>
               </PopoverTrigger>

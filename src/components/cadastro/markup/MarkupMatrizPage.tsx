@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -1102,7 +1103,7 @@ function SelId({ value, opts, placeholder, onChange, disabled, full }: {
             "hover:border-primary disabled:cursor-not-allowed disabled:opacity-50",
           )}
         >
-          <span className={cn("truncate", !sel && "text-muted-foreground")}>{sel ? sel.nome : placeholder}</span>
+          <span className={cn("truncate", !sel && CLASSE_PLACEHOLDER)}>{sel ? sel.nome : placeholder}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </button>
       </PopoverTrigger>

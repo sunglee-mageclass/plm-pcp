@@ -11,7 +11,7 @@ import { AvisoFaltaNota, BolinhaFaltaNota, CampoDataNotaEntrada, useValidarDataN
 import { brl } from "@/lib/format";
 import { empresaTemCategoria, AVIAMENTO_TOKENS } from "@/lib/fornecedor-categoria";
 import { corApelidoLabel } from "@/lib/variante";
-import { precoCadastroAviamento, precoEfetivoItem, situacaoCorItem, type ItemOcAviamento } from "@/lib/oc-aviamento-item";
+import { precoCadastroAviamento, precoEfetivoItem, rotuloPrecoAviamentoLista, situacaoCorItem, type ItemOcAviamento } from "@/lib/oc-aviamento-item";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -1243,7 +1243,7 @@ export function OcDialog({
                   const q = Math.max(1, Math.min(6, parts.length || 1));
                   setDraftTracked((d) => ({ ...d, prazo_pagamento: v, quantidade_prazos: q }));
                 }}
-                placeholder="Ex: 30/60/90"
+                placeholder="ex. 30/60/90"
               />
             </div>
 
@@ -1324,7 +1324,7 @@ export function OcDialog({
                           <SelectContent>
                             {aviamentos.map((a) => (
                               <SelectItem key={a.id} value={a.id}>
-                                {a.codigo_nome} — {fmtMoney(Number(a.preco ?? 0))}
+                                {a.codigo_nome} — {rotuloPrecoAviamentoLista(a, fmtMoney)}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -1379,7 +1379,7 @@ export function OcDialog({
                       </div>
                     </TableCell>
                     <TableCell data-label="Qtd Pedida">
-                      <NumberInput type="number" step="0.01" placeholder="0" value={i.quantidade_pedida || undefined}
+                      <NumberInput type="number" step="0.01" placeholder="ex. 0" value={i.quantidade_pedida || undefined}
                         disabled={i.cancelado || isReadOnlyRecebimento}
                         data-colab-path={`avi-qtd-ped:${i.aviamento_id ?? "x"}:${i.variante_aviamento_id ?? "x"}`}
                         onChange={(e) => updateItem(i.tempId, { quantidade_pedida: Number(e.target.value) })} />
@@ -1396,7 +1396,7 @@ export function OcDialog({
                       {/* L9 (P-206 A): preço desta COMPRA (nasce com o do cadastro; editável). Vazio = cadastro. */}
                       <MoneyInput
                         fixedDecimals
-                        placeholder="0,00"
+                        placeholder="ex. 0,00"
                         value={i.aviamento_id ? (i.preco ?? cadastroDe(i)) : null}
                         disabled={i.cancelado || !i.aviamento_id}
                         aria-label="Preço unitário da compra"

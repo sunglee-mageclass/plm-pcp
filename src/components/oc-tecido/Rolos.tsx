@@ -654,7 +654,7 @@ function RoloEditDialog({ rolo, onClose }: { rolo: RoloRow; onClose: () => void 
         <div className="space-y-4">
           <div className="space-y-1.5">
             <Label>Código</Label>
-            <Input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Ex.: ROLO-001" />
+            <Input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="ex. ROLO-001" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -825,7 +825,7 @@ export function RemoverMetragemDialog({ onClose }: { onClose: () => void }) {
               </div>
               <div className="space-y-1.5">
                 <Label>Motivo</Label>
-                <Input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: contagem errada / conserto" />
+                <Input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex. contagem errada / conserto" />
               </div>
             </>
           )}

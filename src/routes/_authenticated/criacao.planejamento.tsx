@@ -1735,7 +1735,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
                     : podeEditarPreco && !precoTravado ? (
                       // Rascunho por card: digitar/Enter/blur NÃO gravam; ✓ grava (interno/revenda/importado pela
                       // mutation certa em `onPrecoVenda`) e ↺ desfaz. Vale para TODAS as origens.
-                      <PrecoVendaCell precoVenda={precoVenda} placeholder={preco != null ? brl(preco) : "0,00"}
+                      <PrecoVendaCell precoVenda={precoVenda} placeholder={preco != null ? brl(preco) : "ex. 0,00"}
                         colabPath={`card-preco:${modelo.id}`} onSave={onPrecoVenda} />
                     ) : (
                       <span className="inline-flex items-center justify-end gap-1">

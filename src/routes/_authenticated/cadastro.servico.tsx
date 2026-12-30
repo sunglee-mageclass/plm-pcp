@@ -28,6 +28,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 import { MobileActionBar } from "@/components/shared/MobileActionBar";
 import { Button } from "@/components/ui/button";
@@ -355,7 +356,7 @@ function EmpresaFiscalFields({
           <Input
             value={formatCNPJ(value.cnpj)}
             onChange={(e) => onChange({ cnpj: cleanCnpj(e.target.value) })}
-            placeholder="00.000.000/0000-00"
+            placeholder="ex. 00.000.000/0000-00"
           />
           <Button
             type="button"
@@ -410,7 +411,7 @@ function EmpresaFiscalFields({
         <div className="grid grid-cols-[1.2fr_2fr_0.8fr] gap-2">
           <div className="space-y-1.5">
             <Label>CEP</Label>
-            <Input value={value.cep} onChange={(e) => onChange({ cep: e.target.value })} placeholder="00000-000" />
+            <Input value={value.cep} onChange={(e) => onChange({ cep: e.target.value })} placeholder="ex. 00000-000" />
           </div>
           <div className="space-y-1.5">
             <Label>Município</Label>
@@ -426,11 +427,11 @@ function EmpresaFiscalFields({
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>Telefone da empresa</Label>
-            <Input value={value.telefone} onChange={(e) => onChange({ telefone: e.target.value })} placeholder="(00) 0000-0000" />
+            <Input value={value.telefone} onChange={(e) => onChange({ telefone: e.target.value })} placeholder="ex. (00) 0000-0000" />
           </div>
           <div className="space-y-1.5">
             <Label>E-mail da empresa</Label>
-            <Input type="email" value={value.email} onChange={(e) => onChange({ email: e.target.value })} placeholder="empresa@dominio.com" />
+            <Input type="email" value={value.email} onChange={(e) => onChange({ email: e.target.value })} placeholder="ex. empresa@dominio.com" />
           </div>
         </div>
       </div>
@@ -1073,7 +1074,7 @@ function CategoriasMultiSelect({
           variant="outline"
           className="w-full justify-between font-normal"
         >
-          <span className="truncate text-left">
+          <span className={cn("truncate text-left", selectedLabels.length === 0 && CLASSE_PLACEHOLDER)}>
             {selectedLabels.length === 0
               ? placeholder
               : selectedLabels.length <= 2
@@ -1725,7 +1726,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                 <Input
                   value={form.prazo_pagamento}
                   onChange={(e) => setForm((f) => ({ ...f, prazo_pagamento: e.target.value }))}
-                  placeholder="Ex: 30/60/90"
+                  placeholder="ex. 30/60/90"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1746,7 +1747,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                       ? proxCodigoSku
                         ? `Automático (${proxCodigoSku})`
                         : "Automático"
-                      : "Ex: 01"
+                      : "ex. 01"
                   }
                   maxLength={SKU_CODIGO2_MAX}
                   aria-invalid={!!erroSiglaSku}

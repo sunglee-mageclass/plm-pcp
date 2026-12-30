@@ -583,7 +583,7 @@ export function CelulaCampo({ campo, produto: p, indice, rascunho: r, previa, sa
     const autoAnterior = precoAnteriorAutomatico(versaoAnterior?.info ?? null, precoVendaRascunho);
     const seloAuto = seloPrecoAnterior(null, autoAnterior);
     const placeholder = !automatico
-      ? "0,00"
+      ? "ex. 0,00"
       : carregandoVersao
         ? (versaoAnterior?.erro ? "—" : "…")
         : autoAnterior.valor !== null
@@ -604,7 +604,7 @@ export function CelulaCampo({ campo, produto: p, indice, rascunho: r, previa, sa
     // I1/Important (code-review, round 1): MoneyInput com casas fixas (3 no peso, 2 nas medidas), igual ao card.
     const casas = campo.tipo === "peso" ? 3 : 2;
     controle = (
-      <MoneyInput fixedDecimals decimals={casas} aria-label={ariaLabel} placeholder={casas === 3 ? "0,000" : "0,00"} disabled={salvando}
+      <MoneyInput fixedDecimals decimals={casas} aria-label={ariaLabel} placeholder={casas === 3 ? "ex. 0,000" : "ex. 0,00"} disabled={salvando}
         className={cn("h-8 w-24 text-right tabular-nums", realce)}
         value={(r.valores[col] as number | null) ?? ""}
         onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))} />

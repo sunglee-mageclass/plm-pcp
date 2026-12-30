@@ -169,7 +169,7 @@ describe("Config da Loja colaborativa — T4 (banner, merge, resolução, presen
 
   it("conflito no KANBAN (Status do Kanban): banner com o rótulo e 'usar o novo' adota as colunas do outro", async () => {
     await abrirPagina();
-    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
     await digitar(draftStatus()!, "MINHA COLUNA");
     await clicar(botaoPorTexto("Adicionar")!);
     await aguardar(() => texto().includes("MINHA COLUNA"), "coluna nova na lista");

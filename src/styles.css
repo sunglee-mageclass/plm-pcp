@@ -21,6 +21,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -67,6 +68,9 @@
 
   --muted: oklch(0.965 0.005 248);
   --muted-foreground: oklch(0.5 0.02 260);
+  /* Placeholder de campo (frente "placeholders claros", 29/dez): MAIS CLARO que o --muted-foreground (que pinta ~2.400 textos de apoio e NÃO muda)
+     para o campo vazio nunca parecer preenchido. Faixa de contraste fixada em tests/unit/placeholder-token.test.ts (3,0:1 a 4,5:1 contra card/background/muted). */
+  --placeholder: oklch(0.62 0.015 260);
 
   --accent: oklch(0.94 0.012 248);
   --accent-foreground: oklch(0.22 0.05 265);
@@ -269,6 +273,8 @@
   --secondary-foreground: oklch(0.95 0.008 248);
   --muted: oklch(0.26 0.03 265);
   --muted-foreground: oklch(0.7 0.015 260);
+  /* No tema ESCURO "mais claro" = L MENOR (mais perto do fundo), não maior. */
+  --placeholder: oklch(0.55 0.015 260);
   --accent: oklch(0.3 0.04 265);
   --accent-foreground: oklch(0.95 0.008 248);
   --destructive: oklch(0.62 0.2 25);
@@ -364,6 +370,14 @@
     font-family: var(--font-sans);
     font-feature-settings: "rlig" 1, "calt" 1;
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Placeholder dos campos NATIVOS (<input>/<textarea> fora de ui/): mesma cor e itálico dos componentes (ui/input, textarea, command, select usam
+     `placeholder:text-placeholder placeholder:italic`). Fica DENTRO de `@layer base` DE PROPÓSITO: fora de camada esta regra venceria as utilidades do Tailwind
+     e apagaria o âmbar da célula pendente do Direcionamento (`placeholder:text-amber-700`): mesma armadilha das classes `.mural-*` (@layer components, abaixo). */
+  ::placeholder {
+    color: var(--placeholder);
+    font-style: italic;
   }
 
   h1, h2, h3, h4, h5, h6, .font-display {

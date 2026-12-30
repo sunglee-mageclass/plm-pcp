@@ -221,7 +221,7 @@ export function PadraoMixSheet({ onClose }: { onClose: () => void }) {
                         .map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
                     </Sel>
                     <Lbl t="nº modelos">
-                      <Input className="h-8 w-16 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.numModelos || ""} placeholder="0"
+                      <Input className="h-8 w-16 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.numModelos || ""} placeholder="ex. 0"
                         onChange={(e) => patchLinha(l.id, { numModelos: Math.max(0, Math.round(num(e.target.value))) })} />
                     </Lbl>
                     <span className="text-sm">= <b className="tabular-nums">{pct1(pctDe(l))}</b></span>
@@ -229,10 +229,10 @@ export function PadraoMixSheet({ onClose }: { onClose: () => void }) {
                       onClick={() => patchLinha(l.id, { aParte: !l.aParte })} title="Linha à parte: soma 100% sozinha (ex.: Acessórios)">
                       à parte
                     </Button>
-                    <Lbl t="prof/cor"><Input className="h-8 w-14 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.profCor || ""} placeholder="0" onChange={(e) => patchLinha(l.id, { profCor: Math.max(0, Math.round(num(e.target.value))) })} /></Lbl>
-                    <Lbl t="cores"><Input className="h-8 w-12 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.cores || ""} placeholder="0" onChange={(e) => patchLinha(l.id, { cores: Math.max(0, Math.round(num(e.target.value))) })} /></Lbl>
-                    <Lbl t="preço mín"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.min || ""} placeholder="0,00" onChange={(e) => patchLinha(l.id, { min: Number(e.target.value) || 0 })} /></Lbl>
-                    <Lbl t="preço máx"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.max || ""} placeholder="0,00" onChange={(e) => patchLinha(l.id, { max: Number(e.target.value) || 0 })} /></Lbl>
+                    <Lbl t="prof/cor"><Input className="h-8 w-14 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.profCor || ""} placeholder="ex. 0" onChange={(e) => patchLinha(l.id, { profCor: Math.max(0, Math.round(num(e.target.value))) })} /></Lbl>
+                    <Lbl t="cores"><Input className="h-8 w-12 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.cores || ""} placeholder="ex. 0" onChange={(e) => patchLinha(l.id, { cores: Math.max(0, Math.round(num(e.target.value))) })} /></Lbl>
+                    <Lbl t="preço mín"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.min || ""} placeholder="ex. 0,00" onChange={(e) => patchLinha(l.id, { min: Number(e.target.value) || 0 })} /></Lbl>
+                    <Lbl t="preço máx"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.max || ""} placeholder="ex. 0,00" onChange={(e) => patchLinha(l.id, { max: Number(e.target.value) || 0 })} /></Lbl>
                     <span className="text-xs text-muted-foreground/70">
                       markup {mk ? `${mk.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}×` : "—"}
                       {mk ? ` · custo ${brl(l.min / mk)}–${brl(l.max / mk)}` : ""}

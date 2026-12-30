@@ -75,7 +75,7 @@ export function ModeloCustosSection({
             />
             <NumberInput
               className={VAL}
-              placeholder="0,00"
+              placeholder="ex. 0,00"
               value={c.valor || ""}
               onChange={(e) => patch(i, { valor: Number(e.target.value) || 0 })}
               data-colab-path={`custo-valor:${c.descricao}`}

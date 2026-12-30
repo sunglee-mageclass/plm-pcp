@@ -522,8 +522,8 @@ describe("ProdutoAcabadoSheet — o canvas liga o assistente", () => {
     expect(w.textContent).not.toContain("Blusa Lia");
     // OC 1 de 1: data prevista obrigatória
     await clicar(botao("Próxima: OC 1"));
-    // os 2 DateField da página: [0] = data do pedido, [1] = data prevista (o prazo tem o placeholder 30/60/90)
-    const datas = (Array.from(document.querySelectorAll('[data-testid="pedido-oc-lote-pagina"] input')) as HTMLInputElement[]).filter((i) => i.placeholder !== "30/60/90");
+    // os 2 DateField da página: [0] = data do pedido, [1] = data prevista (o prazo tem o placeholder "ex. 30/60/90")
+    const datas = (Array.from(document.querySelectorAll('[data-testid="pedido-oc-lote-pagina"] input')) as HTMLInputElement[]).filter((i) => i.placeholder !== "ex. 30/60/90");
     await digitar(datas[1], "01/11/2026");
     await act(async () => { datas[1].dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
     await clicar(botao("Criar 1 pedido"));

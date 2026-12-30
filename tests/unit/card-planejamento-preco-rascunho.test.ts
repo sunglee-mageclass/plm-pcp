@@ -59,7 +59,7 @@ const clicar = (b: HTMLElement | null) =>
     b!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 
-const base = { precoVenda: 100, placeholder: "0,00" };
+const base = { precoVenda: 100, placeholder: "ex. 0,00" };
 
 describe("PrecoVendaCell — rascunho de preço por card", () => {
   it("editar NÃO grava (nem Enter, nem blur) e mostra ✓/↺", async () => {

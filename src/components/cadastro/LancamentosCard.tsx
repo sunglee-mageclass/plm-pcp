@@ -132,7 +132,7 @@ export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; o
             <div className="grid gap-1">
               <Label htmlFor="lancamento-novo-nome">Nome</Label>
               <Input
-                id="lancamento-novo-nome" value={novoNome} autoFocus placeholder="ex.: A, Verão, 6"
+                id="lancamento-novo-nome" value={novoNome} autoFocus placeholder="ex. A, Verão, 6"
                 onChange={(e) => setNovoNome(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && novoNome.trim() && !criarMut.isPending) criarMut.mutate(); }}
               />

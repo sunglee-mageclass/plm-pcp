@@ -203,7 +203,7 @@ export function ModeloGradeSection({
                     <Label className="text-xs">Grade Total</Label>
                     <NumberInput
                       integer
-                      placeholder="0"
+                      placeholder="ex. 0"
                       data-colab-path={`grade-total:${n}`}
                       className={`w-24 ${totalEditavel ? "" : "bg-muted"}`}
                       readOnly={!totalEditavel}

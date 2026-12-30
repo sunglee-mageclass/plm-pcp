@@ -178,7 +178,7 @@ export function VarianteSwatch({ row }: { row: any }) {
 
 **Uso:** formulários que misturam entradas e valores calculados. **Editável** = `Input`/`NumberInput` (fundo `card`/branco). **Derivado** (calculado, não editável) = caixa `bg-muted` via helper **`CampoRO`**. A convenção comunica, à distância, o que o usuário controla.
 
-**REGRA (ago/2026, decisão do dono): todo campo EDITÁVEL nasce VAZIO com placeholder — nunca pré-preenchido com 0/default.** Vale para valor novo E para round-trip: 0 gravado no banco EXIBE como vazio+placeholder (0 ≡ vazio na exibição; o dado gravado não muda). Placeholder mostra o formato esperado ("0,00", "0", "dd/mm/aaaa"). Receita: `value={x || ""}` + `placeholder="0,00"`; no save, vazio grava 0 (contrato do servidor inalterado). ⚠️ Não quebrar o dirty: normalizar 0≡null na comparação (padrão `moLinhasEqual`, `src/lib/mao-obra.ts`) — adicionar/remover item continua acendendo dirty; só o par (0↔vazio) do MESMO campo não oscila. Jurisprudência: MO por serviço (`32b90e3`), Produto Acabado qtd/valor/desconto/proporção. Telas novas obedecem desde o dia 1; existentes adotam no rollout §P.
+**REGRA (ago/2026, decisão do dono): todo campo EDITÁVEL nasce VAZIO com placeholder — nunca pré-preenchido com 0/default.** Vale para valor novo E para round-trip: 0 gravado no banco EXIBE como vazio+placeholder (0 ≡ vazio na exibição; o dado gravado não muda). Placeholder de EXEMPLO começa com **`ex. `** (minúsculo, ponto, um espaço: "ex. 0,00", "ex. 0", "ex. 30/60/90"); instrução ("Selecione…"), rótulo, estado ("Sem fornecedor") e formato ("dd/mm/aaaa") ficam como são. **Cor: o token `--placeholder` (`placeholder:text-placeholder placeholder:italic`; em botão de escolha e `<select>` nativo, a constante `CLASSE_PLACEHOLDER` de `src/lib/placeholder.ts`), em itálico. Nunca `text-muted-foreground` no placeholder: é a cor do texto de apoio e faz o campo vazio parecer preenchido.** Receita: `value={x || ""}` + `placeholder="ex. 0,00"`; no save, vazio grava 0 (contrato do servidor inalterado). ⚠️ Não quebrar o dirty: normalizar 0≡null na comparação (padrão `moLinhasEqual`, `src/lib/mao-obra.ts`) — adicionar/remover item continua acendendo dirty; só o par (0↔vazio) do MESMO campo não oscila. Jurisprudência: MO por serviço (`32b90e3`), Produto Acabado qtd/valor/desconto/proporção. Telas novas obedecem desde o dia 1; existentes adotam no rollout §P.
 
 **Reutilizar:**
 - Helper `CampoRO`: **`src/routes/_authenticated/criacao.planejamento.tsx:1033`** (uso na "Simulação de custo" em `:1589`). É pequeno o bastante para copiar; se for reusado em 3+ telas, promover para `src/components/shared/`.
@@ -399,7 +399,7 @@ function CampoRO({ label, value }: { label: string; value: string }) {
 
 ## N. Grade, proporção (peso) e variantes
 
-- Grade de proporção: **TODAS as size-keys cadastradas**, `0` como placeholder apagado; pesos usados em destaque âmbar. Nunca resumir em texto ("38·1 40·1") nem esconder tamanhos não usados.
+- Grade de proporção: **TODAS as size-keys cadastradas**, `0` como placeholder claro (token `--placeholder`, itálico; `ex. 0` onde a célula comporta o texto); pesos usados em destaque âmbar. Nunca resumir em texto ("38·1 40·1") nem esconder tamanhos não usados.
 - Distribuição por peso: total → destrincha **automática** (método do **maior resto** — Σ células ≡ total, re-derivado no servidor) → células **editáveis** (visual `primary-soft`); rotular "auto + editável".
 - Variante SEMPRE **"cor base · cor apelido"** via `src/lib/variante.ts`; cabeçalho de coluna **"Variante"**, não "Cor".
 - Cadeia monetária SEMPRE explícita e completa: bruto → desconto (campo) → total c/ desconto → v. unitário real (derivados em InfoStrip §K) — não pular passos.
@@ -443,9 +443,9 @@ Aplicar §K–§O **de pouco em pouco, uma tela por vez** (cada adoção = rodad
 - [ ] Formulário com Salvar: guarda de descarte via `useUnsavedGuard` + `<UnsavedChangesGuard>` (§A); nunca refazer à mão.
 - [ ] Componentes novos (Breadcrumb, VarianteSwatch): criar em `src/components/shared/`, não em `src/components/ui/`.
 - [ ] Dado de OUTRA tela = resumo em texto + ⧉ (§K), nunca input travado; campo só do que a tela é dona.
-- [ ] Editável nasce VAZIO com placeholder — nunca 0/default preenchido; 0 do banco exibe vazio (§D); dirty normaliza 0≡null.
+- [ ] Editável nasce VAZIO com placeholder — nunca 0/default preenchido; 0 do banco exibe vazio (§D); dirty normaliza 0≡null. Placeholder de exemplo = `ex. …` na cor `--placeholder` (itálico).
 - [ ] Ações de ciclo (Voltar/Excluir/Salvar) = da TELA; card só ⧉ + menu ⋯ (§L). Excluir sempre preenchido.
-- [ ] Grade de proporção com TODAS as size-keys (0 placeholder); variante "cor base · apelido"; split auto por maior resto, células editáveis (§N).
+- [ ] Grade de proporção com TODAS as size-keys (0 como placeholder claro); variante "cor base · apelido"; split auto por maior resto, células editáveis (§N).
 - [ ] Form de registro segue §O: Sheet 70vw + Dialog mesmo form + seções "N ·" com trilho de âncoras + anexos em chip.
 ```
 
@@ -659,9 +659,9 @@ depende do que está por trás e lava no tema escuro.
 
 Todo campo **EDITÁVEL** nasce **VAZIO** com placeholder — nunca pré-preenchido com 0/default. Vale
 no round-trip: 0 gravado no banco EXIBE vazio+placeholder (0 ≡ vazio na exibição; o dado gravado não
-muda). Placeholder mostra o **FORMATO** ("0,00" / "0" / "dd/mm/aaaa"), não substitui o label. Receita:
+muda). Placeholder de exemplo mostra o **FORMATO** e começa com **`ex. `** ("ex. 0,00" / "ex. 0"; "dd/mm/aaaa" é rótulo de formato e fica), não substitui o label. Cor pelo token **`--placeholder`** (mais clara que `--muted-foreground`; faixa de contraste 3,0 a 4,5:1 fixada em `tests/unit/placeholder-token.test.ts`), em **itálico**: `placeholder:text-placeholder placeholder:italic` nos componentes de `ui/`, regra `::placeholder` em `@layer base` para o campo nativo e `CLASSE_PLACEHOLDER` (`src/lib/placeholder.ts`) para botão de escolha e `<select>` nativo sem valor. Receita:
 `value={x || ""}` + `placeholder`; salvar grava 0 se vazio; dirty normaliza 0≡null (não quebra o
-selo de "não salvo"). §Q só formaliza visualmente o que §D já decidiu — sem mudança de regra.
+selo de "não salvo"). §Q só formaliza visualmente o que §D já decidiu; o "ex. " e a cor clara são decisão do dono de 29/dez.
 
 ### Q12. Números — decimais e inteiros
 

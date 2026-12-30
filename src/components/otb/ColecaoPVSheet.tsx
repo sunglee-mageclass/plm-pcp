@@ -634,7 +634,7 @@ export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: str
           <Card className="p-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <label className="space-y-1 col-span-2"><span className="text-xs font-medium text-muted-foreground">Nome</span>
-                <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex.: Alto Verão 26" /></label>
+                <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex. Alto Verão 26" /></label>
               <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Padrão do mix</span>
                 <Sel value={padraoId} onChange={setPadraoId} placeholder="— escolher —" className="w-full">
                   {(padroes as any[]).map((p) => <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>)}
@@ -760,12 +760,12 @@ export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: str
                                         {l.aParte ? "Sim" : "Não"}
                                       </Button>
                                     </td>
-                                    <td data-label="prof/cor"><Input className="h-8 w-14 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.profCor || ""} placeholder="0" onChange={(e) => patchLinha(s.id, l.id, { profCor: Math.max(0, Math.round(num(e.target.value))) })} /></td>
-                                    <td data-label="cores"><Input className="h-8 w-12 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.cores || ""} placeholder="0" onChange={(e) => patchLinha(s.id, l.id, { cores: Math.max(0, Math.round(num(e.target.value))) })} /></td>
-                                    <td data-label="Preço mín"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.min || ""} placeholder="0,00" onChange={(e) => patchLinha(s.id, l.id, { min: Number(e.target.value) || 0 })} /></td>
-                                    <td data-label="Preço máx"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.max || ""} placeholder="0,00" onChange={(e) => patchLinha(s.id, l.id, { max: Number(e.target.value) || 0 })} /></td>
+                                    <td data-label="prof/cor"><Input className="h-8 w-14 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.profCor || ""} placeholder="ex. 0" onChange={(e) => patchLinha(s.id, l.id, { profCor: Math.max(0, Math.round(num(e.target.value))) })} /></td>
+                                    <td data-label="cores"><Input className="h-8 w-12 max-md:h-11 px-1 text-left tabular-nums" inputMode="numeric" value={l.cores || ""} placeholder="ex. 0" onChange={(e) => patchLinha(s.id, l.id, { cores: Math.max(0, Math.round(num(e.target.value))) })} /></td>
+                                    <td data-label="Preço mín"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.min || ""} placeholder="ex. 0,00" onChange={(e) => patchLinha(s.id, l.id, { min: Number(e.target.value) || 0 })} /></td>
+                                    <td data-label="Preço máx"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.max || ""} placeholder="ex. 0,00" onChange={(e) => patchLinha(s.id, l.id, { max: Number(e.target.value) || 0 })} /></td>
                                     {s.semanas.map((w) => (
-                                      <td key={w} data-label={`Lan ${nomeLancamento(lancs, w)}`}><Input className="h-8 w-12 max-md:h-11 max-sm:w-16 px-1 text-left tabular-nums" inputMode="numeric" value={l.q[String(w)] || ""} placeholder="0" onChange={(e) => setQ(s.id, l.id, w, Math.max(0, Math.round(num(e.target.value))))} /></td>
+                                      <td key={w} data-label={`Lan ${nomeLancamento(lancs, w)}`}><Input className="h-8 w-12 max-md:h-11 max-sm:w-16 px-1 text-left tabular-nums" inputMode="numeric" value={l.q[String(w)] || ""} placeholder="ex. 0" onChange={(e) => setQ(s.id, l.id, w, Math.max(0, Math.round(num(e.target.value))))} /></td>
                                     ))}
                                     <td data-label="Total" className="font-semibold tabular-nums">{int(tot)}</td>
                                     <td data-label="Poder" className="tabular-nums text-muted-foreground">{brl(pod)}</td>

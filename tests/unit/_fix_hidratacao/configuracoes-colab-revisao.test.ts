@@ -105,7 +105,7 @@ describe("Config da Loja colaborativa — fix round da revisão T3+T4", () => {
 
   it("kanban 'manter meu' + Salvar: a base do status_kanban vai com o valor do SERVIDOR (sem P0409) e o meu grava", async () => {
     await abrirPagina();
-    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
     await digitar(draftStatus()!, "MINHA COLUNA");
     await clicar(botaoPorTexto("Adicionar")!);
     const doOutro = ["Em Modelagem", "COLUNA DO OUTRO", "Aprovado"];
@@ -310,7 +310,7 @@ describe("Config da Loja colaborativa — fix round da revisão T3+T4", () => {
     await abrirPagina();
     // Mudança de kanban NA TELA (reordena/adiciona coluna) para o diff não ficar vazio — sem isso
     // `prepararSalvar` cai direto no AlertDialog comum (sem prévia nenhuma pra abrir).
-    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
     await digitar(draftStatus()!, "MINHA COLUNA");
     await clicar(botaoPorTexto("Adicionar")!);
     await aguardar(() => texto().includes("MINHA COLUNA"), "coluna nova na lista");
@@ -350,7 +350,7 @@ describe("Config da Loja colaborativa — fix round da revisão T3+T4", () => {
     });
     await abrirPagina();
     await digitar(kw()!, `${ORIGINAL}, Sardinha`); // toco keywords também
-    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+    const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
     await digitar(draftStatus()!, "MINHA COLUNA");
     await clicar(botaoPorTexto("Adicionar")!);
     await aguardar(() => texto().includes("MINHA COLUNA"), "coluna nova na lista");
@@ -385,7 +385,7 @@ describe("Config da Loja colaborativa — fix round da revisão T3+T4", () => {
         revelam_ref: 0, refs_reveladas: [], avisos: [],
       });
       await abrirPagina();
-      const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+      const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
       await digitar(draftStatus()!, "MINHA COLUNA");
       await clicar(botaoPorTexto("Adicionar")!);
       await aguardar(() => texto().includes("MINHA COLUNA"), "coluna nova na lista");
@@ -418,7 +418,7 @@ describe("Config da Loja colaborativa — fix round da revisão T3+T4", () => {
         revelam_ref: 0, refs_reveladas: [], avisos: [],
       });
       await abrirPagina();
-      const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="Ex: Em Modelagem"]');
+      const draftStatus = () => document.querySelector<HTMLInputElement>('input[placeholder="ex. Em Modelagem"]');
       await digitar(draftStatus()!, "MINHA COLUNA");
       await clicar(botaoPorTexto("Adicionar")!);
       await aguardar(() => texto().includes("MINHA COLUNA"), "coluna nova na lista");
