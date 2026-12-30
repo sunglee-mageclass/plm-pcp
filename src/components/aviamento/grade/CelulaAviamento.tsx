@@ -176,7 +176,7 @@ export function CelulaAviamento({
         aria-label={ariaLabel}
         data-controle={controle}
         disabled={desabilitado}
-        placeholder="0,00"
+        placeholder="ex. 0,00"
         {...gradeProps}
         {...invalido}
         className={cn("h-8 w-28 text-right tabular-nums", realce)}
