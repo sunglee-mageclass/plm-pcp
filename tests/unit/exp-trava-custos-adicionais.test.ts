@@ -144,7 +144,7 @@ const abrirSecao = async (id: string) => {
   if (cabecalho(id)!.getAttribute("aria-expanded") !== "true") await clicar(cabecalho(id)!);
   await esperar(30);
 };
-const consumoTecido1 = () => document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="0,000"]');
+const consumoTecido1 = () => document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="ex. 0,000"]');
 const headerSalvo = () => (chamadasRpc("salvar_card_planejamento").at(-1)!.payload as { _header: Record<string, unknown>; _bom: unknown; _cad: unknown })._header;
 
 beforeEach(() => {
