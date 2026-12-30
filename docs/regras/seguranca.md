@@ -101,6 +101,7 @@
     da página `criacao_mural`, a opção da ação (`criacao_mural:<opção>`, seção `soEdicao`) e, nas 4 áreas que mexem no conteúdo do Planejamento, a BASE (editar Planejamento OU Desenvolvimento); mover e aprovar
     NÃO exigem a BASE. A LEITURA entra por policy: as 6 `<tabela>_sel` das tabelas `mural_*` exigem `user_can_view('criacao_mural')` (admin da loja e super admin passam; quem não vê lê 0 linhas e não recebe nada pelo Realtime).
     Começa fechado, sem backfill. Tabela de chaves, decisões e limites aceitos: `modulos-e-papeis.md` › "Mural: permissão PRÓPRIA". Volta e LIFO: `deploys-e-volta.md`.
+  - **Exportar › SLA por etapa (pós-F, `20261231999950`; EM CONSTRUÇÃO, NÃO está no ar):** a RPC `exportar_sla_etapas()` entrega os dados do Leadtime do Dashboard (`{ etapas, kanbanOrder, itens, slaServico }`, pelos MESMOS 2 `_core` dele) com o portão do EXPORTAR (`_exportar_exige`: login, loja ativa e `exportar_dados`), SEM o módulo Dashboard e SEM a permissão `dashboard_leadtime` (decisão Q1 do coordenador, 29/dez: o nível "4" do Exportar já entrega os dias por etapa a quem exporta). Tirar o Leadtime de alguém no Dashboard não tira dele o nível SLA do Exportar; quem tem só o Dashboard não recebe da RPC nova (42501). O `_core` novo (EXECUTE só `service_role`) lê a loja da sessão e não recebe loja nem id. Ida/volta: `deploys-e-volta.md`.
   ⚠️ Frente nova não deve supor "o servidor confere a página" fora desta lista.
 
 - **Regra operacional (S5 B3): objeto novo em `public` SÓ por migration (`postgres`).** O default ACL do `supabase_admin` (painel
