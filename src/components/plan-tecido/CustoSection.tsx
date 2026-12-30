@@ -119,7 +119,7 @@ function CustoDaVagaSemCard({ slot, onChange, maoObraEstado, maoObraServico, pre
         <RO label="Custo de tecido (auto)" value={brl(custoTecido)} />
         <RO label="Custo de forro (auto)" value={brl(custoForro)} />
         <div><div className="text-[10px] text-muted-foreground">Materiais</div>
-          <NumberInput blankZero placeholder="0,00" className={`h-7 w-full text-right ${fromDev ? "border-emerald-500" : ""}`} title={fromDev ? "Valor ligado ao modelo do Desenvolvimento" : undefined} value={materiais} onChange={(e) => onChange({ ...slot, custo_simulado: { ...cs, materiais: Number(e.target.value) || 0 } })} /></div>
+          <NumberInput blankZero placeholder="ex. 0,00" className={`h-7 w-full text-right ${fromDev ? "border-emerald-500" : ""}`} title={fromDev ? "Valor ligado ao modelo do Desenvolvimento" : undefined} value={materiais} onChange={(e) => onChange({ ...slot, custo_simulado: { ...cs, materiais: Number(e.target.value) || 0 } })} /></div>
         <RO label="Mão de obra (por serviço)" value={maoObraServico == null ? "—" : brl(maoObra)} /* S6 MO-0: mascarado (sem ver custos) ou sem modelo = "—", nunca "R$ 0,00" */ />
         {!slot.modelo_id && (
           <p className="col-span-2 text-[10px] text-muted-foreground">Mão de obra definida por serviço no Planejamento.</p>
@@ -148,7 +148,7 @@ function CustoDaVagaSemCard({ slot, onChange, maoObraEstado, maoObraServico, pre
         <RO label="Preço sugerido" value={pi.sugerido > 0 ? brl(pi.sugerido) : "—"} />
         {!veVarejo ? <div className="col-span-2"><RO label="Preço p/ venda" value="—" /></div> : (
         <div className="col-span-2"><div className="text-[10px] text-muted-foreground">Preço p/ venda</div>
-          <NumberInput blankZero placeholder={pi.sugerido > 0 ? brl(pi.sugerido) : "0,00"} className="h-7 w-full text-right" disabled={precoTravado} title={precoTravado ? motivoPrecoTravado : undefined} value={slot.preco_venda ?? 0} onChange={(e) => onChange({ ...slot, preco_venda: Number(e.target.value) || 0 })} /></div>
+          <NumberInput blankZero placeholder={pi.sugerido > 0 ? brl(pi.sugerido) : "ex. 0,00"} className="h-7 w-full text-right" disabled={precoTravado} title={precoTravado ? motivoPrecoTravado : undefined} value={slot.preco_venda ?? 0} onChange={(e) => onChange({ ...slot, preco_venda: Number(e.target.value) || 0 })} /></div>
         )}
       </div>
       {pi.markupAplicado <= 0 && veVarejo && (
