@@ -98,5 +98,9 @@ describe("placeholder-ex-rotas (src/routes, src/hooks, src/lib)", () => {
     expect(texto).toContain("R$ 0,00");
     expect(texto).toMatch(/mão de obra/);
     expect(texto).toMatch(/sem permissão|não tem permissão/);
+    // Lista de escolha da OC de Aviamento: sem preço geral diz "sem preço" / "preço por cor" (não "—"); zero da mão de obra: leitura da linha e total
+    expect(texto).toContain("sem preço");
+    expect(texto).toContain("preço por cor");
+    expect(texto).toContain("na leitura da linha e no total da mão de obra");
   });
 });

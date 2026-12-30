@@ -32,6 +32,19 @@ export function precoCadastroAviamento(
   return geral != null && Number.isFinite(geral) ? geral : null;
 }
 
+/**
+ * Rótulo do preço na LISTA DE ESCOLHA do aviamento (Select da OC): "nome — <rótulo>".
+ * Aviamento sem preço GERAL nunca mostra "—" (parecia valor gravado): se só as cores têm preço (> 0), diz
+ * "preço por cor"; se nenhuma tem, diz "sem preço". Preço geral gravado (inclusive 0) continua formatado por `fmt`.
+ */
+export function rotuloPrecoAviamentoLista(
+  a: { preco: number | null; variantes?: { preco?: number | null }[] | null },
+  fmt: (v: number | null | undefined) => string,
+): string {
+  if (a.preco != null) return fmt(a.preco);
+  return a.variantes?.some((v) => (v.preco ?? 0) > 0) ? "preço por cor" : "sem preço";
+}
+
 /** Preço unitário que vale para o item: o da compra; sem ele (legado), o do cadastro; sem nenhum, 0. */
 export function precoEfetivoItem(
   it: Pick<ItemOcAviamento, "preco">,

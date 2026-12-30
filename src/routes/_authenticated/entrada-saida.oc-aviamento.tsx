@@ -11,7 +11,7 @@ import { AvisoFaltaNota, BolinhaFaltaNota, CampoDataNotaEntrada, useValidarDataN
 import { brl } from "@/lib/format";
 import { empresaTemCategoria, AVIAMENTO_TOKENS } from "@/lib/fornecedor-categoria";
 import { corApelidoLabel } from "@/lib/variante";
-import { precoCadastroAviamento, precoEfetivoItem, situacaoCorItem, type ItemOcAviamento } from "@/lib/oc-aviamento-item";
+import { precoCadastroAviamento, precoEfetivoItem, rotuloPrecoAviamentoLista, situacaoCorItem, type ItemOcAviamento } from "@/lib/oc-aviamento-item";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -1324,7 +1324,7 @@ export function OcDialog({
                           <SelectContent>
                             {aviamentos.map((a) => (
                               <SelectItem key={a.id} value={a.id}>
-                                {a.codigo_nome} — {fmtMoney(a.preco)}
+                                {a.codigo_nome} — {rotuloPrecoAviamentoLista(a, fmtMoney)}
                               </SelectItem>
                             ))}
                           </SelectContent>

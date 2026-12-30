@@ -6,11 +6,13 @@ import { fileURLToPath } from "node:url";
 import {
   precoCadastroAviamento,
   precoEfetivoItem,
+  rotuloPrecoAviamentoLista,
   itemSemCorObrigatoria,
   itemEditado,
   situacaoCorItem,
   type ItemOcAviamento,
 } from "@/lib/oc-aviamento-item";
+import { brl } from "@/lib/format";
 import {
   mensagemErro,
   TEXTO_OC_AVIAMENTO_PRECO_INVALIDO,
@@ -164,5 +166,33 @@ describe("anti-drift banco × tela (L9)", () => {
     expect(TELA).toContain("return precoCadastroAviamento(a.preco, v?.preco);"); // P-216 A
     expect(TELA).toContain("situacaoCorItem(");
     expect(TELA).not.toMatch(/const valorPrev = \(i: ItemDraft\) => Number\(aviMap/); // conta antiga (só cadastro)
+  });
+});
+
+describe("rótulo do preço na lista de escolha do aviamento (placeholders claros: nunca \"nome — —\")", () => {
+  // Mesmo formatador local da tela (fmtMoney da OC de Aviamento): null/NaN -> "—", senão brl.
+  const fmt = (v: number | null | undefined) => (v == null || isNaN(v as number) ? "—" : brl(v));
+
+  it("preço geral gravado -> valor em R$ (inclusive 0 gravado)", () => {
+    expect(rotuloPrecoAviamentoLista({ preco: 19.9, variantes: [] }, fmt)).toMatch(/^R\$\s*19,90$/);
+    expect(rotuloPrecoAviamentoLista({ preco: 19.9, variantes: [{ preco: 25 }] }, fmt)).toMatch(/^R\$\s*19,90$/);
+    expect(rotuloPrecoAviamentoLista({ preco: 0, variantes: [] }, fmt)).toMatch(/^R\$\s*0,00$/);
+  });
+
+  it("sem preço geral, só as cores têm preço (> 0) -> \"preço por cor\"", () => {
+    expect(rotuloPrecoAviamentoLista({ preco: null, variantes: [{ preco: null }, { preco: 3.5 }] }, fmt)).toBe("preço por cor");
+  });
+
+  it("sem preço geral e nenhuma cor com preço (null, 0 ou sem cores) -> \"sem preço\"", () => {
+    expect(rotuloPrecoAviamentoLista({ preco: null, variantes: [] }, fmt)).toBe("sem preço");
+    expect(rotuloPrecoAviamentoLista({ preco: null, variantes: [{ preco: null }, { preco: 0 }, {}] }, fmt)).toBe("sem preço");
+    expect(rotuloPrecoAviamentoLista({ preco: null }, fmt)).toBe("sem preço");
+  });
+
+  it("a lista de escolha da tela usa o helper; o fmtMoney local (que alimenta o impresso) segue devolvendo \"—\"", () => {
+    const TELA = readFileSync(ROOT + "src/routes/_authenticated/entrada-saida.oc-aviamento.tsx", "utf8");
+    expect(TELA).toContain("{a.codigo_nome} — {rotuloPrecoAviamentoLista(a, fmtMoney)}");
+    expect(TELA).not.toContain("{a.codigo_nome} — {fmtMoney(a.preco)}");
+    expect(TELA).toMatch(/function fmtMoney\(v: number \| null \| undefined\) \{\s*if \(v == null \|\| isNaN\(v as number\)\) return "—";\s*return brl\(v\);\s*\}/);
   });
 });
