@@ -1,0 +1,5 @@
+# passos.txt — gerado por ./gerar-estados.sh --gerar. passo | objetos do retrato que ele muda | primeiros nomes
+1 | 7 | cnt posf fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[]) fn public._corvo_mapa_permissao() trg modelo_prova_comentarios audit_modelo_prova_comentarios trg modelo_prova_comentarios trg_kanban_fila_del trg modelo_prova_comentarios trg_kanban_fila_ins
+2 | 3 | cnt posf fn public._exportar_sla_etapas_core() fn public.exportar_sla_etapas()
+3 | 3 | cnt posf fn public._exportar_sla_etapas_core() fn public.exportar_sla_etapas()
+4 | 2 | fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[]) fn public._corvo_mapa_permissao()

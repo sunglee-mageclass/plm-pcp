@@ -1,0 +1,52 @@
+# estados.tsv — gerado por ./gerar-estados.sh --gerar (NÃO editar à mão). chave TAB de TAB até TAB valor; posições 0..4 (0 = 71º; 1..2 ida; 3..4 volta).
+# ALIAS 3 1
+cnt posf	0	0	0/0
+cnt posf	1	1	4/0
+cnt posf	2	2	4/2
+cnt posf	3	4	4/0
+col modelo_prova_comentarios.created_at	0	4	timestamp with time zone nn d75230039beb12ce952f24927f2bfa2f2
+col modelo_prova_comentarios.id	0	4	uuid nn df3b72bb359a50b640590970a2ab8e514
+col modelo_prova_comentarios.modelo_id	0	4	uuid nn d-
+col modelo_prova_comentarios.parent_id	0	4	uuid d-
+col modelo_prova_comentarios.resolvido	0	4	boolean nn d68934a3e9455fa72420237eb05902327
+col modelo_prova_comentarios.resolvido_at	0	4	timestamp with time zone d-
+col modelo_prova_comentarios.resolvido_por	0	4	uuid d-
+col modelo_prova_comentarios.tenant_id	0	4	uuid nn d-
+col modelo_prova_comentarios.texto	0	4	text nn d-
+col modelo_prova_comentarios.user_id	0	4	uuid d-
+con modelo_prova_comentarios modelo_prova_comentarios_modelo_id_fkey	0	4	e77e35e2d98dd91c511d435ee1ffa79d
+con modelo_prova_comentarios modelo_prova_comentarios_parent_id_fkey	0	4	716cace52687eedadc460586cf2fbd0e
+con modelo_prova_comentarios modelo_prova_comentarios_pkey	0	4	4c6419b3704337bbfe50f018842a9ad3
+con modelo_prova_comentarios modelo_prova_comentarios_resolvido_por_fkey	0	4	2ceaf9b10d881d1c1520011913c698fb
+con modelo_prova_comentarios modelo_prova_comentarios_user_id_fkey	0	4	8e0f59ff8ee91e9c5f011dad7038e4c9
+fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])	0	0	bd6b4dcc35ccde8e0d3981f97f341f93 a0u0
+fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])	1	3	4cec046d62c3ec08075ca189ed7729e5 a0u0
+fn public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])	4	4	bd6b4dcc35ccde8e0d3981f97f341f93 a0u0
+fn public._corvo_mapa_permissao()	0	0	e898ff8e56a713f43c57f321d782c492 a0u0
+fn public._corvo_mapa_permissao()	1	3	9d11060ebcc2a37dfa5e5f76b6d9336a a0u0
+fn public._corvo_mapa_permissao()	4	4	e898ff8e56a713f43c57f321d782c492 a0u0
+fn public._dashboard_leadtime_core()	0	4	520312bb84b32f35b63f056e93d51c54 a0u0
+fn public._dashboard_leadtime_itens_core(p_colecao uuid, p_subcolecao text, p_semana text)	0	4	2f563c9fcf2587abd3d5442e647f59ee a0u0
+fn public._exportar_exige()	0	4	b67f190fdbe65e7a37998f887a79f532 a0u0
+fn public._exportar_sla_etapas_core()	0	1	AUSENTE
+fn public._exportar_sla_etapas_core()	2	2	a4a8bd1b583366ed7cd74501a29e6d63 a0u0
+fn public._exportar_sla_etapas_core()	3	4	AUSENTE
+fn public.dashboard_leadtime()	0	4	47bef54fa70d56072403d24dd801992f a0u1
+fn public.dashboard_leadtime_itens(p_colecao uuid, p_subcolecao text, p_semana text)	0	4	b30fe5ac56471bede81b160629a6e107 a0u1
+fn public.exportar_sla_etapas()	0	1	AUSENTE
+fn public.exportar_sla_etapas()	2	2	282d01c5c6aa61ff16433887b2364ae6 a0u1
+fn public.exportar_sla_etapas()	3	4	AUSENTE
+fn public.fn_audit()	0	4	2b907aa7457ce5b39c94fa80b5f56ce1 a0u0
+idx modelo_prova_comentarios_pkey	0	4	11b064a385d97277f130eaac292662fa
+pol public.modelo_prova_comentarios mpc_tenant_select	0	4	ce38abc0fd93c52f6945cfd35a56e135
+tab modelo_prova_comentarios	0	4	r rls1 force0
+tacl modelo_prova_comentarios	0	4	a0000 u1000
+trg modelo_prova_comentarios audit_modelo_prova_comentarios	0	0	AUSENTE
+trg modelo_prova_comentarios audit_modelo_prova_comentarios	1	4	79b62d28d90441af0d95fc9111fde651 O
+trg modelo_prova_comentarios trg_colab_bump	0	4	9710f5d16453529686b8b9bb394e4460 O
+trg modelo_prova_comentarios trg_kanban_fila_del	0	0	AUSENTE
+trg modelo_prova_comentarios trg_kanban_fila_del	1	4	c09d6d7f87de2078fc34f8c5b0ef49ad O
+trg modelo_prova_comentarios trg_kanban_fila_ins	0	0	AUSENTE
+trg modelo_prova_comentarios trg_kanban_fila_ins	1	4	b5dfc08bc0704264cacb24535a92fea2 O
+trg modelo_prova_comentarios trg_kanban_fila_upd	0	0	AUSENTE
+trg modelo_prova_comentarios trg_kanban_fila_upd	1	4	45c154418213c79a7fb58a1bf5cf3208 O

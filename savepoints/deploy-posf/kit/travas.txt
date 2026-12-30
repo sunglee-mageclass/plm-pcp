@@ -1,0 +1,4 @@
+# travas.txt — gerado por ./gerar-estados.sh --gerar em 2026-12-30 11:30 no banco de ensaio ensaio_posf (cópia local; tempos SEM disputa).
+# Cada linha: migration | travas fortes de tabela seguradas até o COMMIT (medidas em pg_locks antes do COMMIT, na transação desfeita) | tempo da ida de verdade.
+999940 | ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: modelo_prova_comentarios(ShareRowExclusive) | fora de public (outras): 0 | tempo 0.06 s
+999950 | ACCESS EXCLUSIVE em public: nenhuma | ACCESS EXCLUSIVE fora de public (login/arquivos/ao vivo): 0 tabela(s) | outras travas fortes: nenhuma | fora de public (outras): 0 | tempo 0.05 s
