@@ -32,8 +32,10 @@ export function CqMedidasBloco({ modeloId, tamanhoTipo }: { modeloId: string | n
 
   if (!modeloId) return null;
   // Erro só conta sem dado (um refetch que falha depois de uma carga boa mantém o bloco). O aviso não espera a grade: ela não decide se há erro.
+  // `errorUpdateCount > 0` (e não só `isError`): no "Tentar de novo" o React Query volta o status para "pending" e zera o erro enquanto relê; sem isto o aviso sumia para o branco
+  // e o "Tentando…" nunca aparecia. A falha só deixa a tela quando a releitura traz o dado (ou falha de novo, e então o aviso volta com o botão).
   if (q.data === undefined) {
-    if (!q.isError) return null;
+    if (!q.isError && q.errorUpdateCount === 0) return null;
     return (
       <div className="min-w-0">
         <FalhaVersaoAnterior texto={TEXTO_ERRO_CARGA_CQ} tentando={q.isFetching} onTentar={() => void q.refetch()} />
@@ -50,8 +52,14 @@ export function CqMedidasBloco({ modeloId, tamanhoTipo }: { modeloId: string | n
         <h3 className="text-sm font-semibold">{TITULO_BLOCO_CQ}</h3>
         <StatusBadge tone={confirmado ? "success" : "warning"} className="normal-case tracking-normal">{estadoDoCq(registro, fuso)}</StatusBadge>
       </div>
-      {/* `pointer-events-auto`: no perfil "só Peça Teste" o grupo A do Sheet leva `pointer-events-none` (`barraPonteiroFora`); sem isto a tabela não responderia à rolagem de lado (roda/toque). */}
-      <div className="pointer-events-auto w-fit max-w-full overflow-x-auto rounded-md border">
+      {/* `pointer-events-auto`: no perfil "só Peça Teste" o grupo A do Sheet leva `pointer-events-none` (`barraPonteiroFora`); sem isto a tabela não responderia à rolagem de lado (roda/toque).
+          `tabIndex={0}` + `role="region"` + nome: uma área que rola precisa de foco para quem navega pelo teclado (setas ← →); o nome é diferente do da `<section>` para o leitor de tela não repetir. Não é campo: continua só leitura. */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={`${TITULO_BLOCO_CQ} (tabela)`}
+        className="pointer-events-auto w-fit max-w-full overflow-x-auto rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <table className="text-sm">
           <thead className="bg-muted text-left">
             <tr>

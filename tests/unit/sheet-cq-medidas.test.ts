@@ -20,6 +20,7 @@ import {
 } from "@/lib/sheet-cq-medidas";
 import { mostraMedidasCq } from "@/components/planejamento/planejamento-detail/contexto";
 import type { CqPcpLinha } from "@/lib/cq-pcp";
+import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -121,7 +122,7 @@ type Resp = { data: unknown; error: unknown };
 const m = vi.hoisted(() => ({
   resposta: { data: [], error: null } as { data: unknown; error: unknown },
   /** A resposta é uma FUNÇÃO quando o teste quer trocar entre a 1ª e a 2ª leitura (erro e depois certo). */
-  respostaFn: null as null | (() => { data: unknown; error: unknown }),
+  respostaFn: null as null | (() => { data: unknown; error: unknown } | Promise<{ data: unknown; error: unknown }>),
   chamadas: [] as { tabela: string; select: string; filtros: [string, unknown][]; usouMaybeSingle: boolean }[],
   tamanhos: { tamanhos: ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"], carregando: false, erro: false, tentando: false, tentarDeNovo: () => {} },
   fuso: "America/Sao_Paulo",
@@ -320,6 +321,20 @@ describe("CqMedidasBloco: o que a pessoa vê", () => {
     expect((raiz.firstElementChild as HTMLElement).className).toContain("min-w-0");
   });
 
+  it("M2: a área que rola de lado é alcançável pelo teclado e tem nome — tabindex=0, role=region e aria-label (quem navega sem mouse rola a tabela com as setas)", async () => {
+    m.resposta = { data: [registro()], error: null };
+    await abrir();
+    const rolagem = raiz.querySelector("table")!.parentElement!;
+    expect(rolagem.getAttribute("tabindex")).toBe("0");
+    expect(rolagem.getAttribute("role")).toBe("region");
+    const nome = rolagem.getAttribute("aria-label") ?? "";
+    expect(nome).toContain(TITULO_BLOCO_CQ);
+    expect(nome).not.toBe(TITULO_BLOCO_CQ); // o leitor de tela anuncia o <section> e a rolagem: nomes iguais soariam repetidos
+    // foco visível (sem anel o teclado perderia o lugar) e sem estourar o padrão: a área não vira campo de edição
+    expect(rolagem.className).toContain("focus-visible:ring");
+    expect(raiz.querySelectorAll("input,textarea,select,button")).toHaveLength(0);
+  });
+
   it("erro de carga NÃO vira 'sem bloco': texto exato + 'Tentar de novo' (um span role=button, que vive em fieldset de só leitura) que relê e traz o bloco", async () => {
     m.respostaFn = () => ({ data: null, error: { code: "500", message: "caiu" } });
     await abrir();
@@ -336,6 +351,56 @@ describe("CqMedidasBloco: o que a pessoa vê", () => {
     expect(raiz.querySelector("[role=alert]")).toBeNull();
     expect(raiz.textContent).toContain("Pendente");
     expect(tabela().length).toBeGreaterThan(1);
+  });
+
+  it("M1: no 'Tentar de novo' o aviso NÃO some enquanto a releitura demora — fica 'Tentando…' (desabilitado) e o texto de erro continua; depois traz o bloco", async () => {
+    m.respostaFn = () => ({ data: null, error: { code: "500", message: "caiu" } });
+    await abrir();
+    expect(raiz.querySelector("[role=alert]")?.textContent).toContain(TEXTO_ERRO_CARGA_CQ);
+    const botao = [...raiz.querySelectorAll("[role=button]")].find((e) => (e.textContent ?? "").includes("Tentar de novo"))! as HTMLElement;
+    let liberar!: (r: { data: unknown; error: unknown }) => void;
+    m.respostaFn = () => new Promise((ok) => { liberar = ok; }); // a releitura fica no ar
+    await act(async () => { botao.click(); });
+    await assentar();
+    // a releitura está em curso: o aviso continua, agora com "Tentando…"; nunca um espaço em branco
+    const alerta = raiz.querySelector("[role=alert]");
+    expect(alerta, "o aviso sumiu durante a releitura").not.toBeNull();
+    expect(alerta!.textContent).toContain(TEXTO_ERRO_CARGA_CQ);
+    expect(alerta!.textContent).toContain("Tentando…");
+    expect(alerta!.textContent).not.toContain("Tentar de novo");
+    expect(raiz.textContent).not.toBe("");
+    expect(raiz.querySelector("table")).toBeNull();
+    // chegou o dado: some o aviso, aparece o bloco
+    await act(async () => { liberar({ data: [registro()], error: null }); });
+    await assentar();
+    expect(raiz.querySelector("[role=alert]")).toBeNull();
+    expect(raiz.textContent).toContain("Pendente");
+    expect(tabela().length).toBeGreaterThan(1);
+  });
+
+  it("M1: se a releitura FALHA de novo, o aviso volta com 'Tentar de novo' (sem ficar travado em 'Tentando…')", async () => {
+    m.respostaFn = () => ({ data: null, error: { code: "500", message: "caiu" } });
+    await abrir();
+    const botao = [...raiz.querySelectorAll("[role=button]")].find((e) => (e.textContent ?? "").includes("Tentar de novo"))! as HTMLElement;
+    let falhar!: (r: { data: unknown; error: unknown }) => void;
+    // só a 1ª leitura fica no ar; a nova tentativa automática do hook (`retry: 1`) já cai direto no erro
+    let leituras = 0;
+    m.respostaFn = () => (++leituras === 1 ? new Promise((ok) => { falhar = ok; }) : { data: null, error: { code: "500", message: "caiu de novo" } });
+    await act(async () => { botao.click(); });
+    await assentar();
+    expect(raiz.querySelector("[role=alert]")!.textContent).toContain("Tentando…");
+    await act(async () => { falhar({ data: null, error: { code: "500", message: "caiu de novo" } }); });
+    await assentar();
+    expect(raiz.querySelector("[role=alert]")!.textContent).toContain(TEXTO_ERRO_CARGA_CQ);
+    expect(raiz.querySelector("[role=alert]")!.textContent).toContain("Tentar de novo");
+    expect(raiz.querySelector("table")).toBeNull();
+  });
+
+  it("M1: a 1ª carga lenta (nunca falhou) continua sendo 'nada' — o aviso só vale depois de uma falha", async () => {
+    m.respostaFn = () => new Promise(() => {}); // nunca responde
+    await abrir();
+    expect(raiz.textContent).toBe("");
+    expect(raiz.querySelector("[role=alert]")).toBeNull();
   });
 
   it("refetch que falha DEPOIS de uma carga boa mantém o bloco (sem aviso)", async () => {
@@ -367,6 +432,28 @@ describe("CqMedidasBloco: o que a pessoa vê", () => {
     await abrir(null);
     expect(raiz.textContent).toBe("");
     expect(m.chamadas.filter((x) => x.tabela === "producao_cq_pcp")).toHaveLength(0);
+  });
+});
+
+// ───────────────────────────────────────────────────────────── o Manual ─────────────────────────────────────────────────────────────
+describe("Manual: o verbete do bloco diz ONDE ele aparece", () => {
+  const verbete = () => {
+    const info = conteudoDaTela("criacao_planejamento").find((s) => s.id === "info");
+    const campo = info?.campos?.find((c) => c.campo === "medidas_cq_pcp");
+    expect(campo, "verbete medidas_cq_pcp na seção info").toBeTruthy();
+    return { campo: campo!, texto: JSON.stringify(campo!.ajuda) };
+  };
+  it("M3: diz que o bloco só aparece no Sheet aberto pela página do Planejamento — e não no quadro do Desenvolvimento", () => {
+    const { texto } = verbete();
+    expect(texto).toContain("só aparece na ficha aberta pela página do Planejamento");
+    expect(texto).toContain("não aparece na ficha aberta pelo quadro do Desenvolvimento");
+  });
+  it("continua dizendo o que já dizia: só leitura, 'Pendente' / 'Confirmado por', some sem acesso ao CQ do PCP", () => {
+    const { campo, texto } = verbete();
+    expect(campo.quando).toBe("só leitura");
+    expect(texto).toContain("Pendente");
+    expect(texto).toContain("Confirmado por (nome) em (data)");
+    expect(texto).toContain("some para quem não tem acesso ao CQ do PCP");
   });
 });
 
