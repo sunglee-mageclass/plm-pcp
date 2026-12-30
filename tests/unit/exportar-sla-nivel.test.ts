@@ -355,6 +355,8 @@ describe("driver Produto › chamarRpc com o nível 5", () => {
     const casos: [unknown, string][] = [
       [{ code: "42501", message: "Sem permissao para exportar dados" }, "Você não tem permissão para esta ação."],
       [{ code: "PGRST301", message: "JWT expired" }, "Sua sessão expirou. Entre novamente."],
+      // PostgREST v14: JWT vencido vem como PGRST303 (PGRST301 ficou para a assinatura inválida); o texto da pessoa é o mesmo
+      [{ code: "PGRST303", message: "JWT expired" }, "Sua sessão expirou. Entre novamente."],
       [new TypeError("Failed to fetch"), "Falha de conexão. Verifique sua internet e tente novamente."],
     ];
     for (const [erro, texto] of casos) {

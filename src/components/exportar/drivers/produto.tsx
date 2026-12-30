@@ -111,8 +111,9 @@ async function lerSlaDaLoja(): Promise<DadosSlaEtapas> {
   if (error) {
     // Permissão (42501), sessão vencida e queda de conexão têm texto PRÓPRIO na tela (`mensagemErro`): seguem como vieram. Qualquer outro erro (função ausente = site novo com banco sem a
     // `999950`, erro interno) vira a frase do SLA, a mesma do Manual — o texto técnico do banco ("Could not find the function…") não chega à pessoa.
+    // Sessão vencida: o PostgREST v14 devolve `PGRST303` ("JWT expired"); `PGRST301` (assinatura inválida) é de versões antigas e do token adulterado — os dois são "sessão".
     const codigo = String((error as { code?: unknown }).code ?? "");
-    if (codigo === "42501" || codigo === "PGRST301" || ehFalhaDeConexao(error)) throw error;
+    if (codigo === "42501" || codigo === "PGRST301" || codigo === "PGRST303" || ehFalhaDeConexao(error)) throw error;
     throw new Error(TEXTO_FALHA_SLA);
   }
   const lido = lerDadosSlaEtapas(data);
