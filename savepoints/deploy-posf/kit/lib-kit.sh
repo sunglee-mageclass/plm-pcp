@@ -147,7 +147,7 @@ for _k in $ORDEM_DEPLOY; do
 done
 [ "$(printf '%s\n' $ORDEM_DEPLOY | LC_ALL=C sort | uniq -d | wc -l | tr -d ' ')" = "0" ] || die "lib-kit.sh: chave repetida em ORDEM_DEPLOY"
 
-KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ KIT_ENSAIO_RPC_URL KIT_ENSAIO_RPC_CHAVE"
+KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ KIT_ENSAIO_RPC_URL KIT_ENSAIO_RPC_CHAVE KIT_ENSAIO_RPC_PREFIXO"
 
 BKP_RAIZ="${KIT_ENSAIO_BKP_RAIZ:-$HOME/backup-deploy-posf}"
 BUILD_DIR_FIXO="$HOME/deploy-build/deploy-posf"
@@ -944,15 +944,17 @@ cards_diferenca() {
 RPC_PADRAO="exportar_sla_etapas"
 EMBED_TENTATIVAS=5; EMBED_ESPERA_S=3
 prova_rpc_http() {
-  local base="$1" chave="$2" rpc="${3:-$RPC_PADRAO}" tent=1 corpo codigo cfg espera="$EMBED_ESPERA_S"
+  local base="$1" chave="$2" rpc="${3:-$RPC_PADRAO}" tent=1 corpo codigo cfg espera="$EMBED_ESPERA_S" pref="/rest/v1"
   if [ "$MODO_ENSAIO" = "1" ] && [ "${KIT_ENSAIO_SEM_ESPERA:-}" = "1" ]; then espera=0; fi
+  # Produção: o gateway da Supabase serve a API em /rest/v1. No ensaio o PostgREST do clone (rest-ensaio.sh) é acessado direto, sem o prefixo (KIT_ENSAIO_RPC_PREFIXO vazio).
+  if [ "$MODO_ENSAIO" = "1" ]; then pref="${KIT_ENSAIO_RPC_PREFIXO-/rest/v1}"; fi
   cfg="$(umask 077; mktemp "${TMPDIR:-/tmp}/kite-curl.XXXXXX")" || return 3
   KIT_TEMPS="$KIT_TEMPS
 $cfg"
   # a chave vai por arquivo de configuração do curl (nunca na linha de comando, que aparece no `ps`)
   printf 'header = "apikey: %s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$chave" "$chave" > "$cfg"
   while :; do
-    corpo="$(curl -sS -m 20 -K "$cfg" -X POST -d '{}' -w '\n%{http_code}' "$base/rest/v1/rpc/$rpc" 2>&1)" || corpo="$(printf '%s\n000' "$corpo")"
+    corpo="$(curl -sS -m 20 -K "$cfg" -X POST -d '{}' -w '\n%{http_code}' "$base$pref/rpc/$rpc" 2>&1)" || corpo="$(printf '%s\n000' "$corpo")"
     codigo="$(printf '%s' "$corpo" | tail -n 1)"; corpo="$(printf '%s' "$corpo" | sed '$d')"
     case "$codigo" in
       200) echo "PARE: o ANON recebeu HTTP 200 de rpc/$rpc: a funcao esta executavel por anon (falha de seguranca). NAO publique o site; avise o coordenador." >&2; rm -f "$cfg"; return 1 ;;
