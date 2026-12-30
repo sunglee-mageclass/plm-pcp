@@ -669,7 +669,7 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
             <NumberInput
               type="number"
               blankZero
-              placeholder="0"
+              placeholder="ex. 0"
               value={form.largura_estimada ?? ""}
               onChange={(e) =>
                 setForm({
@@ -734,7 +734,7 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
               rows={2}
               value={form.composicao ?? ""}
               onChange={(e) => setForm({ ...form, composicao: e.target.value })}
-              placeholder="Ex: 100% algodão"
+              placeholder="ex. 100% algodão"
             />
           </Field>
 
@@ -823,7 +823,7 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
               type="number"
               step="0.01"
               blankZero
-              placeholder="0,00"
+              placeholder="ex. 0,00"
               value={form.preco ?? ""}
               onChange={(e) =>
                 setForm({ ...form, preco: e.target.value === "" ? null : Number(e.target.value) })
@@ -837,7 +837,7 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
                 type="number"
                 step="0.01"
                 blankZero
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 value={form.rendimento ?? ""}
                 onChange={(e) =>
                   setForm({
@@ -1601,7 +1601,7 @@ function VariantRow({
               <MoneyInput
                 key={`preco-${vPreco}`}
                 fixedDecimals
-                placeholder="0,00"
+                placeholder="ex. 0,00"
                 className="flex-1"
                 value={valor.preco}
                 onChange={(e) => patch("preco", canonicoParaNumero(e.target.value))}
