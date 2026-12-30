@@ -507,7 +507,7 @@ function NovaLojaModal({ onClose, requestCloseRef }: { onClose: () => void; requ
         </div>
         <div>
           <Label htmlFor="cnpj">CNPJ</Label>
-          <Input id="cnpj" value={cnpj} onChange={(e) => setCnpj(formatCNPJ(e.target.value))} inputMode="numeric" placeholder="00.000.000/0000-00" maxLength={18} />
+          <Input id="cnpj" value={cnpj} onChange={(e) => setCnpj(formatCNPJ(e.target.value))} inputMode="numeric" placeholder="ex. 00.000.000/0000-00" maxLength={18} />
         </div>
         <div>
           <Label htmlFor="contato">Contato</Label>
@@ -687,7 +687,7 @@ function EditarLojaModal({ tenant, onClose, requestCloseRef }: { tenant: Tenant;
           </div>
           <div>
             <Label htmlFor="edit-cnpj">CNPJ</Label>
-            <Input id="edit-cnpj" value={cnpj} onChange={(e) => setCnpj(formatCNPJ(e.target.value))} inputMode="numeric" placeholder="00.000.000/0000-00" maxLength={18} />
+            <Input id="edit-cnpj" value={cnpj} onChange={(e) => setCnpj(formatCNPJ(e.target.value))} inputMode="numeric" placeholder="ex. 00.000.000/0000-00" maxLength={18} />
           </div>
           <div>
             <Label htmlFor="edit-contato">Contato</Label>
