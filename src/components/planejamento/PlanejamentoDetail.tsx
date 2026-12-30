@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet } from "@/components/ui/sheet";
 import { BotaoNavegacao, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
-import { CONTEXTO_PADRAO, rotuloTelaBreadcrumb, type ContextoDetalhe } from "@/components/planejamento/planejamento-detail/contexto";
+import { CONTEXTO_PADRAO, mostraMedidasCq, rotuloTelaBreadcrumb, type ContextoDetalhe } from "@/components/planejamento/planejamento-detail/contexto";
 import { consumirFlag } from "@/lib/cq-status-tela";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
@@ -125,6 +125,7 @@ import { snapshotBom } from "@/components/planejamento/planejamento-detail/ficha
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
+import { CqMedidasBloco } from "@/components/planejamento/planejamento-detail/CqMedidasBloco";
 import { ColecaoCampos } from "@/components/planejamento/planejamento-detail/ColecaoCampos";
 import { criarAoTrocarDestino } from "@/components/planejamento/planejamento-detail/dataAoTrocarDestino";
 import { ncmParaDuplicar } from "@/lib/ncm";
@@ -2351,6 +2352,8 @@ function PlanejamentoDetailConteudo({
             grupos={grupos} categorias={categorias} estilistas={estilistas}
             sub1Opts={sub1Opts} sub2Opts={sub2Opts} fl={fl} origemOpcoes={origemOpcoesLista}
             avisoExpTrava={isEdit && expTravaCard.congelada ? <AvisoExpTrava modeloId={modeloId} /> : null}
+            // Pós-F: as medidas do CQ do PCP (só leitura) no fim da seção 1 — só com card SALVO e só no Sheet aberto pela página do Planejamento (`mostraMedidasCq`).
+            cqMedidas={isEdit && mostraMedidasCq(contexto) ? <CqMedidasBloco modeloId={modeloId} tamanhoTipo={draft.tamanho_tipo} /> : null}
             nomeLoja={nomeLoja}
             planBloqueado={perm.planBloqueado}
             compartilhadoBloqueado={perm.compartilhadoBloqueado}

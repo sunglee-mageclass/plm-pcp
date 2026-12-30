@@ -71,7 +71,7 @@ export function InfoGeraisSecao({
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
-  colecaoCampos, lacrado = false, lacradoCelula, statusDesenvolvimento = null, avisoExpTrava,
+  colecaoCampos, lacrado = false, lacradoCelula, statusDesenvolvimento = null, avisoExpTrava, cqMedidas,
 }: {
   /** Lacrado (Task 6) — o card está FECHADO: o Status vira leitura ("Lacrado", ou "Reprovado" se for o caso). */
   lacrado?: boolean;
@@ -125,6 +125,8 @@ export function InfoGeraisSecao({
   colecaoCampos?: React.ReactNode;
   /** Deploy F / 71º — o aviso âmbar "recebimento confirmado na Expedição" (com o atalho), no topo da seção; ausente = nada. */
   avisoExpTrava?: React.ReactNode;
+  /** Pós-F — o bloco SÓ LEITURA "Medidas do CQ do PCP" (`CqMedidasBloco`), no FIM da seção, depois do Peso/Comprimento/Largura/Altura e FORA do fieldset deles. Ausente = nada (card novo, Desenvolvimento, Integração…: `mostraMedidasCq`). */
+  cqMedidas?: React.ReactNode;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
   const ncmInvalido = ncmMudouInvalido(draft.ncm, ncmServidor);
@@ -422,6 +424,9 @@ export function InfoGeraisSecao({
               })}
             </div>
             </fieldset>
+
+            {/* Pós-F: as medidas que o CQ do PCP gravou, só para ler. Fica FORA do fieldset do Peso (não é campo deste card) e no fim da seção. */}
+            {cqMedidas}
           </Secao>
   );
 }

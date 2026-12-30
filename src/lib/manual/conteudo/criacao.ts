@@ -162,6 +162,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "descricao_produto", rotulo: "Descrição do produto", quando: "opcional", ajuda: [p("Um texto livre com a descrição do produto. É um campo do Planejamento — não aparece na Ficha Técnica.")] },
       { campo: "medidas", rotulo: "Peso (kg) · Comprimento · Largura · Altura (cm)", quando: "opcional", ajuda: [p("As medidas físicas do produto, úteis para frete e logística no e-commerce. Em branco, a medida fica vazia (não conta como zero). O peso aceita 3 casas decimais; as medidas, 2.")] },
+      { campo: "medidas_cq_pcp", rotulo: "Medidas do CQ do PCP", quando: "só leitura", ajuda: [p("No fim desta seção, abaixo do Peso, Comprimento, Largura e Altura, aparece a tabela de medidas da peça que o CQ do PCP registrou (uma linha por medida, uma coluna por tamanho, “—” onde não há medida), assim que existe pelo menos uma medida salva. A marca ao lado do título diz “Pendente” enquanto as medidas ainda podem mudar e passa a “Confirmado por (nome) em (data)” quando alguém confirma. É só para ler — para corrigir, use PCP › CQ — e some para quem não tem acesso ao CQ do PCP. Quem salvou, confirmou ou reabriu as medidas aparece no Histórico do produto, na Seção “CQ do PCP”.")] },
     ],
   },
   {

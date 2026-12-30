@@ -209,6 +209,8 @@ function CampoRO({ label, value }: { label: string; value: string }) {
 
 > `tabular-nums` na caixa derivada mantém números alinhados. Valores vazios exibem `"—"`, não `0` nem `R$ 0,00`.
 
+**Linha de campos em grade (rótulo + caixa) — alinhamento vertical (pós-F, 30/dez):** a grade usa `items-start` e colunas `minmax(0,…)` (ex.: `sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]`); rótulo que pode quebrar usa a prop `compacto` do `Field` (rótulo em 1 linha com `truncate` + `title`). Sem `items-start` a grade ESTICA as colunas curtas até a altura da mais alta (a do tecido, com a linha "Categoria › Subcategoria") e cada `Field` reparte a sobra entre rótulo e caixa, descendo as caixas; sem `minmax(0,…)` um nome longo alarga a coluna e espreme as outras. Aplicado nos commits `3c14f838..275ee397`; medir `getBoundingClientRect().top` das caixas (diferença ≤ 1 px).
+
 ---
 
 ## E. Banner âmbar de estimativa / aviso

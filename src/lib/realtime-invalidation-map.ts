@@ -279,7 +279,9 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards", "pcp-cq-list"],
   // CQ do PCP (Deploy F, Tarefa 13): o registro das medidas (status pendente/confirmado) vem embutido na consulta da lista.
-  producao_cq_pcp: ["pcp-cq-list"],
+  // "sheet-cq-pcp-medidas" (pós-F, Task 2): o bloco SÓ LEITURA "Medidas do CQ do PCP" no fim da seção 1 do Sheet do Planejamento lê o registro do modelo (`["sheet-cq-pcp-medidas", modeloId]`);
+  // salvar, confirmar ou reabrir o CQ (outra pessoa) refaz o bloco ao vivo. É token INEQUÍVOCO (o k[1] é o id do modelo, mas esta key não tem versão de "lista").
+  producao_cq_pcp: ["pcp-cq-list", "sheet-cq-pcp-medidas"],
   // Fase 2 — OCs de compra (só keys de LISTA; detalhe = ["oc-*", id] fica de fora)
   ocs_aviamento: ["oc-avi", "ocs-avi-totals", "ocs_aviamento", "estoque-aviamentos", "dash-estoque"],
   ocs_etiqueta: ["etiquetas-oc-insumo", "ocs-insumo-totals", "ocs_etiqueta"],

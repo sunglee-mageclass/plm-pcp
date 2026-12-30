@@ -14,3 +14,7 @@ export const mostraVerNoProdutoAcabado = (c: ContextoDetalhe): boolean => c !== 
 /** Rótulo da tela no breadcrumb do Sheet ("Estilo & Engenharia › <tela> › nome"). */
 export const rotuloTelaBreadcrumb = (c: ContextoDetalhe): string =>
   c === "desenvolvimento" ? "Desenvolvimento" : "Planejamento de Produto";
+/** O bloco "Medidas do CQ do PCP" (só leitura, fim da seção 1; pós-F) aparece só no Sheet aberto pela PRÓPRIA página do Planejamento — spec: "só no Sheet do Planejamento, não no Desenvolvimento nem na Integração".
+ *  O card do kanban do Desenvolvimento abre o MESMO `PlanejamentoDetail` (`contexto="desenvolvimento"`), por isso a decisão mora aqui e não no componente. Os outros dois contextos por cima de outra tela
+ *  (`produto-acabado`, `pcp-etapas`) não foram citados na spec: seguem sem o bloco (liga-se acrescentando o contexto aqui). */
+export const mostraMedidasCq = (c: ContextoDetalhe): boolean => c === "planejamento";

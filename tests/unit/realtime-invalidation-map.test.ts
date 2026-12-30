@@ -302,8 +302,12 @@ describe("realtime-invalidation-map: CQ do PCP (Deploy F, Tarefa 13)", () => {
   it("mapa_realtime: producao_cq_pcp está no mapa, é tabela de negócio e invalida 'pcp-cq-list'", () => {
     expect(REALTIME_INVALIDATION_TABLES as readonly string[]).toContain("producao_cq_pcp");
     expect(BUSINESS_TABLES as readonly string[]).toContain("producao_cq_pcp");
-    expect(BUSINESS_KEY_TOKENS.producao_cq_pcp).toEqual(["pcp-cq-list"]);
+    expect(BUSINESS_KEY_TOKENS.producao_cq_pcp).toEqual(["pcp-cq-list", "sheet-cq-pcp-medidas"]);
     expect(matchesTable("producao_cq_pcp", ["pcp-cq-list"])).toBe(true);
+    // pós-F (Task 2): o bloco "Medidas do CQ do PCP" do Sheet do Planejamento (`["sheet-cq-pcp-medidas", modeloId]`) também refaz com o CQ do PCP, e só com ele.
+    expect(matchesTable("producao_cq_pcp", ["sheet-cq-pcp-medidas", "mod-1"])).toBe(true);
+    expect(matchesTable("modelos", ["sheet-cq-pcp-medidas", "mod-1"])).toBe(false);
+    expect(matchesTable("controle_qualidade", ["sheet-cq-pcp-medidas", "mod-1"])).toBe(false);
   });
 
   it("mapa_realtime: modelos, controle_qualidade e producao_terceirizados também invalidam 'pcp-cq-list' (o `_cq_liberado` lê o CQ da Expedição e os serviços)", () => {
