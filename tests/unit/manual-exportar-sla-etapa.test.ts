@@ -30,6 +30,7 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
   it("diz que o SLA ideal aparece na etapa não percorrida, que as etapas são as mesmas em todo o arquivo e que não há média nem resumo", () => {
     const t = ajuda("colunas", "colunas_sla_etapa");
     expect(t).toMatch(/Etapa que o produto ainda não percorreu fica com dias e desvio em branco, mas o SLA ideal da etapa aparece/);
+    expect(t).toMatch(/só dentro da origem do produto \(Interno, Acabado ou Importado\)/);
     expect(t).toMatch(/As etapas \(colunas\) são as mesmas em toda a prévia e no arquivo/);
     expect(t).toMatch(/sem linha de média nem aba de resumo/);
   });
@@ -39,6 +40,8 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
     expect(t).toMatch(/já marca Nome, REF \/ SKU e as colunas do SLA por etapa/);
     expect(t).toMatch(/desmarcar o nível depois não desmarca nada/);
     expect(t).toMatch(/Não foi possível ler o SLA por etapa\./);
+    expect(t).toMatch(/falta de permissão \(“Você não tem permissão para esta ação\.”\), sessão vencida/);
+    expect(t).toMatch(/queda de conexão/);
     expect(t).toMatch(/Na Visão Geral só existem os níveis “SKU” e “Até cor”/);
   });
 

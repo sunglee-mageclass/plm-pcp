@@ -552,6 +552,33 @@ describe("Exportar › nível 5 «SLA por etapa» pela tela", () => {
   });
 });
 
+describe("Exportar › nível 5 com a RPC do SLA recusando (site novo com banco sem a 999950)", () => {
+  it("(M2 da Task 6) a prévia diz «Não foi possível ler o SLA por etapa.», nunca o texto técnico do banco; e 42501 segue com o texto de permissão", async () => {
+    semearProduto(["nome", ...SLA7], ["5"]);
+    rpc.mockReset();
+    respostasProduto();
+    const base = rpc.getMockImplementation()!;
+    let erro: { code: string; message: string } = { code: "PGRST202", message: "Could not find the function public.exportar_sla_etapas without parameters in the schema cache" };
+    rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) =>
+      nome === "exportar_sla_etapas" ? { data: null, error: erro } : base(nome, args));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = await montar();
+    for (let i = 0; i < 30 && !(c.textContent ?? "").includes("Não foi possível ler o SLA por etapa."); i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    }
+    expect(c.textContent).toContain("Não foi possível ler o SLA por etapa.");
+    expect(c.textContent).not.toContain("Could not find the function");
+    expect(c.textContent).not.toContain("Não foi possível carregar a prévia.");
+    // permissão: o texto próprio dela (o banco recusa quem não tem `exportar_dados`)
+    erro = { code: "42501", message: "Sem permissao para exportar dados" };
+    await clicar(botaoPorTexto(c, /tentar de novo/i));
+    for (let i = 0; i < 30 && !(c.textContent ?? "").includes("Você não tem permissão para esta ação."); i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    }
+    expect(c.textContent).toContain("Você não tem permissão para esta ação.");
+  });
+});
+
 describe("Exportar › a aba escolhida é esquecida ao desmarcar o nível dela (menor da Task 2)", () => {
   it("desmarcar o nível da aba escolhida e marcá-lo de novo NÃO pula de volta para a aba velha: fica na primeira", async () => {
     semearProduto(["nome"], ["1", "2"]);

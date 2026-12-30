@@ -25,7 +25,8 @@ import { useUserPref } from "@/hooks/useUiPrefs";
 import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { RECURSOS } from "@/lib/exportar/recursos";
 import { NIVEL_SLA, CHAVES_TOTAIS_SLA, ehChaveSla, lerDadosSlaEtapas, montarNivelSla, type DadosSlaEtapas } from "@/lib/exportar/sla-etapas";
-import { ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
+import { colunasDaPrevia, ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
+import { ehFalhaDeConexao } from "@/lib/erro-mensagem";
 import { estilosVermelho, lerObrigatorios } from "@/lib/exportar/obrigatorios";
 import { buscarOpcoesColecao } from "@/lib/opcoes-colecao";
 import { buscarLancamentoOpcoes, chaveLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
@@ -79,8 +80,8 @@ export function argsProdutoComSla(campos: readonly string[], niveis: readonly st
 /**
  * Junta o nível 5 à resposta do servidor (já com o nível 1): as linhas vêm de `montarNivelSla` sobre as do nível 1, e as COLUNAS POR ETAPA são resolvidas sobre TODOS os itens da
  * loja (`sla.itens`), iguais em toda página da prévia e no arquivo. Devolve uma resposta NOVA (a do servidor vem do cache do React Query e não se muta):
- * - `colunas` = as marcadas que o servidor devolveu (e as dinâmicas de grade dele; a coluna `nome` que ele foi obrigado a devolver sem a pessoa marcá-la NÃO fica) + os totais marcados +
- *   as colunas por etapa; os 3 mestres (`sla_etapa_*`) nunca são coluna;
+ * - `colunas` = as marcadas na ORDEM da marcação (a mesma da prévia, `colunasDaPrevia`; o servidor devolve as dele e o driver põe os totais marcados onde a pessoa os pôs), depois as dinâmicas
+ *   (grade do servidor e por etapa); a coluna `nome` que o servidor foi obrigado a devolver sem a pessoa marcá-la NÃO fica; os 3 mestres (`sla_etapa_*`) nunca são coluna;
  * - `niveis["5"]` = as linhas do SLA; `niveis["1"]` só fica se o nível 1 estava marcado; `rotulosExtras` = o cabeçalho de cada coluna por etapa;
  * - `total` é o do servidor (produtos do recorte).
  */
@@ -96,7 +97,9 @@ export function juntarNivelSla(
   const { "1": nivel1, ...outros } = dados.niveis;
   return {
     ...dados,
-    colunas: [...doServidor, ...totais, ...montado.colunasDinamicas],
+    // A ordem é a da marcação (a que a pessoa arrastou), a MESMA que `colunasDaPrevia` dá na prévia: o arquivo não pode sair com os totais em outro lugar.
+    // `colunasDaPrevia` põe as marcadas na ordem de `campos` (mestres e o `nome` forçado ficam de fora: não estão na lista) e, depois, as dinâmicas (grade, por etapa).
+    colunas: colunasDaPrevia([...campos], [...doServidor, ...totais, ...montado.colunasDinamicas]),
     niveis: { ...(args.querNivel1 && nivel1 ? { "1": nivel1 } : {}), ...outros, [NIVEL_SLA]: montado.linhas },
     rotulosExtras: montado.rotulos,
   };
@@ -105,7 +108,13 @@ export function juntarNivelSla(
 /** Lê o SLA da loja (`exportar_sla_etapas`, só a permissão do Exportar). Lança em erro e em resposta que não se lê: quem chama usa `fetchQuery`, que NÃO guarda falha em cache. */
 async function lerSlaDaLoja(): Promise<DadosSlaEtapas> {
   const { data, error } = await supabase.rpc("exportar_sla_etapas" as never);
-  if (error) throw error;
+  if (error) {
+    // Permissão (42501), sessão vencida e queda de conexão têm texto PRÓPRIO na tela (`mensagemErro`): seguem como vieram. Qualquer outro erro (função ausente = site novo com banco sem a
+    // `999950`, erro interno) vira a frase do SLA, a mesma do Manual — o texto técnico do banco ("Could not find the function…") não chega à pessoa.
+    const codigo = String((error as { code?: unknown }).code ?? "");
+    if (codigo === "42501" || codigo === "PGRST301" || ehFalhaDeConexao(error)) throw error;
+    throw new Error(TEXTO_FALHA_SLA);
+  }
   const lido = lerDadosSlaEtapas(data);
   if (!lido) throw new Error(TEXTO_FALHA_SLA);
   return lido;

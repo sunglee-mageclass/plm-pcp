@@ -49,6 +49,7 @@ import { ehEditavel } from "@/lib/exportar/colunas-editaveis";
 import { estadoCelula } from "@/components/exportar/PreviaTabela";
 import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_SLA, etiquetaDaColuna } from "@/components/exportar/etiqueta-coluna";
 import { baixarExport } from "@/lib/integracao/export";
+import { mensagemErro } from "@/lib/erro-mensagem";
 
 const SETE = CAMPOS_SLA_ETAPA.map((c) => c.key);
 
@@ -298,6 +299,17 @@ describe("driver Produto › chamarRpc com o nível 5", () => {
     for (const k of dinamicas) expect(r.rotulosExtras?.[k], k).toBeTruthy();
   });
 
+  it("(M1) a ordem das colunas do arquivo é a da marcação (a mesma da prévia, inclusive depois de arrastar um total para antes do Nome)", async () => {
+    const recorte = await recorteDoProduto();
+    const campos = ["sla_total_desvio", "nome", "sla_etapa_dias", "sla_total_dias", "sla_etapa_ideal"];
+    const r = await recorte().chamarRpc(campos, ["5"], 50, 0, false);
+    // os totais ficam onde a pessoa os pôs; as por etapa vêm depois (como a prévia as põe); mestre nunca é coluna
+    expect(r.colunas.slice(0, 3)).toEqual(["sla_total_desvio", "nome", "sla_total_dias"]);
+    expect(r.colunas.slice(3).every((k) => k.startsWith("sla__"))).toBe(true);
+    // a prévia (colunasDaPrevia sobre a marcação e a resposta) dá a MESMA lista que o arquivo (baixarExport usa `colunas` da resposta)
+    expect(colunasDaPrevia(campos, r.colunas)).toEqual(r.colunas);
+  });
+
   it("nível 1 NÃO marcado: a resposta só traz o nível 5; marcado junto: traz os dois", async () => {
     const recorte = await recorteDoProduto();
     const so5 = await recorte().chamarRpc(CAMPOS_TELA, ["5"], 50, 0, false);
@@ -322,6 +334,35 @@ describe("driver Produto › chamarRpc com o nível 5", () => {
     // sem lista de lançamentos configurada o número fica como veio, mas a coluna existe na linha do nível 5 (a troca roda ANTES de montar o nível 5)
     expect(r.niveis["5"][0].lancamento).toBeDefined();
     expect(r.colunas).toContain("lancamento");
+  });
+
+  it("(M2) erro da RPC do SLA (função ausente = site novo com banco sem a 999950; erro interno): a tela diz «Não foi possível ler o SLA por etapa.»", async () => {
+    const recorte = await recorteDoProduto();
+    for (const erro of [
+      { code: "PGRST202", message: "Could not find the function public.exportar_sla_etapas without parameters in the schema cache" },
+      { code: "42883", message: "function public.exportar_sla_etapas() does not exist" },
+      { code: "XX000", message: "internal error" },
+    ]) {
+      respostaSla = { data: null, error: erro };
+      const rej = await recorte().chamarRpc(CAMPOS_TELA, ["5"], 50, 0, false).then(() => null, (e: unknown) => e);
+      expect(rej, erro.code).toBeInstanceOf(Error);
+      expect(mensagemErro(rej, "Não foi possível carregar a prévia."), erro.code).toBe("Não foi possível ler o SLA por etapa.");
+    }
+  });
+
+  it("(M2) permissão (42501), sessão vencida e falha de conexão seguem com o texto próprio deles (o `mensagemErro` já os traduz)", async () => {
+    const recorte = await recorteDoProduto();
+    const casos: [unknown, string][] = [
+      [{ code: "42501", message: "Sem permissao para exportar dados" }, "Você não tem permissão para esta ação."],
+      [{ code: "PGRST301", message: "JWT expired" }, "Sua sessão expirou. Entre novamente."],
+      [new TypeError("Failed to fetch"), "Falha de conexão. Verifique sua internet e tente novamente."],
+    ];
+    for (const [erro, texto] of casos) {
+      respostaSla = { data: null, error: erro };
+      const rej = await recorte().chamarRpc(CAMPOS_TELA, ["5"], 50, 0, false).then(() => null, (e: unknown) => e);
+      expect(rej).toBe(erro); // o mesmo erro, sem embrulhar
+      expect(mensagemErro(rej, "Não foi possível carregar a prévia.")).toBe(texto);
+    }
   });
 
   it("falha ao ler o SLA (RPC com erro) rejeita e NÃO fica em cache: a chamada seguinte tenta de novo", async () => {
