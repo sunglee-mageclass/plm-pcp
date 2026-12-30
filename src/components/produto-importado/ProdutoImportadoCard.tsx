@@ -1034,7 +1034,7 @@ export function ProdutoImportadoCard({
                             blankZero
                             placeholder="ex. 0,00"
                             data-colab-path={cp(`etapa-cot:${e.ordem}`)}
-                            className={`h-8 w-20 text-center ${etapaSemCotacao(e, draft.valor_unitario_m1) ? "border-destructive" : ""}`}
+                            className={`h-8 w-20 max-md:w-24 text-center ${etapaSemCotacao(e, draft.valor_unitario_m1) ? "border-destructive" : ""}`}
                             title={e.base === "frete" ? "Deixe 1 se o frete já está em R$" : undefined}
                             value={e.cotacao}
                             onChange={(ev) => setEtapa(e.ordem, { cotacao: Number(ev.target.value) || 0 })}
