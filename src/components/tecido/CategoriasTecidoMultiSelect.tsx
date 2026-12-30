@@ -3,6 +3,8 @@ import { ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 type Opcao = { id: string; nome: string };
 
@@ -63,7 +65,7 @@ export function CategoriasTecidoMultiSelect({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" className="w-full justify-between font-normal">
-          <span className="truncate text-left">
+          <span className={cn("truncate text-left", selectedLabels.length === 0 && CLASSE_PLACEHOLDER)}>
             {selectedLabels.length === 0
               ? placeholder
               : selectedLabels.length <= 2

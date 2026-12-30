@@ -5,6 +5,7 @@
 import { useMemo, useState } from "react";
 import { ChevronsUpDown, Check, Plus, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -72,7 +73,7 @@ export function CelulaLookup({ value, digitado, opcoes, onChange, onCadastrarNov
           ) : selecionado ? (
             <span className="truncate">{selecionado.nome}</span>
           ) : (
-            <span className="truncate text-muted-foreground">{vazioOpcional ? "— nenhum" : placeholder}</span>
+            <span className={cn("truncate", CLASSE_PLACEHOLDER)}>{vazioOpcional ? "— nenhum" : placeholder}</span>
           )}
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>

@@ -28,6 +28,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 import { MobileActionBar } from "@/components/shared/MobileActionBar";
 import { Button } from "@/components/ui/button";
@@ -1073,7 +1074,7 @@ function CategoriasMultiSelect({
           variant="outline"
           className="w-full justify-between font-normal"
         >
-          <span className="truncate text-left">
+          <span className={cn("truncate text-left", selectedLabels.length === 0 && CLASSE_PLACEHOLDER)}>
             {selectedLabels.length === 0
               ? placeholder
               : selectedLabels.length <= 2

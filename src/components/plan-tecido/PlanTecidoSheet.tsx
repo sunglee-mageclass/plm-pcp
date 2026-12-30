@@ -88,6 +88,8 @@ import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, inval
 import { restaurarGradeLacradaNaArvore } from "@/lib/plan-tecido/grade-lacrada";
 import { useGradeLacradaQueChega } from "@/components/plan-tecido/useGradeLacradaQueChega";
 import { lacreDaLinha, textoGradeLacrada, type Lacre } from "@/lib/lacrado";
+import { cn } from "@/lib/utils";
+import { CLASSE_OPCOES_NORMAIS, CLASSE_PLACEHOLDER } from "@/lib/placeholder";
 
 type Nome = { id: string; nome: string };
 
@@ -222,7 +224,7 @@ function FormAplicarTecido({
             </div>
           ) : (
           <select
-            className="rounded border bg-background px-2 py-1.5 text-sm"
+            className={cn("rounded border bg-background px-2 py-1.5 text-sm", !artigoId && CLASSE_PLACEHOLDER, !artigoId && CLASSE_OPCOES_NORMAIS)}
             value={artigoId}
             onChange={(e) => { setArtigoId(e.target.value); setVarianteIds([]); }}
           >
