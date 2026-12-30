@@ -40,7 +40,7 @@ export function MoReprovarDialog({
           <AlertDialogDescription>Diga o motivo — ele aparece na linha do serviço.</AlertDialogDescription>
         </AlertDialogHeader>
         <textarea className="min-h-[80px] w-full rounded border bg-background px-2 py-1.5 text-sm max-md:text-base"
-          value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: valor acima do previsto; refazer a cotação." />
+          value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex. valor acima do previsto; refazer a cotação." />
         <AlertDialogFooter>
           <AlertDialogCancel>Cancelar</AlertDialogCancel>
           <AlertDialogAction disabled={!motivo.trim()} onClick={(e) => { e.preventDefault(); if (motivo.trim()) onConfirm(motivo.trim()); }}>Reprovar</AlertDialogAction>
