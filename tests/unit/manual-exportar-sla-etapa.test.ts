@@ -17,6 +17,12 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
     const t = ajuda("colunas", "colunas_sla_etapa");
     expect(t).toMatch(/1 linha por produto/);
     expect(t).toMatch(/Dashboard › Leadtime/);
+    // as colunas são as etapas do LEADTIME (gerais, serviços, Compra e colunas do kanban), não só "as etapas do kanban da loja"
+    expect(t).toMatch(/para CADA etapa do Leadtime da loja/);
+    expect(t).toMatch(/Planejamento, Explosão, Tempo em produção, CQ, Direcionamento e Lançamento/);
+    expect(t).toMatch(/as categorias de serviço, a Compra dos produtos comprados e as colunas do kanban/);
+    expect(t).toMatch(/se a loja escolheu etapas na Config da Loja, só essas/);
+    expect(t).not.toMatch(/etapa do kanban da loja/);
     expect(t).toMatch(/<Etapa> — dias/);
     expect(t).toMatch(/<Etapa> — SLA ideal/);
     expect(t).toMatch(/<Etapa> — desvio/);
