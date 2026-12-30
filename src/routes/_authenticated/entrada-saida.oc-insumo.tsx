@@ -1052,7 +1052,7 @@ export function OcDialog({ ocId, empresas, etiquetas, onClose, onSaved, onDelete
               <ResponsavelSelect nome={respNome} onChange={(n) => { marcarHeadTouched("responsavel_nome"); setRespNome(n ?? ""); }} disabled={readOnly || isReadOnlyRecebimento} />
             </div>
             <div className="grid gap-1"><Label>Prazo de Pagamento</Label>
-              <Input value={prazo} placeholder="Ex: 30/60/90" disabled={readOnly || isReadOnlyRecebimento}
+              <Input value={prazo} placeholder="ex. 30/60/90" disabled={readOnly || isReadOnlyRecebimento}
                 onChange={(e) => { const v = e.target.value; const parts = v.split("/").map((s) => s.trim()).filter(Boolean); marcarHeadTouched("prazo_pagamento"); marcarHeadTouched("quantidade_prazos"); setPrazo(v); setQtdPrazos(Math.max(1, Math.min(6, parts.length || 1))); }} />
             </div>
             <div className="grid gap-1"><Label>Data do Pedido</Label><DateField value={dataPedido} onChange={(e) => { marcarHeadTouched("data_pedido"); setDataPedido(e.target.value); }} disabled={readOnly || isReadOnlyRecebimento} /></div>
@@ -1123,15 +1123,15 @@ export function OcDialog({ ocId, empresas, etiquetas, onClose, onSaved, onDelete
                             </td>
                             <td className="px-2 py-1">{r.label}</td>
                             <td className="px-2 py-1">
-                              <NumberInput type="number" className="max-md:w-24" placeholder="0,00" value={r.qtdPedida ?? ""} data-colab-path={`insumo-qtd-ped:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { qtdPedida: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || isReadOnlyRecebimento} />
+                              <NumberInput type="number" className="max-md:w-24" placeholder="ex. 0,00" value={r.qtdPedida ?? ""} data-colab-path={`insumo-qtd-ped:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { qtdPedida: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || isReadOnlyRecebimento} />
                             </td>
                             {showQtdReceb && (
                               <td className="px-2 py-1">
-                                <NumberInput type="number" className="max-md:w-24" placeholder="0,00" value={r.qtdRecebida ?? ""} data-colab-path={`insumo-qtd-rec:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { qtdRecebida: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || readOnly || isReadOnlyRecebimento} />
+                                <NumberInput type="number" className="max-md:w-24" placeholder="ex. 0,00" value={r.qtdRecebida ?? ""} data-colab-path={`insumo-qtd-rec:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { qtdRecebida: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || readOnly || isReadOnlyRecebimento} />
                               </td>
                             )}
                             <td className="px-2 py-1">
-                              <NumberInput type="number" className="max-md:w-24" placeholder="0,00" value={r.preco ?? ""} data-colab-path={`insumo-preco:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { preco: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || isReadOnlyRecebimento} />
+                              <NumberInput type="number" className="max-md:w-24" placeholder="ex. 0,00" value={r.preco ?? ""} data-colab-path={`insumo-preco:${b.etiquetaId}:${r.varianteId ?? "unico"}`} onChange={(e) => updRow(bi, ri, { preco: e.target.value === "" ? null : Number(e.target.value) })} disabled={!r.incluido || isReadOnlyRecebimento} />
                             </td>
                           </tr>
                         ))}
