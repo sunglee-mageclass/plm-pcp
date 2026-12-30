@@ -53,6 +53,15 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
     expect(ajuda("colunas", "colunas")).toMatch(/“só SLA por etapa”/);
   });
 
+  it("as colunas que já vêm marcadas ao ligar um nível com colunas próprias (4 e 5) estão no verbete geral das colunas e no das Movimentações", () => {
+    const g = ajuda("colunas", "colunas");
+    expect(g).toMatch(/Ao marcar um nível que tem colunas só dele \(“4\. Movimentações” ou “5\. SLA por etapa”\), o sistema marca essas colunas no mesmo clique/);
+    expect(g).toMatch(/também o Nome e a REF \/ SKU/);
+    expect(g).toMatch(/Desmarcar o nível depois não desmarca nenhuma coluna/);
+    expect(g).toMatch(/a prévia avisa e oferece o botão para marcá-las/);
+    expect(ajuda("colunas", "colunas_movimentacoes")).toMatch(/Ao marcar o nível “4\. Movimentações”, as 7 colunas dele já vêm marcadas/);
+  });
+
   it("a prévia tem uma aba por nível marcado (não mais 'o menor nível')", () => {
     const t = intro("previa-baixar");
     expect(t).toMatch(/a prévia tem uma aba por nível marcado/);

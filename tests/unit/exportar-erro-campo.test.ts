@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Exportar dados — Task 4 do Configurar guiado: ERRO EXPLICADO (`exportar_campo_invalido: <chave>` vira texto PT com o RÓTULO da coluna + botão
-// "Desmarcar essa coluna" na prévia) e o ARQUIVO BAIXADO na tela (toast só com arquivo gerado, prévia = colunas do menor nível).
+// "Desmarcar essa coluna" na prévia) e o ARQUIVO BAIXADO na tela (toast só com arquivo gerado, prévia = colunas da aba aberta, por padrão a do primeiro nível marcado).
 // O `baixarExport` aqui é o REAL (só o `XLSX.writeFile` é capturado): o toast depende do boolean de verdade. O conteúdo do arquivo (colunas por
 // aba, grade, Lançamento) é de tests/unit/export-arquivo.test.ts. Sem JSX (arquivo .ts: o vitest só coleta `tests/**/*.test.ts`).
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
@@ -325,7 +325,7 @@ describe("prévia = só as colunas do nível que ela mostra (o menor marcado)", 
     expect(cabecalhosDaPrevia(c)).toEqual(["Nome", "Cor base", "Lançamento", "M (plan)"]);
   });
 
-  it("trocar o menor nível (tirar o SKU) troca as colunas da prévia sem apagar a marcação", async () => {
+  it("trocar o primeiro nível marcado (tirar o SKU) troca as colunas da prévia sem apagar a marcação", async () => {
     semearProduto(COLUNAS, ["1", "2"]);
     const c = await montar();
     const d = await abrirConfig(c);

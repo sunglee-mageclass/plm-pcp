@@ -119,7 +119,7 @@ describe("ExportarDados (corpo)", () => {
     });
   };
 
-  it("prefs salvas: prévia usa o menor nível marcado, ignora coluna inválida e pede 50 produtos", async () => {
+  it("prefs salvas: prévia abre na aba do primeiro nível marcado (o menor), ignora coluna inválida e pede 50 produtos", async () => {
     semear("Verão", ["nome", "coluna_que_nao_existe", "cor_base"], ["2", "1"]);
     respostas({
       colunas: ["nome", "cor_base"],
@@ -130,7 +130,7 @@ describe("ExportarDados (corpo)", () => {
     const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
     expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "cor_base"], _niveis: ["1", "2"], _limite: 50, _offset: 0 });
     expect(c.textContent).toContain("Mostrando 50 produtos de 57");
-    expect(c.textContent).toContain("SKU"); // o menor nível (1)
+    expect(c.textContent).toContain("SKU"); // o primeiro nível marcado (1): a aba que a prévia abre
     expect(c.textContent).toContain("Vestido A");
     expect(c.querySelectorAll("tbody tr").length).toBe(1); // linhas do nível 1, não as do 2
     expect(botaoBaixar(c)?.disabled).toBe(false);

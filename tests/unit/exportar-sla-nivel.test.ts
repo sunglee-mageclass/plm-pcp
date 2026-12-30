@@ -45,6 +45,8 @@ import { colunasDoNivel } from "@/lib/exportar/visibilidade";
 import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { colunasPropriasDoNivel } from "@/lib/exportar/previa-abas";
 import { CAMPOS_SLA_ETAPA, chaveSlaDinamica } from "@/lib/exportar/sla-etapas";
+import { ehEditavel } from "@/lib/exportar/colunas-editaveis";
+import { estadoCelula } from "@/components/exportar/PreviaTabela";
 import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_SLA, etiquetaDaColuna } from "@/components/exportar/etiqueta-coluna";
 import { baixarExport } from "@/lib/integracao/export";
 
@@ -121,6 +123,18 @@ describe("catálogo do Produto com o grupo SLA por etapa", () => {
   it("nenhuma chave nova repete uma de `CAMPOS_EXPORT`, nem do tecido/aviamento/insumo (o rótulo único por chave)", () => {
     const antigas = new Set(CAMPOS_EXPORT.map((c) => c.key));
     for (const k of SETE) expect(antigas.has(k), k).toBe(false);
+  });
+});
+
+describe("o nível 5 é SÓ LEITURA (a edição inline é opt-in por chave e só existe na Visão Geral, que só tem os níveis 1 e 2)", () => {
+  it("nenhuma das 7 colunas do SLA nem a coluna por etapa é editável, para qualquer origem, estado e permissão; a célula é de leitura", () => {
+    const chaves = [...CAMPOS_SLA_ETAPA.map((c) => c.key), chaveSlaDinamica("kanban:desenho", "dias"), chaveSlaDinamica("kanban:desenho", "ideal"), chaveSlaDinamica("kanban:desenho", "desvio")];
+    for (const k of chaves) {
+      for (const origem of ["interno", "revenda", "importado"]) {
+        expect(ehEditavel(k, origem, "nao", true, true), `${k} (${origem})`).toBe(false);
+        expect(estadoCelula(k, origem, "nao", true, true).tipo, `${k} (${origem})`).toBe("leitura");
+      }
+    }
   });
 });
 
