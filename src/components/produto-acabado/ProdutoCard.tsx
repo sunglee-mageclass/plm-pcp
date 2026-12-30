@@ -853,7 +853,7 @@ export function ProdutoCard({
                         data-colab-path={`card:${produto.id}:qtd-total`}
                         integer
                         blankZero
-                        placeholder="0"
+                        placeholder="ex. 0"
                         className="flex-1"
                         disabled={lacrado || gradeOc}
                         title={motivoGrade}
@@ -884,7 +884,7 @@ export function ProdutoCard({
                         <MoneyInput
                           data-colab-path={`card:${produto.id}:valor-unit`}
                           className="pl-7"
-                          placeholder="0,00"
+                          placeholder="ex. 0,00"
                           disabled={temOc}
                           value={valorUnitEfetivo || ""}
                           onChange={(e) => onChange({ ...produto, valor_unitario: Number(e.target.value) || 0 })}
@@ -894,7 +894,7 @@ export function ProdutoCard({
                     </div>
                     <div className="flex items-center gap-3">
                       <Label className="w-[150px] shrink-0 text-sm">Desconto (%)</Label>
-                      <NumberInput data-colab-path={`card:${produto.id}:desconto`} blankZero placeholder="0" className="flex-1" disabled={temOc} value={descontoEfetivo} onChange={(e) => onChange({ ...produto, desconto_pct: Math.max(0, Number(e.target.value) || 0) })} />
+                      <NumberInput data-colab-path={`card:${produto.id}:desconto`} blankZero placeholder="ex. 0" className="flex-1" disabled={temOc} value={descontoEfetivo} onChange={(e) => onChange({ ...produto, desconto_pct: Math.max(0, Number(e.target.value) || 0) })} />
                     </div>
                     {temOc && (
                       <p className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -1082,7 +1082,7 @@ export function ProdutoCard({
                           <NumberInput
                             data-colab-path={`card:${produto.id}:markup-atac`}
                             blankZero
-                            placeholder="2,50"
+                            placeholder="ex. 2,50"
                             className="pr-6"
                             value={markupAtacadoExib ?? 0}
                             disabled={!editaAtacado}
@@ -1104,7 +1104,7 @@ export function ProdutoCard({
                             data-colab-path={`card:${produto.id}:markup-var`}
                             disabled={travaIntegracao.has("preco_venda") || !editaVarejo}
                             blankZero
-                            placeholder="2,50"
+                            placeholder="ex. 2,50"
                             className="pr-6"
                             value={markupVarejoExib ?? 0}
                             onChange={(e) => onChange({
@@ -1128,7 +1128,7 @@ export function ProdutoCard({
                           <MoneyInput
                             fixedDecimals
                             value={precoAtacadoLive ?? ""}
-                            placeholder="0,00"
+                            placeholder="ex. 0,00"
                             disabled={!editaAtacado}
                             onChange={(e) => onChange({
                               ...produto,
@@ -1143,7 +1143,7 @@ export function ProdutoCard({
                           <MoneyInput
                             fixedDecimals
                             value={precoVarejoLive ?? ""}
-                            placeholder="0,00"
+                            placeholder="ex. 0,00"
                             disabled={travaIntegracao.has("preco_venda") || !editaVarejo}
                             onChange={(e) => onChange({
                               ...produto,
