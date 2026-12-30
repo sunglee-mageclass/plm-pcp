@@ -86,7 +86,7 @@ export function GradeTamanhosCard({ readOnly }: { readOnly?: boolean } = {}) {
         {!readOnly && (
           <div className="flex gap-2">
             <Input
-              placeholder="Ex: 38|P"
+              placeholder="ex. 38|P"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
