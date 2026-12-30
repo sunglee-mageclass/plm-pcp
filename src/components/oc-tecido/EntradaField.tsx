@@ -36,7 +36,7 @@ import { useOpcoesEntradaOc } from "./useOpcoesEntradaOc";
 
 export const TEXTO_INFO_ENTRADA =
   "Digite livremente. Ao escrever o começo de um mês, coleção, subcoleção ou ano, o sistema sugere; o que você escolher na lista vira dado (aparece embaixo) e serve de filtro na lista de OCs; no Exportar › Tecido, aparece nas colunas de Entrada.";
-export const PLACEHOLDER_ENTRADA = "Ex.: entrada de Novembro, coleção Resort 27, R1";
+export const PLACEHOLDER_ENTRADA = "ex. entrada de Novembro, coleção Resort 27, R1";
 /** Quantas sugestões a lista mostra (Ruling E8: 12; o padrão da lógica pura é 8). */
 export const LIMITE_SUGESTOES_ENTRADA = 12;
 
