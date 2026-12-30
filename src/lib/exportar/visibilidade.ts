@@ -66,7 +66,7 @@ export function mesclarMarcacao(
 }
 
 /**
- * Das `colunas` pedidas, as que valem para UM nível (a aba/nível do arquivo e a prévia do menor nível): `campo.niveis` ausente = vale em todos os
+ * Das `colunas` pedidas, as que valem para UM nível (a aba/nível do arquivo e cada aba da prévia): `campo.niveis` ausente = vale em todos os
  * níveis; presente = só se inclui o `nivel`. Chave dinâmica de grade (`gplan__<tam>`/`greal__<tam>`, que o servidor devolve e não estão no
  * catálogo) e chave fora do catálogo PASSAM (a RPC já validou o que é válido). A coluna dinâmica POR ETAPA do SLA (`sla__<etapa>__<parte>`, pos-f) vale SÓ no nível
  * "5". Mantém a ordem recebida; não muta a entrada.
