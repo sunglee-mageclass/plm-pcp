@@ -286,7 +286,7 @@ export function OcPaItem({
         </div>
         <div className="flex items-center gap-3">
           <Label className="w-[150px] shrink-0 text-sm">Valor unitário</Label>
-          <MoneyInput disabled={valoresTravados} className="flex-1" value={item.valor_unitario} placeholder="0,00" data-colab-path={cp("valor_unitario")}
+          <MoneyInput disabled={valoresTravados} className="flex-1" value={item.valor_unitario} placeholder="ex. 0,00" data-colab-path={cp("valor_unitario")}
             onChange={(e) => patch({ valor_unitario: Number(e.target.value) || 0 })} />
         </div>
         <div className="flex items-center gap-3">
