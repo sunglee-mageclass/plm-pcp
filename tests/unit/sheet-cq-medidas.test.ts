@@ -316,6 +316,7 @@ describe("CqMedidasBloco: o que a pessoa vê", () => {
     const rolagem = raiz.querySelector("table")!.parentElement!;
     expect(rolagem.className).toContain("overflow-x-auto");
     expect(rolagem.className).toContain("max-w-full");
+    expect(rolagem.className).toContain("pointer-events-auto"); // perfil "só Peça Teste": o grupo A do Sheet é `pointer-events-none` e a rolagem de lado tem de continuar viva
     expect((raiz.firstElementChild as HTMLElement).className).toContain("min-w-0");
   });
 

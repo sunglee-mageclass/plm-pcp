@@ -50,7 +50,8 @@ export function CqMedidasBloco({ modeloId, tamanhoTipo }: { modeloId: string | n
         <h3 className="text-sm font-semibold">{TITULO_BLOCO_CQ}</h3>
         <StatusBadge tone={confirmado ? "success" : "warning"} className="normal-case tracking-normal">{estadoDoCq(registro, fuso)}</StatusBadge>
       </div>
-      <div className="w-fit max-w-full overflow-x-auto rounded-md border">
+      {/* `pointer-events-auto`: no perfil "só Peça Teste" o grupo A do Sheet leva `pointer-events-none` (`barraPonteiroFora`); sem isto a tabela não responderia à rolagem de lado (roda/toque). */}
+      <div className="pointer-events-auto w-fit max-w-full overflow-x-auto rounded-md border">
         <table className="text-sm">
           <thead className="bg-muted text-left">
             <tr>
