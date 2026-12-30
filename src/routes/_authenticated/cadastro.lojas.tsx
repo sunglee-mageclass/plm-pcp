@@ -376,7 +376,7 @@ function LojasPage() {
             <Input
               id="nova-loja-nome"
               autoFocus
-              placeholder="Ex.: Loja Física"
+              placeholder="ex. Loja Física"
               value={novoNome}
               onChange={(e) => setNovoNome(e.target.value)}
               onKeyDown={(e) => {
@@ -791,7 +791,7 @@ function CelulaInteira({
       integer
       blankZero={minimo === 0}
       value={rascunho}
-      placeholder="0"
+      placeholder="ex. 0"
       disabled={desabilitado}
       onChange={(e) => setRascunho(Number(e.target.value) || 0)}
       onBlur={commit}
