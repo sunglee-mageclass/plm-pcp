@@ -17,11 +17,12 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
     const t = ajuda("colunas", "colunas_sla_etapa");
     expect(t).toMatch(/1 linha por produto/);
     expect(t).toMatch(/Dashboard › Leadtime/);
-    // as colunas são as etapas do LEADTIME (gerais, serviços, Compra e colunas do kanban), não só "as etapas do kanban da loja"
+    // as colunas são as etapas do LEADTIME (gerais, serviços, colunas do kanban e Compra), não só "as etapas do kanban da loja" (`leadtime-sla.ts` › `resolverEtapasSla`)
     expect(t).toMatch(/para CADA etapa do Leadtime da loja/);
-    expect(t).toMatch(/Planejamento, Explosão, Tempo em produção, CQ, Direcionamento e Lançamento/);
-    expect(t).toMatch(/as categorias de serviço, a Compra dos produtos comprados e as colunas do kanban/);
-    expect(t).toMatch(/se a loja escolheu etapas na Config da Loja, só essas/);
+    expect(t).toMatch(/Planejamento, Explosão, Tempo em produção \(ou as categorias de serviço, no lugar dele\), CQ, Direcionamento e Lançamento/);
+    expect(t).toMatch(/as colunas do kanban e, nos produtos comprados, a Compra/);
+    // a Compra dos comprados não passa pela escolha da Config da Loja (entra sempre que há medição)
+    expect(t).toMatch(/se a loja escolheu etapas na Config da Loja, só essas, e a Compra dos comprados entra sempre/);
     expect(t).not.toMatch(/etapa do kanban da loja/);
     expect(t).toMatch(/<Etapa> — dias/);
     expect(t).toMatch(/<Etapa> — SLA ideal/);
@@ -56,6 +57,8 @@ describe("Manual — Exportar › Produto: nível 5 'SLA por etapa'", () => {
     expect(passos).toMatch(/“5\. SLA por etapa” \(1 linha por produto/);
     const niveis = ajuda("niveis", "niveis");
     expect(niveis).toMatch(/5\. SLA por etapa = 1 linha por produto/);
+    expect(niveis).toMatch(/para CADA etapa do Leadtime da loja, lado a lado/);
+    expect(niveis).not.toMatch(/etapa do kanban da loja/);
     expect(niveis).toMatch(/“SKU”, “Até cor”, “Movimentações” e “SLA por etapa”/);
     expect(niveis).toMatch(/dois ou mais níveis geram um Excel/);
     expect(niveis).not.toMatch(/dois ou três níveis/);
