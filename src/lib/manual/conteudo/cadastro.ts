@@ -33,6 +33,10 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
       { campo: "excluir", rotulo: "Excluir", ajuda: [
         p("Use o ícone de excluir da linha. Antes de apagar, o sistema confere se o item está em uso; se estiver, ele avisa e não deixa excluir — remova os vínculos primeiro. Itens fixos do sistema (como os 12 meses, ou os serviços Corte/Oficina/PL) não podem ser excluídos, só renomeados."),
       ] },
+      { campo: "campo-vazio", rotulo: "Campo vazio: o exemplo em cinza", ajuda: [
+        p("Em todo o sistema, um campo vazio mostra um exemplo em cinza claro e em itálico, sempre começando por “ex.” (por exemplo, “ex. 0,00” ou “ex. 30/60/90”). É só uma dica de como preencher: não é valor gravado, e some assim que você digita. O que você digita aparece na cor normal do texto."),
+        p("Onde o valor ainda não existe (por exemplo, um preço que nunca foi preenchido), a tela mostra “—”. O “R$ 0,00” aparece só quando o valor é mesmo zero."),
+      ] },
       { campo: "ordem", rotulo: "A ordem de cadastrar", ajuda: [
         p("Algumas listas dependem de outras — cadastre de cima para baixo: primeiro o Grupo, depois a Categoria (que pertence a um grupo), depois a Subcategoria (que pertence a uma categoria). O mesmo vale para a Cor base antes da Cor apelido. A lista mostra o “pai” antes do item (ex.: Grupo › Categoria) para você se situar."),
       ] },
