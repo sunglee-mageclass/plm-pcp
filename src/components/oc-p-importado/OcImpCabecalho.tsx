@@ -168,11 +168,11 @@ export function OcImpCabecalho({
           </div>
           <div className="flex items-center gap-3">
             <Label className="w-[150px] shrink-0 text-sm">Cotação de ref.</Label>
-            <NumberInput blankZero disabled={disabled} className="flex-1" placeholder="0,00" data-colab-path="cotacao-ref" value={draft.cotacao_ref} onChange={(e) => setDraft((d) => ({ ...d, cotacao_ref: Number(e.target.value) || 0 }))} />
+            <NumberInput blankZero disabled={disabled} className="flex-1" placeholder="ex. 0,00" data-colab-path="cotacao-ref" value={draft.cotacao_ref} onChange={(e) => setDraft((d) => ({ ...d, cotacao_ref: Number(e.target.value) || 0 }))} />
           </div>
           <div className="flex items-center gap-3">
             <Label className="w-[150px] shrink-0 text-sm">Cotação {simboloMoeda(moedaExibicaoM2)}→R$</Label>
-            <NumberInput blankZero disabled={disabled} className="flex-1" placeholder="0,00" data-colab-path="cotacao-final" value={draft.cotacao_final} onChange={(e) => setDraft((d) => ({ ...d, cotacao_final: Number(e.target.value) || 0 }))} />
+            <NumberInput blankZero disabled={disabled} className="flex-1" placeholder="ex. 0,00" data-colab-path="cotacao-final" value={draft.cotacao_final} onChange={(e) => setDraft((d) => ({ ...d, cotacao_final: Number(e.target.value) || 0 }))} />
           </div>
         </div>
       </section>
@@ -246,13 +246,13 @@ export function OcImpTotais({
                 </SelectContent>
               </Select>
               <div className="flex items-center gap-1">
-                <NumberInput blankZero placeholder="0" disabled={disabled} className="h-8 w-16 text-center" data-colab-path={`etapa-pct:${e.ordem}`} value={e.percentual} onChange={(ev) => setEtapa(e.ordem, { percentual: Math.max(0, Number(ev.target.value) || 0) })} />
+                <NumberInput blankZero placeholder="ex. 0" disabled={disabled} className="h-8 w-16 text-center" data-colab-path={`etapa-pct:${e.ordem}`} value={e.percentual} onChange={(ev) => setEtapa(e.ordem, { percentual: Math.max(0, Number(ev.target.value) || 0) })} />
                 <span className="text-xs text-muted-foreground">%</span>
               </div>
               <DateField className="w-36 max-md:w-full" disabled={disabled} data-colab-path={`etapa-venc:${e.ordem}`} value={e.data_vencimento ?? ""} onChange={(ev) => setEtapa(e.ordem, { data_vencimento: ev.target.value || null })} />
               <div className="flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">cotação</span>
-                <NumberInput blankZero placeholder="0,00" disabled={disabled} className={`h-8 w-20 text-center ${etapaSemCotacao(e, valorCompra) ? "border-destructive" : ""}`} data-colab-path={`etapa-cot:${e.ordem}`} value={e.cotacao} onChange={(ev) => setEtapa(e.ordem, { cotacao: Number(ev.target.value) || 0 })} />
+                <NumberInput blankZero placeholder="ex. 0,00" disabled={disabled} className={`h-8 w-20 text-center ${etapaSemCotacao(e, valorCompra) ? "border-destructive" : ""}`} data-colab-path={`etapa-cot:${e.ordem}`} value={e.cotacao} onChange={(ev) => setEtapa(e.ordem, { cotacao: Number(ev.target.value) || 0 })} />
               </div>
               {!disabled && (
                 <Button type="button" size="iconSm" variant="ghost" aria-label="Remover etapa" className="ml-auto text-muted-foreground hover:text-destructive max-md:ml-0" onClick={() => removeEtapa(e.ordem)}>
